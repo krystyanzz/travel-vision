@@ -1,12 +1,12 @@
 import { WorkerDatabaseConfigurationError } from "../../../src/core/db/workerRole";
-import nextEnv from "@next/env";
+import { loadEnvConfig } from "@next/env";
 import { telegramMode, webhookSecretPattern } from "./config";
 import { TelegramApiError, TelegramClient } from "./client";
 import { runPolling } from "./polling";
 import { telegramRuntime } from "./runtime";
 
 async function main() {
-  nextEnv.loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
+  loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
   const env = process.env;
   const mode = telegramMode(env);
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("Configure TELEGRAM_BOT_TOKEN.");
@@ -27,6 +27,8 @@ async function main() {
   process.once("SIGINT", () => stop.abort());
   process.once("SIGTERM", () => stop.abort());
   try {
+    const username = env.TELEGRAM_BOT_USERNAME ? ` (@${env.TELEGRAM_BOT_USERNAME})` : "";
+    console.log(`Bot do Telegram pronto em modo polling${username}.`);
     await runPolling(client, handle, stop.signal);
   } finally {
     await close();
