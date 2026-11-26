@@ -1,0 +1,65 @@
+# Registro de Decisões Arquiteturais — `travel-vision` (v2)
+
+Este documento registra decisões técnicas tomadas autonomamente durante a evolução do `travel-vision` para o MVP v2 (Monitor de Passagens Dinheiro + Milhas + Bot Telegram).
+
+*(O histórico de decisões da v1 continua preservado em [`docs/decisoes.md`](./decisoes.md).)*
+
+---
+
+## ADR-001 — Inicialização do Git e Histórico de Commits Locais
+- **Data:** 2026-11-26
+- **Decisão:** O diretório inicial não possuía `.git`. Inicializamos o repositório Git local na branch `main` com um commit inicial (`chore: baseline travel-vision v1 snapshot`) contendo o estado original da v1, seguido por exatamente 4 commits locais correspondentes às 4 fases:
+  1. `docs(arch): add architecture spec, custom skills and autonomous task plan`
+  2. `feat(engine): add cache-first flight monitor, providers and CPM scoring`
+  3. `feat(bot): add telegram bot with rich alerts and natural language rules`
+  4. `feat(ui): upgrade explore table, CPM simulator drawer and telegram link`
+- **Justificativa:** Mantém diffs limpos e auditáveis por fase, sem misturar o código legado da v1 com os entregáveis da Fase 1 e sem executar nenhum `git push` automático.
+
+---
+
+## ADR-002 — Alinhamento de Endpoints REST e Estrutura do Bot
+- **Data:** 2026-11-26
+- **Decisão:**
+  - Endpoints REST principais do motor v2 expostos em **`/api/explore`**, **`/api/deals`** e **`/api/alerts`** (além de `/api/telegram/link` e `/api/telegram/webhook`), preservando integralmente as rotas legadas v1 (`/api/voos`, `/api/ferias`, `/api/calendario`, `/api/assistente`, `/api/aeroportos`, `/api/parceiros`, `/api/rotas`).
+  - Serviço do Bot Telegram estruturado em **`services/telegram-bot/`**, reutilizando tipos e motor puro de `src/core/` (sem duplicar lógica de CPM ou Deal Score).
+- **Justificativa:** Atende diretamente o contrato solicitado para o MVP e evita quebrar qualquer tela existente da v1.
+
+---
+
+## ADR-003 — `PROVIDER_MODE=mock` Padrão e Persistência Dual (PostgreSQL + Fallback Local)
+- **Data:** 2026-11-26
+- **Decisão:**
+  - `PROVIDER_MODE` assume **`mock`** por padrão quando não definido (ou quando chaves reais estiverem ausentes em desenvolvimento), garantindo execução local 100% funcional sem credenciais externas.
+  - Em `NODE_ENV=production`, `MockFlightProvider` é bloqueado automaticamente salvo `ALLOW_MOCK_PROVIDERS=true` explícito.
+  - O schema PostgreSQL completo com índices compostos, parciais, covering (`INCLUDE`), `FOR UPDATE SKIP LOCKED` e RLS vive em `db/migrations/0001_initial_v2.sql` com repositório PostgreSQL completo (`src/core/db/postgresRepo.ts`).
+  - Quando `DATABASE_URL` não está configurada em modo `PROVIDER_MODE=mock`, o aplicativo utiliza automaticamente um repositório local compatível (`src/core/db/memoryRepo.ts`, pré-populado pelo `MockFlightProvider` + worker em processo) implementando exatamente a mesma interface `MonitoringRepository`.
+- **Justificativa:** Permite rodar `npm test`, `npm run dev`, `/api/explore`, `/api/deals`, `/api/alerts`, `services/telegram-bot` e QA visual via `agent-browser` instantaneamente em qualquer máquina sem exigir um servidor PostgreSQL ligado, mantendo paridade completa com o backend PostgreSQL para produção.
+
+---
+
+## ADR-004 — Stack de Dependências Adicionadas na v2
+- **Data:** 2026-11-26
+- **Decisão:** Reutilizar integralmente Next.js 15 + React 19 + TypeScript 5.8 + Vitest 3.1 + CSS Design Tokens existentes (sem adicionar framework CSS paralelo). Adicionar apenas:
+  - `zod` (validação de contratos API, providers e Structured Output do parser NL)
+  - `pg` e `@types/pg` (driver PostgreSQL com pool configurável)
+  - `grammy` (se necessário, ou cliente HTTP tipado nativo sobre `fetch` do Node 24 para Telegram Bot API 10.2 incluindo `sendRichMessage` / `sendMessageDraft` sem bloqueios de tipagem de métodos novos).
+- **Justificativa:** Mínima superfície de dependências, build rápido e suporte completo a Bot API 10.2 (Rich Messages + Streaming Drafts).
+
+---
+
+## ADR-005 — Benchmarks Iniciais de Milheiro (CPM) e Deal Score
+- **Data:** 2026-11-26
+- **Decisão:** Adotar a tabela de benchmarks definida em [`.agents/skills/flight-cpm-engine/SKILL.md`](../.agents/skills/flight-cpm-engine/SKILL.md):
+  - Smiles: `R$ 17,50`
+  - Azul Fidelidade: `R$ 19,00`
+  - LATAM Pass: `R$ 26,00`
+  - Avios (Iberia/BA/Qatar/Aer Lingus): `R$ 55,00`
+  - Aeroplan: `R$ 65,00`
+  - Fallback genérico: `R$ 25,00`
+- **Justificativa:** Valores representativos do mercado brasileiro atual, sempre sobrescrevíveis pelo usuário em tempo real via slider no drawer de `/explorar` ou parâmetro `userCpmCostBrl`.
+
+---
+
+## ADR-006 — Conformidade LGPD & ToS
+- **Data:** 2026-11-26
+- **Decisão:** Proibição absoluta de scraping autenticado e coleta de credenciais/PII. Todos os provedores estendem `BaseAwardProvider` / `BaseCashProvider` com `requiresUserCredentials: false` em nível de tipo e checagem de conformidade em runtime. Vínculos do Telegram armazenam apenas `telegram_chat_id`, `telegram_username` opcional e `consent_accepted_at`, com exclusão em cascata imediata (`/esquecer`).

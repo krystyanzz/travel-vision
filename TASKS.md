@@ -1,0 +1,53 @@
+# TASKS.md — Plano Autônomo de 4 Fases (`travel-vision`)
+
+Acompanhamento de execução ponta a ponta do MVP v2 (`travel-vision`: Monitor Dinheiro + Milhas + Bot Telegram + Explorar).
+
+---
+
+## FASE 1 — Auditoria, Skills Autorais e Contrato
+- [x] Auditar estrutura atual do repositório `travel-vision` (stack, rotas, componentes, banco SQLite e dependências)
+- [x] Carregar `supabase-postgres-best-practices` e aplicar nas especificações
+- [x] Preencher `.agents/skills/flight-cpm-engine/SKILL.md` (fórmula CPM, benchmarks BR/internacionais, câmbio PTAX, Deal Score 0–100 e veredito `MILES`/`CASH`/`HOLD`)
+- [x] Preencher `.agents/skills/flight-providers-compliance/SKILL.md` (Adapter Pattern, Cache-First, `NO_RESULTS` vs `PROVIDER_ERROR`, zero scraping autenticado, LGPD/ToS)
+- [x] Atualizar `docs/ARCHITECTURE.md` (diagrama, schema PostgreSQL com índices compostos/parciais/covering + anti-lock, contratos REST `/api/explore`, `/api/deals`, `/api/alerts` e fluxo `services/telegram-bot/`)
+- [x] Atualizar `AGENTS.md` (convenções, variáveis de ambiente, separação de branches e tabela de roteamento de skills)
+- [x] Criar `docs/DECISIONS.md` e atualizar `.env.example` com `PROVIDER_MODE=mock` e chaves documentadas
+- [x] Validação cruzada com Codex (4 apontamentos corrigidos: FKs compostas + índice completo CASCADE + roles/fencing token + `fare_snapshot_history` + precedência de veredito + alinhamento `/api/explore`, `/api/deals`, `/api/alerts`, `services/telegram-bot/` e `PROVIDER_MODE=mock`) + inicialização do Git local e commit `docs(arch): add architecture spec, custom skills and autonomous task plan`
+
+---
+
+## FASE 2 — Motor de Monitoramento, Cache SQL, Providers e CPM
+- [ ] Carregar skills obrigatórias (`flight-providers-compliance`, `flight-cpm-engine`, `supabase-postgres-best-practices`, `test-driven-development`, `systematic-debugging`, `requesting-code-review`, `verification-before-completion`)
+- [ ] Criar migration SQL PostgreSQL (`db/migrations/0001_initial_v2.sql`) com `routes`, `fare_snapshots`, `alert_rules`, `sent_notifications`, `telegram_links`, `fx_rates`, índices compostos/parciais/covering e RLS
+- [ ] Implementar `DealScoringEngine` via TDD (`src/core/cpm/`) com cobertura completa de moedas/PTAX, benchmarks, veredito `MILES`/`CASH`/`HOLD` e Deal Score 0–100
+- [ ] Implementar camada de providers plugáveis (`BaseAwardProvider`, `BaseCashProvider`, `SeatsAeroProvider`, `GoogleFlightsProvider`, `MockFlightProvider` com rotas realistas `VIX-GRU`, `GRU-LIS`, `GRU-MIA`, `GIG-LIS`, `GRU-MAD` em Smiles/LATAM/Azul/Aeroplan/Avios) e separação `OK` / `NO_RESULTS` / `PROVIDER_ERROR`
+- [ ] Implementar repositório dual (`postgresRepo` com `FOR UPDATE SKIP LOCKED` + fallback local em `PROVIDER_MODE=mock`), worker agendado com TTL dinâmico e deduplicação atômica de alertas (`dedupe_key`)
+- [ ] Implementar endpoints REST em cache: `GET /api/explore`, `GET /api/deals`, `GET/POST/PATCH/DELETE /api/alerts`
+- [ ] Suíte de testes 100% verde (`npm run typecheck` + `npm test`) + revisão aprovada pelo Antigravity Neon sem bloqueios
+- [ ] Commit local: `feat(engine): add cache-first flight monitor, providers and CPM scoring`
+
+---
+
+## FASE 3 — Bot do Telegram em Linguagem Natural
+- [ ] Carregar skills obrigatórias (`telegram-bot-builder`, `tg-rich-messages`, `tg-markdown-to-rich`, `tg-rich-streaming`, `flight-cpm-engine`, `test-driven-development`, `requesting-code-review`, `verification-before-completion`)
+- [ ] Implementar serviço em `services/telegram-bot/` com suporte a **Webhook** (validando `X-Telegram-Bot-Api-Secret-Token`) e **Long Polling** configurável por variável de ambiente
+- [ ] Implementar tratamento resiliente de erros `429` (respeitando `retry_after`), `403` (usuário bloqueou o bot → marca link revogado/inativo) e `409` (conflito de webhook/polling)
+- [ ] Implementar vinculação `/start <token>` (consentimento LGPD + `/esquecer`)
+- [ ] Implementar parser de alertas em linguagem natural via Structured Outputs (com fallback determinístico PT-BR) e resposta progressiva em streaming (`sendMessageDraft` → mensagem final)
+- [ ] Implementar notificações em tabela compacta (Rich Message / Markdown fallback) comparando **Milhas vs. Dinheiro** com botões estilizados (`success` / `danger`)
+- [ ] Implementar comandos `/alertas` e `/explorar <IATA>`
+- [ ] Testes de parser, formatação, streaming e rate-limit/erros `429`/`403`/`409` 100% verdes + revisão aprovada pelo Antigravity Neon
+- [ ] Commit local: `feat(bot): add telegram bot with rich alerts and natural language rules`
+
+---
+
+## FASE 4 — Frontend "Explorar", Simulador de CPM e QA Real
+- [ ] Carregar skills obrigatórias (`ui-ux-pro-max`, `vercel-react-best-practices`, `vercel-composition-patterns`, `web-design-guidelines`, `flight-cpm-engine`, `agent-browser`, `verification-before-completion`)
+- [ ] Conectar `/explorar` (e cliente HTTP tipado) a `/api/explore` com tabela densa responsiva
+- [ ] Implementar filtros multi-IATA (ex.: `VIX`, `GRU`, `GIG`), filtro de Deal Score mínimo `75` (com toggle/slider), filtros de cabine/programa/veredito
+- [ ] Implementar coluna **"Milhas vs. Dinheiro"** com badge de veredito (`VALE MILHAS` / `VALE DINHEIRO` / `AGUARDAR`) e Deal Score visual
+- [ ] Implementar drawer lateral com histórico de preço da rota, slider em tempo real de custo do milheiro (recalculando CPM, economia e veredito ao vivo) e botão **"Criar alerta no Telegram"** (integrado a `/api/alerts` / deep link)
+- [ ] Implementar estados claros na UI para `PROVIDER_ERROR`, `NO_RESULTS`, dados sintéticos (`mock`) e idade do cache (`cacheAgeSec` / última atualização)
+- [ ] Subir o app localmente com `PROVIDER_MODE=mock` e validar filtros multi-IATA, filtro Deal Score ≥ 75, drawer, slider CPM e console limpo usando `agent-browser`
+- [ ] Rodar `npm run typecheck`, `npm test` e `npm run build` 100% verdes
+- [ ] Commit local: `feat(ui): upgrade explore table, CPM simulator drawer and telegram link`
