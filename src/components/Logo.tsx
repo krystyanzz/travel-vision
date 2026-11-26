@@ -16,7 +16,7 @@ export function Logo({ size = 24 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="11.5" cy="19.5" r="2.2" fill="#2563EB" />
+      <circle cx="11.5" cy="19.5" r="2.2" fill="var(--accent)" />
     </svg>
   );
 }

@@ -21,7 +21,9 @@ export function SiteHeader() {
       <div className="container site-header-inner">
         <Link href="/" className="brand" aria-label="Travel Vision, página inicial">
           <Logo size={26} />
-          <span className="brand-name">Travel Vision</span>
+          <span className="brand-name" translate="no">
+            Travel Vision
+          </span>
         </Link>
         <nav className="nav" aria-label="Principal">
           {LINKS.map((l) => (

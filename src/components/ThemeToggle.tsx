@@ -2,35 +2,36 @@
 
 import { useEffect, useState } from "react";
 
+type Theme = "dark" | "light";
+
+// Dark (Sora) é o padrão; Light continua disponível e fica salvo em localStorage ("tv-theme").
+const THEME_COLOR: Record<Theme, string> = { dark: "#000000", light: "#f5f7fa" };
+
+function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLOR[theme]);
+}
+
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
-    setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+    setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
   }, []);
 
   function toggle() {
-    const next = theme === "light" ? "dark" : "light";
-    document.documentElement.dataset.theme = next;
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    applyTheme(next);
     try {
       localStorage.setItem("tv-theme", next);
     } catch {}
     setTheme(next);
   }
 
-  const label = theme === "light" ? "Ativar modo escuro" : "Ativar modo claro";
+  const label = theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro";
   return (
     <button type="button" className="theme-toggle" onClick={toggle} aria-label={label} title={label}>
-      {theme === "light" ? (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ) : (
+      {theme === "dark" ? (
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.8" />
           <path
@@ -38,6 +39,15 @@ export function ThemeToggle() {
             stroke="currentColor"
             strokeWidth="1.8"
             strokeLinecap="round"
+          />
+        </svg>
+      ) : (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
           />
         </svg>
       )}

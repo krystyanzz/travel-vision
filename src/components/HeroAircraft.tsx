@@ -3,11 +3,12 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
-// Visual cinematográfico da home: keyframe Nano Banana (poster) + loop Veo/Google Flow.
+// Fundo cinematográfico full-bleed da home: jato real (loop 1080p de 7,92 s) sobre as nuvens.
 // O poster é o LCP (servido otimizado pelo next/image); o vídeo só entra depois da
 // hidratação, em quem aceita movimento e não está em modo economia de dados, e só
-// aparece quando realmente começa a tocar. Se o MP4 faltar (404) ou falhar, fica o
-// poster com um "Ken Burns" lento. Guia de geração: docs/HERO_VIDEO_FLOW.md.
+// aparece (crossfade) quando realmente começa a tocar. Se o MP4 faltar (404) ou falhar,
+// fica o poster com um "Ken Burns" lento. Camadas de grade/vinheta/horizonte (CSS) fundem
+// o vídeo no fundo obsidiana da página, sem emenda. Guia de geração: docs/HERO_VIDEO_FLOW.md.
 
 const POSTER_SRC = "/hero-aircraft-poster.png";
 const VIDEO_SRC = "/hero-aircraft.mp4";
@@ -47,7 +48,7 @@ export function HeroAircraft() {
         if (entry?.isIntersecting) void video.play().catch(() => undefined);
         else video.pause();
       },
-      { threshold: 0.15 },
+      { threshold: 0.05 },
     );
     io.observe(video);
     return () => io.disconnect();
@@ -56,16 +57,9 @@ export function HeroAircraft() {
   const showVideo = mode === "video" && playing;
 
   return (
-    <div className={`hero-visual${showVideo ? " is-video" : ""}`} aria-hidden="true">
+    <div className={`hero-backdrop${showVideo ? " is-video" : ""}`} aria-hidden="true">
       <div className="hero-media">
-        <Image
-          className="hero-still"
-          src={POSTER_SRC}
-          alt=""
-          fill
-          priority
-          sizes="(min-width: 1240px) 600px, (min-width: 960px) 48vw, 100vw"
-        />
+        <Image className="hero-still" src={POSTER_SRC} alt="" fill priority sizes="100vw" />
         {mode === "video" ? (
           <video
             ref={videoRef}
@@ -86,16 +80,21 @@ export function HeroAircraft() {
             }}
           />
         ) : null}
-        <div className="hero-scrim" />
       </div>
 
-      <div className="hero-hud">
-        <span className="hero-hud-dot" />
-        <span>FL380</span>
-        <span className="hero-hud-sep">·</span>
-        <span>MACH 0.85</span>
-        <span className="hero-hud-sep hero-hud-extra">·</span>
-        <span className="hero-hud-extra">HDG 047°</span>
+      {/* grade cinematográfica + vinheta + fusões com o fundo (topo, esquerda, base) */}
+      <div className="hero-grade" />
+      <div className="hero-horizon" />
+
+      <div className="container hero-hud-rail">
+        <div className="hero-hud">
+          <span className="hero-hud-dot" />
+          <span>FL380</span>
+          <span className="hero-hud-sep">·</span>
+          <span>MACH 0.85</span>
+          <span className="hero-hud-sep hero-hud-extra">·</span>
+          <span className="hero-hud-extra">HDG 047°</span>
+        </div>
       </div>
     </div>
   );

@@ -40,22 +40,20 @@ const HUBS = [
 export default function Home() {
   return (
     <>
-      <section className="hero">
-        <div className="container hero-grid">
+      <section className="hero" aria-labelledby="hero-title">
+        <HeroAircraft />
+        <div className="container hero-inner">
           <div className="hero-copy">
-            <h1>
+            <h1 id="hero-title">
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>
-            <p className="lead">
-              Compare preços reais e descubra quando vale usar milhas ou dinheiro.
-            </p>
+            <p className="lead">Compare preços reais e descubra quando vale usar milhas ou dinheiro.</p>
             <Assistant />
             <details className="hero-form">
               <summary>Prefere preencher o formulário?</summary>
               <QuickSearch />
             </details>
           </div>
-          <HeroAircraft />
         </div>
       </section>
 
