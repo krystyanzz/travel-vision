@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { AlertPatch, AlertRuleDTO, ExploreQuery, ParsedAlertDraft } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
-import { alertRoutes, compareIds, compareRank, historyPoint, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
-  type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate,
+import { alertRoutes, compareIds, compareRank, historyPoint, InactiveTelegramLink, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
+  type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate,
   type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters, type RouteInput, type RouteState,
   type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink, type TelegramLinkInput } from "./repository";
 
@@ -183,10 +183,18 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return link;
   }
 
-  async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date) {
-    const link = this.ensureLink(ownerId);
+  async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation) {
+    const link = activation ? this.links.get(ownerId) : this.ensureLink(ownerId);
+    if (!link || (activation && (link.status !== "linked" || link.id !== activation.telegramLinkId))) {
+      throw new InactiveTelegramLink();
+    }
+    const existing = activation && this.alerts.get(activation.publicId);
+    if (existing) {
+      if (existing.ownerId !== ownerId || existing.telegramLinkId !== link.id) throw new Error("Identificador de alerta indisponível.");
+      return clone(existing);
+    }
     const id = this.nextId();
-    const rule: AlertRuleDTO = { ...clone(draft), id, publicId: randomUUID(), ownerId, telegramLinkId: link.id,
+    const rule: AlertRuleDTO = { ...clone(draft), id, publicId: activation?.publicId ?? randomUUID(), ownerId, telegramLinkId: link.id,
       lastTriggeredAt: null, createdAt: timestamp(now), updatedAt: timestamp(now) };
     this.alerts.set(rule.publicId, rule);
     if (draft.isActive) await this.prioritizeRoutes(alertRoutes(draft), now, draft.mode, true);
@@ -212,6 +220,17 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
   async getTelegramLink(ownerId: string) {
     const link = this.links.get(ownerId);
     return link ? clone(link) : null;
+  }
+
+  findTelegramChat(chatId: string): TelegramLink | null {
+    const matches = [...this.links.values()].filter(link => link.chatId === chatId);
+    const link = matches.find(link => link.status === "linked") ?? matches[0];
+    return link ? clone(link) : null;
+  }
+
+  revokeTelegram(ownerId: string, linkId: string, chatId: string) {
+    const link = this.links.get(ownerId);
+    if (link?.id === linkId && link.chatId === chatId && link.status === "linked") link.status = "revoked";
   }
 
   async linkTelegram(ownerId: string, input: TelegramLinkInput) {
@@ -252,6 +271,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     const dedupeKey = buildDedupeKey({ ...candidate, ruleId: rule.id, score: dealScore, now, cooldownSeconds: rule.cooldownSeconds });
     if ([...this.notifications.values()].some(({ record }) => record.alertRuleId === rule.id && record.dedupeKey === dedupeKey)) return null;
     const record: NotificationRecord = { id: this.nextId(), ownerId, alertRuleId, telegramLinkId, fareSnapshotId: candidate.fareSnapshotId,
+      cashBrl: candidate.cashBrl, miles: candidate.miles, taxesBrl: candidate.taxesBrl, cpmBrl: candidate.cpmBrl,
       price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: timestamp(now) };
     this.notifications.set(record.id, { record, scope });
     rule.lastTriggeredAt = timestamp(now);

@@ -4,7 +4,7 @@ import { alertRuleSchema, type AlertPatch, type AlertRuleDTO, type Cabin, type E
   type ProviderStatus, type ScoringResult } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { DAY_MS } from "../cpm/engine";
-import { alertRoutes, compareIds, selectFx, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
+import { alertRoutes, compareIds, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
   type NotificationCandidate, type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters,
   type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
   type TelegramLinkInput } from "./repository";
@@ -437,13 +437,29 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     }, ownerId);
   }
 
-  async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date) {
+  async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation) {
     return transaction(this.api, false, async db => {
-      const linked = await ensureLink(db, ownerId);
-      const { rows: [row] } = await db.query<AlertRow>(`INSERT INTO alert_rules AS a (owner_id, telegram_link_id, created_at, updated_at,
-        ${alertFields.map(([, column]) => column).join(", ")}) VALUES ($1, $2, $3, $3,
-        ${alertFields.map((_, index) => "$" + (index + 4)).join(", ")}) RETURNING ${alertColumns("a")}`,
-      [ownerId, linked.id, now, ...alertFields.map(([field]) => draft[field])]);
+      if (activation) await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
+      const linked = activation ? (await db.query<LinkRow>(`SELECT * FROM telegram_links
+        WHERE owner_id = $1 AND id = $2 AND status = 'linked' FOR UPDATE`, [ownerId, activation.telegramLinkId])).rows[0]
+        : await ensureLink(db, ownerId);
+      if (!linked) throw new InactiveTelegramLink();
+      if (activation) {
+        const claimed = await db.query(`DELETE FROM telegram_alert_drafts
+          WHERE owner_id = $1 AND telegram_link_id = $2 AND id = $3 AND expires_at > $4`,
+        [ownerId, linked.id, activation.publicId, now]);
+        if (!claimed.rowCount) {
+          const { rows: [existing] } = await db.query<AlertRow>(`SELECT ${alertColumns("a")} FROM alert_rules a
+            WHERE owner_id = $1 AND telegram_link_id = $2 AND public_id = $3`, [ownerId, linked.id, activation.publicId]);
+          if (existing) return alert(existing);
+          throw new InactiveTelegramLink();
+        }
+      }
+      const { rows: [row] } = await db.query<AlertRow>(`INSERT INTO alert_rules AS a (owner_id, telegram_link_id, created_at, updated_at, public_id,
+        ${alertFields.map(([, column]) => column).join(", ")}) VALUES ($1, $2, $3, $3, COALESCE($4::uuid, gen_random_uuid()),
+        ${alertFields.map((_, index) => "$" + (index + 5)).join(", ")})
+        RETURNING ${alertColumns("a")}`,
+      [ownerId, linked.id, now, activation?.publicId, ...alertFields.map(([field]) => draft[field])]);
       if (draft.isActive) await prioritizeRoutes(db, alertRoutes(draft), now, draft.mode, true);
       return alert(row);
     }, ownerId);
@@ -541,6 +557,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       if (!saved) return null;
       await db.query("UPDATE alert_rules SET last_triggered_at = $2 WHERE id = $1", [alertRuleId, now]);
       const record: NotificationRecord = { id: saved.id, ownerId, telegramLinkId, alertRuleId, fareSnapshotId: candidate.fareSnapshotId,
+        cashBrl: candidate.cashBrl, miles: candidate.miles, taxesBrl: candidate.taxesBrl, cpmBrl: candidate.cpmBrl,
         price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: iso(now) };
       return record;
     }, ownerId);

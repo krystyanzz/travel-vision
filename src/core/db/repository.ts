@@ -99,6 +99,8 @@ export interface TelegramLink {
   consentAcceptedAt: string | null;
   maxAlertsPerDay: number;
 }
+export interface AlertActivation { publicId: string; telegramLinkId: string }
+export class InactiveTelegramLink extends Error {}
 export interface AlertPage { items: AlertRuleDTO[]; nextCursor: string | null }
 export interface NotificationCandidate extends Omit<NotificationPayload, "reason" | "dedupeKey"> {
   routeId: string;
@@ -108,9 +110,10 @@ export interface NotificationCandidate extends Omit<NotificationPayload, "reason
   cabin: Cabin;
   cashBrl: number | null;
   miles: number | null;
+  taxesBrl: number | null;
   cpmBrl: number | null;
 }
-export interface NotificationRecord extends NotificationPayload {
+export interface NotificationRecord extends NotificationPayload, Pick<NotificationCandidate, "cashBrl" | "miles" | "taxesBrl" | "cpmBrl"> {
   id: string;
   status: "queued" | "sent" | "failed";
   createdAt: string;
@@ -129,7 +132,7 @@ export interface MonitoringRepository {
   latestFx(now: Date, synthetic: boolean): Promise<FxRates>;
   storeFx(rates: FxObservation[]): Promise<void>;
   listAlerts(ownerId: string, limit: number, cursor?: string): Promise<AlertPage>;
-  createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date): Promise<AlertRuleDTO>;
+  createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation): Promise<AlertRuleDTO>;
   patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date): Promise<AlertRuleDTO | null>;
   deleteAlert(ownerId: string, publicId: string): Promise<boolean>;
   getTelegramLink(ownerId: string): Promise<TelegramLink | null>;

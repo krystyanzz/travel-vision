@@ -191,16 +191,18 @@ Especificação matemática completa em [`flight-cpm-engine`](../.agents/skills/
 
 ## 6. Bot do Telegram (Linguagem Natural + Deduplicação)
 
-- **Biblioteca:** `grammY` (TypeScript nativo; webhook em produção validado por `X-Telegram-Bot-Api-Secret-Token` com comparação timing-safe; long-polling em dev via `scripts/bot-polling.ts`).
+- **Transporte:** Cliente HTTP tipado com os contratos da grammY. `npm run bot:dev` inicia long polling em `TELEGRAM_MODE=polling` ou registra o webhook HTTPS em `TELEGRAM_MODE=webhook`. No modo webhook, o Next.js recebe as atualizações e valida `X-Telegram-Bot-Api-Secret-Token` com comparação timing-safe.
 - **Vinculação LGPD (`telegram_links`):** Deep link `t.me/<bot>?start=<token>` (armazenado só como `SHA-256`, TTL 15 min) → tela inline de consentimento → `consent_accepted_at = now()`. Comando `/esquecer` exclui em cascata (`ON DELETE CASCADE`).
 - **Parser em Linguagem Natural:**
   1. LLM Structured Output validado por Zod (`ParsedAlertDraftSchema`) com expansão de regiões (`Europa`, `EUA`, `Nordeste`, `SAO`, `RIO`).
   2. Fallback determinístico reaproveitando `src/core/assistant/parse.ts` (zero custo/offline).
-  3. Confirmação interativa via Inline Keyboard antes de gravar em `alert_rules`.
+  3. O bot apresenta o progresso com `sendMessageDraft` e envia o resumo final com botões inline. O rascunho contém as preferências estruturadas e expira em 15 minutos. A confirmação consome o rascunho e ativa a regra em uma única transação. O texto livre do pedido fica fora do banco.
 - **Deduplicação atômica (`sent_notifications`):**
   - `dedupe_key = sha256(alert_rule_id|route_id|depart_date|kind|program|cabin|price_bucket_5pct|score_bucket_10pts|cooldown_window_id)`
   - `INSERT INTO sent_notifications (...) ON CONFLICT (alert_rule_id, dedupe_key) DO NOTHING RETURNING id`
   - **Price-Drop Override:** Queda `>= 10%` ou ganho `>= +10 pts` no `deal_score` permite nova reserva durante o cooldown. O limite diário, em UTC, contabiliza notificações em fila e enviadas.
+
+Em PostgreSQL UTF-8, aplique `npm run db:migrate` e conceda ao papel da API acesso de leitura e escrita a `telegram_alert_drafts`, sujeito a RLS. O lookup de chats e hashes usa o papel restrito do worker com leitura de `telegram_links`. Nas conexões de escrita, o serviço define o proprietário na transação. O worker entrega as notificações após o commit da ingestão. Em mock sem banco, o cache, o vínculo e as regras ficam na memória do processo. Para compartilhar o pareamento do Next.js com um processo separado de polling, configure `DATABASE_URL` nos dois processos. Para produção via webhook, configure `TELEGRAM_WEBHOOK_URL` ou `APP_BASE_URL` com HTTPS.
 
 ---
 
@@ -818,9 +820,9 @@ Em desenvolvimento com mock em memória, a API aceita `x-owner-id` ou usa um pro
 
 ### 8.6 Vinculação e Webhook do Telegram — `/api/telegram/*`
 
-- **`POST /api/telegram/link`** → `{ "deepLinkUrl": "https://t.me/<bot>?start=<token>", "expiresAt": "..." }`
-- **`POST /api/telegram/webhook`** → valida `X-Telegram-Bot-Api-Secret-Token` (timing-safe), responde `200 OK` imediato.
-- **`DELETE /api/telegram/unlink`** → exclusão em cascata LGPD (`telegram_links`, `alert_rules`, `sent_notifications`).
+- **`POST /api/telegram/link`** → usa a identidade assinada da API de alertas e retorna `{ "deepLinkUrl": "https://t.me/<bot>?start=<token>", "expiresAt": "...", "botUsername": "...", "mode": "polling|webhook" }`. A resposta usa `Cache-Control: no-store`.
+- **`POST /api/telegram/webhook`** → valida `X-Telegram-Bot-Api-Secret-Token` (timing-safe) e responde `200 OK` ao concluir o processamento. Segredo inválido retorna `401`.
+- **`DELETE /api/telegram/unlink`** → usa a identidade assinada da API de alertas e retorna `{ "unlinked": true }` quando remove o vínculo e a cascata de alertas, rascunhos e notificações.
 
 ### 8.8 Observabilidade de Provedores & Saúde — `GET /api/v2/admin/providers` e `GET /api/v2/health`
 

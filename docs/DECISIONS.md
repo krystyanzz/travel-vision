@@ -72,3 +72,10 @@ Este documento registra decisões técnicas tomadas autonomamente durante a evol
 - **Decisão** — Usar identidade assinada pelo servidor autenticador para o CRUD em PostgreSQL, com RLS em cada transação. O fallback de identidade local fica limitado ao mock em memória fora de produção.
 - **Decisão** — Persistir a cota e o `Retry-After` por provedor no PostgreSQL para coordenar workers concorrentes. O cache e o histórico distinguem observações reais e sintéticas. O baseline usa o menor valor observado por dia, separado por programa nas tarifas em milhas.
 - **Decisão** — Reservar notificações sob lock por vínculo, incluindo reservas em fila no limite diário. A chave inclui também uma faixa de score para representar melhorias que não alteram o preço. A Fase 3 pode ligar a entrega ao hook pós-ingestão da Fase 2.
+
+## ADR-008 — Pareamento, confirmação e entrega via Telegram
+
+- O mesmo handler atende webhook e long polling. O link expira em 15 minutos e o PostgreSQL guarda somente seu hash. O botão de aceite é autenticado e vinculado ao chat que solicitou o pareamento. Um chat tem um proprietário de cada vez, inclusive após revogação, até a exclusão do vínculo.
+- Rascunhos persistentes contêm somente as preferências validadas. A migração `0002` aplica RLS e exclusão em cascata. O identificador do rascunho se torna o identificador público da regra para que confirmações concorrentes criem um único alerta.
+- Os rascunhos do Telegram exibem o progresso da interpretação e o bot confirma com uma mensagem permanente. Em modo real, o parser pode enviar o pedido a um provedor de Structured Outputs. Em mock, ou na ausência de um resultado válido da IA, o parser usa as regras PT-BR.
+- A entrega reutiliza a reserva de notificações da Fase 2. Uma resposta `403` revoga o vínculo. Uma resposta `429` adia novas tentativas e `409` encerra o polling. A tabela usa blocos da Bot API 10.2, com espaçamento compacto em 10.3 e HTML como fallback. [Changelog da Bot API](https://core.telegram.org/bots/api-changelog)

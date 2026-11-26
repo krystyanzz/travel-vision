@@ -48,7 +48,7 @@ function evaluateOffer(rule: AlertRuleDTO, snapshot: SnapshotRecord, fx: FxRates
     current = new DealScoringEngine(() => now).evaluate({ fare, cash: comparison, fx,
       history: snapshot.historyStats, minRouteDurationMin: snapshot.minRouteDurationMin, userCpmCostBrl: rule.userCpmCostBrl });
   }
-  const cashBrl = current.pricing.cashBrl ?? null;
+  const cashBrl = current.pricing.cashReferenceBrl ?? current.pricing.cashBrl ?? null;
   const miles = fare.kind === "award" ? fare.miles : null;
   const cpmBrl = current.cpm.achievedBrl;
   const { verdict } = current.cpm;
@@ -62,7 +62,7 @@ function evaluateOffer(rule: AlertRuleDTO, snapshot: SnapshotRecord, fx: FxRates
   if (price === null || price <= 0) return null;
   return { ownerId: rule.ownerId, alertRuleId: rule.id, telegramLinkId: rule.telegramLinkId, fareSnapshotId: id,
     routeId, departDate: fare.departDate, kind: fare.kind, program: fare.kind === "award" ? fare.program : undefined,
-    cabin: fare.cabin, cashBrl, miles, cpmBrl, price, dealScore, verdict };
+    cabin: fare.cabin, cashBrl, miles, taxesBrl: current.pricing.taxesBrl ?? null, cpmBrl, price, dealScore, verdict };
 }
 
 export async function evaluateAlertsForSnapshots(snapshots: SnapshotRecord[], repository: MonitoringRepository,

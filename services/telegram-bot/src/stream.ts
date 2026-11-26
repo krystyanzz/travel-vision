@@ -1,0 +1,33 @@
+import { randomInt } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
+import { type TelegramClient, unsupportedMessage } from "./client";
+
+export async function streamAlert<T>(
+  client: TelegramClient,
+  chatId: number,
+  parse: () => Promise<T>,
+  progressDelayMs = 1500,
+) {
+  const draftId = randomInt(1, 2_147_483_647);
+  const draft = (text: string) => client.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text });
+  try {
+    await draft("Interpretando seu alerta…");
+  } catch (error) {
+    if (!unsupportedMessage(error)) throw error;
+    return parse();
+  }
+  const timer = new AbortController();
+  const parseResult = Promise.resolve().then(parse);
+  const progress = (async () => {
+    await setTimeout(progressDelayMs, undefined, { signal: timer.signal });
+    await draft("Conferindo a rota, as datas e os limites…");
+  })().catch(error => {
+    if (!timer.signal.aborted && !unsupportedMessage(error)) throw error;
+  });
+  try {
+    return await Promise.race([parseResult, progress.then(() => parseResult)]);
+  } finally {
+    timer.abort();
+    await progress;
+  }
+}

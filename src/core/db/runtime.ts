@@ -1,4 +1,4 @@
-import type { RouteInput, MonitoringRepository } from "./repository";
+import type { RouteInput, MonitoringRepository, SnapshotRecord } from "./repository";
 import { MemoryMonitoringRepository } from "./memoryRepo";
 import { createPostgresRepository } from "./postgresRepo";
 import { mockFx, mocksAllowed, MOCK_CABINS, MOCK_ROUTES } from "../providers/mock/mockFlightProvider";
@@ -23,6 +23,7 @@ interface MonitoringRuntime {
   synthetic: boolean;
   ready: Promise<void>;
   wake: () => void;
+  subscribeSnapshots: (callback: (snapshots: SnapshotRecord[]) => Promise<void>) => void;
 }
 
 const runtimeGlobal = globalThis as typeof globalThis & { travelVisionMonitoring?: MonitoringRuntime };
@@ -38,15 +39,20 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
   if (synthetic && !mocksAllowed(env)) throw new MonitoringUnavailable("Dados de demonstração desabilitados neste ambiente.");
   if (!env.DATABASE_URL && !synthetic) throw new MonitoringUnavailable("Banco de dados de monitoramento não configurado.");
   if (env.DATABASE_URL) {
-    const instance = { repo: createPostgresRepository(env), synthetic, ready: Promise.resolve(), wake: () => {} };
+    const instance = { repo: createPostgresRepository(env), synthetic, ready: Promise.resolve(),
+      wake: () => {}, subscribeSnapshots: () => {} };
     runtimeGlobal.travelVisionMonitoring = instance;
     return instance;
   }
 
   const repo = new MemoryMonitoringRepository();
   const providers = createProviders(env);
+  let subscriber: Parameters<MonitoringRuntime["subscribeSnapshots"]>[0] | undefined;
   const worker = new MonitoringWorker(repo, providers, { batchSize: 16, datesPerRun: 8, horizonDays: 113,
-    dateStepDays: 14, seedMockHistory: true });
+    dateStepDays: 14, seedMockHistory: true, async onSnapshotsUpserted(snapshots) {
+      try { await subscriber?.(snapshots); }
+      catch { console.error("Falha ao avaliar alertas da demonstração local."); }
+    } });
   let busy = true;
   function wake() {
     if (busy) return;
@@ -64,7 +70,7 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
     await worker.runOnce();
     await worker.runOnce();
   })().finally(() => { busy = false; });
-  const instance = { repo, synthetic, ready, wake };
+  const instance: MonitoringRuntime = { repo, synthetic, ready, wake, subscribeSnapshots: callback => { subscriber = callback; } };
   runtimeGlobal.travelVisionMonitoring = instance;
   try {
     await ready;

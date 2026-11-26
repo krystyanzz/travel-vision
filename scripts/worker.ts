@@ -9,6 +9,11 @@ import { fetchPtax } from "../src/core/providers/fx/bcbPtax";
 import { mocksAllowed } from "../src/core/providers/mock/mockFlightProvider";
 import { createProviders, providerMode } from "../src/core/providers/registry";
 import { MonitoringWorker } from "../src/core/scheduler/worker";
+import { TelegramClient } from "../services/telegram-bot/src/client";
+import { explorePage } from "../services/telegram-bot/src/config";
+import { httpsUrl } from "../services/telegram-bot/src/messages";
+import { TelegramNotificationDispatcher } from "../services/telegram-bot/src/notifications";
+import { PostgresBotStore } from "../services/telegram-bot/src/postgres-store";
 
 async function main() {
   loadEnvConfig(process.cwd());
@@ -20,8 +25,17 @@ async function main() {
   const stop = new AbortController();
   process.once("SIGINT", () => stop.abort());
   process.once("SIGTERM", () => stop.abort());
-  const worker = new MonitoringWorker(repo, createProviders(env, repo.budget), synthetic
-    ? { batchSize: 16, datesPerRun: 8, dateStepDays: 14, horizonDays: 113, seedMockHistory: true } : {});
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const botStore = token && env.DATABASE_URL ? new PostgresBotStore(env) : null;
+  const dispatcher = token && botStore
+    ? new TelegramNotificationDispatcher(repo, botStore, new TelegramClient(token), httpsUrl(explorePage(env))) : null;
+  const worker = new MonitoringWorker(repo, createProviders(env, repo.budget), {
+    ...(synthetic ? { batchSize: 16, datesPerRun: 8, dateStepDays: 14, horizonDays: 113, seedMockHistory: true } : {}),
+    async onSnapshotsUpserted(snapshots) {
+      try { await dispatcher?.onSnapshotsUpserted(snapshots); }
+      catch { console.error("Falha ao avaliar alertas do Telegram."); }
+    },
+  });
   let nextFx = 0;
   try {
     if (synthetic) await repo.ensureRoutes(demoRoutes(), new Date());
@@ -53,7 +67,7 @@ async function main() {
       });
     } while (!stop.signal.aborted);
   } finally {
-    await repo.close();
+    await Promise.all([repo.close(), botStore?.close()]);
   }
 }
 

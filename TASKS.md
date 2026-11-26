@@ -29,15 +29,15 @@ Acompanhamento de execução ponta a ponta do MVP v2 (`travel-vision`: Monitor D
 ---
 
 ## FASE 3 — Bot do Telegram em Linguagem Natural
-- [ ] Carregar skills obrigatórias (`telegram-bot-builder`, `tg-rich-messages`, `tg-markdown-to-rich`, `tg-rich-streaming`, `flight-cpm-engine`, `test-driven-development`, `requesting-code-review`, `verification-before-completion`)
-- [ ] Implementar serviço em `services/telegram-bot/` com suporte a **Webhook** (validando `X-Telegram-Bot-Api-Secret-Token`) e **Long Polling** configurável por variável de ambiente
-- [ ] Implementar tratamento resiliente de erros `429` (respeitando `retry_after`), `403` (usuário bloqueou o bot → marca link revogado/inativo) e `409` (conflito de webhook/polling)
-- [ ] Implementar vinculação `/start <token>` (consentimento LGPD + `/esquecer`)
-- [ ] Implementar parser de alertas em linguagem natural via Structured Outputs (com fallback determinístico PT-BR) e resposta progressiva em streaming (`sendMessageDraft` → mensagem final)
-- [ ] Implementar notificações em tabela compacta (Rich Message / Markdown fallback) comparando **Milhas vs. Dinheiro** com botões estilizados (`success` / `danger`)
-- [ ] Implementar comandos `/alertas` e `/explorar <IATA>`
-- [ ] Testes de parser, formatação, streaming e rate-limit/erros `429`/`403`/`409` 100% verdes + revisão aprovada pelo Antigravity Neon
-- [ ] Commit local: `feat(bot): add telegram bot with rich alerts and natural language rules`
+- [x] Carregar skills obrigatórias (`telegram-bot-builder`, `tg-rich-messages`, `tg-markdown-to-rich`, `tg-rich-streaming`, `flight-cpm-engine`, `test-driven-development`, `requesting-code-review`, `verification-before-completion`)
+- [x] Implementar serviço em `services/telegram-bot/` com suporte a **Webhook** (validando `X-Telegram-Bot-Api-Secret-Token`) e **Long Polling** configurável por variável de ambiente
+- [x] Implementar tratamento resiliente de erros `429` (respeitando `retry_after`), `403` (usuário bloqueou o bot → marca link revogado/inativo) e `409` (conflito de webhook/polling)
+- [x] Implementar vinculação `/start <token>` (consentimento LGPD + `/esquecer`) e endpoints `/api/telegram/link`, `/api/telegram/webhook`, `/api/telegram/unlink`
+- [x] Implementar parser de alertas em linguagem natural via Structured Outputs (OpenAI/Gemini/Anthropic + fallback determinístico PT-BR) e resposta progressiva em streaming (`sendMessageDraft` → mensagem final)
+- [x] Implementar notificações em tabela compacta (Rich Message Bot API 10.2/10.3 + fallback HTML) comparando **Milhas vs. Dinheiro** com botões estilizados (`success` / `danger`)
+- [x] Implementar comandos `/alertas` e `/explorar <IATA>`
+- [x] Testes de parser, formatação, streaming e rate-limit/erros `429`/`403`/`409` 100% verdes + revisão aprovada pelo Antigravity Neon
+- [x] Commit local: `feat(bot): add telegram bot with rich alerts and natural language rules`
 
 ---
 
