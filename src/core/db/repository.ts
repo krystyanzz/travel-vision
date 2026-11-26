@@ -1,0 +1,206 @@
+import type { AlertPatch, AlertRuleDTO, Cabin, ExploreQuery, FareKind, FxRates, HistoryStats, NormalizedCashFare,
+  NormalizedFare, NotificationPayload, ParsedAlertDraft, PriceHistoryPoint, ProviderStatus, ScoringResult } from "../contracts";
+import type { ProviderBudget } from "../providers/base";
+import { DAY_MS } from "../cpm/engine";
+
+export interface RouteInput {
+  origin: string;
+  destination: string;
+  cabin: Cabin;
+  region?: string;
+  departFrom?: string;
+  departTo?: string;
+}
+export interface RouteState extends RouteInput {
+  id: string;
+  priority: number;
+  activeAlerts: number;
+  nextCashRefreshAt: string;
+  nextAwardRefreshAt: string;
+  nextCashDate: string | null;
+  nextAwardDate: string | null;
+  lastCashStatus: ProviderStatus | null;
+  lastAwardStatus: ProviderStatus | null;
+  lastCashFetchedAt: string | null;
+  lastAwardFetchedAt: string | null;
+  cashProviderId: string | null;
+  awardProviderId: string | null;
+  consecutiveFailures: number;
+  cashFailures: number;
+  awardFailures: number;
+}
+export interface RouteClaim extends RouteState { lockToken: string }
+export type RouteFilters = Pick<ExploreQuery, "origins" | "destinations" | "cabin" | "region" | "departFrom" | "departTo">;
+
+export interface SnapshotWrite {
+  routeId: string;
+  fingerprint: string;
+  fare: NormalizedFare;
+  scoring: ScoringResult;
+  comparison?: NormalizedCashFare;
+  historyStats?: HistoryStats;
+  minRouteDurationMin?: number;
+  expiresAt: string;
+}
+export interface SnapshotRecord extends SnapshotWrite { id: string }
+export interface HistorySample extends PriceHistoryPoint {
+  routeId: string;
+  kind: FareKind;
+  program?: string;
+  departDate: string;
+  isSynthetic: boolean;
+  seatsAvailable?: number;
+}
+export interface HistoryFilter {
+  routeIds: string[];
+  since: Date;
+  until: Date;
+  synthetic: boolean;
+}
+export interface SnapshotQuery extends ExploreQuery { synthetic: boolean; today: string }
+export interface ChannelUpdate {
+  providerId: string;
+  status: ProviderStatus;
+  fetchedAt: string;
+  nextRefreshAt: string;
+  nextDate: string | null;
+  consecutiveFailures: number;
+  errorCode?: string;
+  errorMessage?: string;
+}
+export interface RefreshCommit {
+  snapshots: SnapshotWrite[];
+  updates: Partial<Record<FareKind, ChannelUpdate>>;
+  invalidate: { kind: FareKind; providerId: string; departDate: string }[];
+  history?: HistorySample[];
+  policy?: { tier: number; priority: number; cash: number; award: number };
+}
+export interface FxObservation {
+  currency: string;
+  buy: number;
+  sell: number;
+  quotedAt: string;
+  bulletin: string;
+  isSynthetic?: true;
+}
+export interface TelegramLinkInput {
+  chatId: string;
+  username?: string;
+  consentAcceptedAt: string;
+  maxAlertsPerDay?: number;
+}
+export interface TelegramLink {
+  id: string;
+  publicId: string;
+  ownerId: string;
+  status: "pending" | "linked" | "revoked";
+  chatId: string | null;
+  username: string | null;
+  consentAcceptedAt: string | null;
+  maxAlertsPerDay: number;
+}
+export interface AlertPage { items: AlertRuleDTO[]; nextCursor: string | null }
+export interface NotificationCandidate extends Omit<NotificationPayload, "reason" | "dedupeKey"> {
+  routeId: string;
+  departDate: string;
+  kind: FareKind;
+  program?: string;
+  cabin: Cabin;
+  cashBrl: number | null;
+  miles: number | null;
+  cpmBrl: number | null;
+}
+export interface NotificationRecord extends NotificationPayload {
+  id: string;
+  status: "queued" | "sent" | "failed";
+  createdAt: string;
+}
+
+export interface MonitoringRepository {
+  budget?: ProviderBudget;
+  ensureRoutes(inputs: RouteInput[], now: Date): Promise<RouteState[]>;
+  prioritizeRoutes(inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"]): Promise<boolean>;
+  routeStates(filters: RouteFilters): Promise<RouteState[]>;
+  claim(limit: number, workerId: string, now: Date): Promise<RouteClaim[]>;
+  finish(claim: RouteClaim, update: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null>;
+  routeSnapshots(routeId: string): Promise<SnapshotRecord[]>;
+  listSnapshots(query: SnapshotQuery): Promise<SnapshotRecord[]>;
+  history(filter: HistoryFilter): Promise<HistorySample[]>;
+  latestFx(now: Date, synthetic: boolean): Promise<FxRates>;
+  storeFx(rates: FxObservation[]): Promise<void>;
+  listAlerts(ownerId: string, limit: number, cursor?: string): Promise<AlertPage>;
+  createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date): Promise<AlertRuleDTO>;
+  patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date): Promise<AlertRuleDTO | null>;
+  deleteAlert(ownerId: string, publicId: string): Promise<boolean>;
+  getTelegramLink(ownerId: string): Promise<TelegramLink | null>;
+  linkTelegram(ownerId: string, input: TelegramLinkInput): Promise<TelegramLink>;
+  unlinkTelegram(ownerId: string): Promise<boolean>;
+  matchingAlerts(snapshots: SnapshotRecord[]): Promise<AlertRuleDTO[]>;
+  reserveNotification(candidate: NotificationCandidate, now: Date): Promise<NotificationRecord | null>;
+  markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+export function alertRoutes(draft: ParsedAlertDraft): RouteInput[] {
+  return draft.originIatas.flatMap(origin => draft.destinationIatas.filter(destination => destination !== origin)
+    .flatMap(destination => draft.cabins.map(cabin => ({ origin, destination, cabin,
+      departFrom: draft.departFrom, departTo: draft.departTo }))));
+}
+
+export function matchesRoute(input: RouteInput, filters: RouteFilters): boolean {
+  return (!filters.origins || filters.origins.includes(input.origin))
+    && (!filters.destinations || filters.destinations.includes(input.destination))
+    && (!filters.cabin || input.cabin === filters.cabin)
+    && (!filters.region || input.region === filters.region);
+}
+
+export function matchesAlertRoute(draft: ParsedAlertDraft, route: RouteInput, today: string): boolean {
+  return draft.isActive && draft.departTo >= today && draft.originIatas.includes(route.origin)
+    && draft.destinationIatas.includes(route.destination) && draft.cabins.includes(route.cabin);
+}
+
+export function compareRank(left: SnapshotRecord, right: SnapshotRecord): number {
+  return right.scoring.dealScore.total - left.scoring.dealScore.total || compareIds(left.id, right.id);
+}
+export function compareIds(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a === b ? 0 : 1);
+}
+export function afterCursor(record: SnapshotRecord, cursor?: string): boolean {
+  if (!cursor) return true;
+  const [score, id] = cursor.split(":");
+  return record.scoring.dealScore.total < Number(score)
+    || (record.scoring.dealScore.total === Number(score) && compareIds(record.id, id) > 0);
+}
+export function matchesSnapshot(record: SnapshotRecord, query: SnapshotQuery): boolean {
+  const { fare, scoring } = record;
+  return fare.isSynthetic === query.synthetic && fare.departDate >= query.today && matchesRoute(fare, { ...query, region: undefined })
+    && (!query.departFrom || fare.departDate >= query.departFrom) && (!query.departTo || fare.departDate <= query.departTo)
+    && (query.mode === "both" || fare.kind === query.mode)
+    && (fare.kind === "cash" || ((!query.programs || query.programs.includes(fare.program)) && (!query.maxMiles || fare.miles <= query.maxMiles)))
+    && (!query.directOnly || fare.stops === 0) && matchesScore(record, query)
+    && afterCursor(record, query.cursor);
+}
+export function matchesScore(record: SnapshotRecord, query: ExploreQuery) {
+  return (query.minDealScore === undefined || record.scoring.dealScore.total >= query.minDealScore)
+    && (!query.verdict || record.scoring.cpm.verdict === query.verdict);
+}
+
+export function historyPoint(record: SnapshotWrite): HistorySample {
+  const { fare, scoring, routeId } = record;
+  return { routeId, kind: fare.kind, departDate: fare.departDate, isSynthetic: fare.isSynthetic,
+    program: fare.kind === "award" ? fare.program : undefined,
+    observedAt: fare.observedAt, cashBrl: scoring.pricing.cashBrl ?? null, miles: scoring.pricing.miles ?? null,
+    taxesBrl: scoring.pricing.taxesBrl ?? null, dealScore: scoring.dealScore.total, seatsAvailable: fare.seatsAvailable };
+}
+
+export function selectFx(rates: FxObservation[], now: Date, synthetic: boolean): FxRates {
+  const end = now.toISOString();
+  const start = new Date(now.getTime() - 7 * DAY_MS).toISOString();
+  const ordered = rates.filter(rate => Boolean(rate.isSynthetic) === synthetic && rate.quotedAt >= start && rate.quotedAt <= end)
+    .sort((a, b) => Number(b.bulletin === "Fechamento") - Number(a.bulletin === "Fechamento") || b.quotedAt.localeCompare(a.quotedAt));
+  const latest = new Map<string, FxObservation>();
+  for (const rate of ordered) if (!latest.has(rate.currency)) latest.set(rate.currency, rate);
+  return Object.fromEntries([...latest].map(([currency, rate]) => [currency, {
+    sell: rate.sell, quotedAt: rate.quotedAt, sourceId: "bcb-ptax" as const, ...(rate.isSynthetic ? { isSynthetic: true as const } : {}),
+  }]));
+}

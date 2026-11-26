@@ -1,0 +1,191 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { FareKind, FxRates, NormalizedCashFare, NormalizedFare, ProviderFetchResult, ProviderQuery } from "../contracts";
+import { DAY_MS, DealScoringEngine, convertToBrl, equivalentCash, round2 } from "../cpm/engine";
+import type { ChannelUpdate, HistorySample, MonitoringRepository, RefreshCommit, RouteClaim, SnapshotRecord, SnapshotWrite } from "../db/repository";
+import type { BaseAwardProvider, BaseCashProvider } from "../providers/base";
+import { assertCompliance, providerFailure } from "../providers/base";
+import { historyStats } from "./history";
+import { refreshDelay, refreshPolicy } from "./ttl";
+
+interface WorkerOptions {
+  now?: () => Date;
+  workerId?: string;
+  batchSize?: number;
+  horizonDays?: number;
+  datesPerRun?: number;
+  dateStepDays?: number;
+  seedMockHistory?: boolean;
+  onSnapshotsUpserted?: (snapshots: SnapshotRecord[]) => Promise<void>;
+}
+
+const civil = (time: number) => new Date(time).toISOString().slice(0, 10);
+const offerKey = (fare: NormalizedFare) => createHash("sha256").update(JSON.stringify([
+  fare.providerId, fare.kind, fare.isSynthetic, fare.origin, fare.destination, fare.cabin, fare.departDate, fare.returnDate ?? "",
+  fare.kind === "award" ? fare.program : "", fare.sourceKey,
+])).digest("hex");
+
+function bestComparison(fare: NormalizedFare, cash: NormalizedCashFare[], fx: FxRates, now: Date) {
+  const equivalent = cash.filter(item => equivalentCash(fare, item));
+  const fresh = (item: NormalizedCashFare) => Math.abs(Date.parse(item.observedAt) - Date.parse(fare.observedAt)) <= 2 * DAY_MS;
+  const price = (item: NormalizedCashFare) => convertToBrl(item.price, fx, now, item.isSynthetic).amount ?? Infinity;
+  return equivalent.sort((a, b) => Number(fresh(b)) - Number(fresh(a)) || price(a) - price(b)
+    || b.observedAt.localeCompare(a.observedAt) || a.sourceKey.localeCompare(b.sourceKey))[0];
+}
+
+function demoObservations(routeId: string, fares: NormalizedFare[], fx: FxRates, now: Date): HistorySample[] {
+  const representative = new Map<string, NormalizedFare>();
+  for (const fare of fares) {
+    if (!fare.isSynthetic) continue;
+    const key = fare.kind === "award" ? fare.program : "cash";
+    if (!representative.has(key)) representative.set(key, fare);
+  }
+  return [...representative.values()].flatMap(fare => Array.from({ length: 21 }, (_, index) => {
+    const factor = [0.75, 1.45, 1.70, 1.9, 2.15, 1.5][index % 6];
+    const price = fare.kind === "cash" ? fare.price.amount : fare.miles;
+    return { routeId, kind: fare.kind, program: fare.kind === "award" ? fare.program : undefined,
+      departDate: fare.departDate, isSynthetic: true, observedAt: new Date(now.getTime() - (21 - index) * DAY_MS).toISOString(),
+      cashBrl: fare.kind === "cash" ? round2(price * factor) : null,
+      miles: fare.kind === "award" ? Math.round(price * factor) : null,
+      taxesBrl: fare.kind === "award" && fare.taxes ? convertToBrl(fare.taxes, fx, now, true).amount : null, dealScore: null };
+  }));
+}
+
+export class MonitoringWorker {
+  private readonly now: () => Date;
+  private readonly workerId: string;
+  constructor(private readonly repository: MonitoringRepository,
+    private readonly providers: { cash: BaseCashProvider; award: BaseAwardProvider },
+    private readonly options: WorkerOptions = {}) {
+    this.now = options.now ?? (() => new Date());
+    this.workerId = options.workerId ?? randomUUID();
+    assertCompliance(providers.cash);
+    assertCompliance(providers.award);
+  }
+
+  async runOnce(): Promise<number> {
+    const claims = await this.repository.claim(this.options.batchSize ?? 4, this.workerId, this.now());
+    const results = await Promise.allSettled(claims.map(claim => this.refresh(claim)));
+    let count = 0;
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      count += result.value;
+    }
+    return count;
+  }
+
+  private async refresh(claim: RouteClaim): Promise<number> {
+    const started = this.now();
+    const today = civil(started.getTime());
+    const hasWindow = !!claim.departTo && claim.departTo >= today;
+    const from = hasWindow && claim.departFrom && claim.departFrom > today ? claim.departFrom : today;
+    const to = hasWindow && claim.departTo ? claim.departTo : civil(started.getTime() + ((this.options.horizonDays ?? 45) - 1) * DAY_MS);
+    const dueDates = [
+      [claim.nextCashRefreshAt, claim.nextCashDate], [claim.nextAwardRefreshAt, claim.nextAwardDate],
+    ].filter(([refreshAt]) => refreshAt !== null && refreshAt <= started.toISOString())
+      .map(([, date]) => date && date >= from && date <= to ? date : from).sort();
+    const policy = refreshPolicy((Date.parse(dueDates[0] ?? from) - Date.parse(today)) / DAY_MS, claim.activeAlerts);
+    const synthetic = this.providers.award.compliance.accessMethod === "mock" && this.providers.cash.compliance.accessMethod === "mock";
+
+    const [cash, award, existing, fx, priorHistory] = await Promise.all([
+      this.collect("cash", claim, from, to, policy, started),
+      this.collect("award", claim, from, to, policy, started),
+      this.repository.routeSnapshots(claim.id),
+      this.repository.latestFx(started, synthetic),
+      this.repository.history({ routeIds: [claim.id], since: new Date(started.getTime() - 90 * DAY_MS),
+        until: started, synthetic }),
+    ]);
+    const finished = this.now();
+    const change: RefreshCommit = { snapshots: [], updates: { cash: cash?.update, award: award?.update },
+      invalidate: [...cash?.invalidate ?? [], ...award?.invalidate ?? []], policy };
+    const fetched = [...cash?.fares ?? [], ...award?.fares ?? []];
+    const seeded = this.options.seedMockHistory && !priorHistory.length ? demoObservations(claim.id, fetched, fx, started) : [];
+    if (seeded.length) change.history = seeded;
+    const samples = [...priorHistory, ...seeded];
+    const current = new Map(fetched.map(fare => [offerKey(fare), fare]));
+    const cashOptions = new Map<string, NormalizedCashFare>();
+    for (const snapshot of existing) {
+      const fare = snapshot.fare;
+      if (fare.kind !== "cash" || fare.departDate < today || change.invalidate.some(scope =>
+        scope.kind === "cash" && scope.providerId === fare.providerId && scope.departDate === fare.departDate && !fare.returnDate)) continue;
+      const incoming = current.get(snapshot.fingerprint);
+      cashOptions.set(snapshot.fingerprint, incoming?.kind === "cash" ? incoming : fare);
+    }
+    for (const fare of fetched) if (fare.kind === "cash") cashOptions.set(offerKey(fare), fare);
+    const cashFares = [...cashOptions.values()];
+    const engine = new DealScoringEngine(() => finished);
+    const byFingerprint = new Map<string, SnapshotWrite>();
+    for (const fare of fetched) {
+      const comparison = fare.kind === "award" ? bestComparison(fare, cashFares, fx, finished) : undefined;
+      const duration = [...cashFares, fare].filter(item => item.departDate === fare.departDate).map(item => item.durationMin)
+        .filter((value): value is number => value !== undefined);
+      const minRouteDurationMin = duration.length ? Math.min(...duration) : undefined;
+      const stats = historyStats(samples, fare);
+      const fingerprint = offerKey(fare);
+      const snapshot = { routeId: claim.id, fingerprint, fare, comparison, historyStats: stats, minRouteDurationMin,
+        scoring: engine.evaluate({ fare, cash: comparison, fx, history: stats, minRouteDurationMin }),
+        expiresAt: new Date(finished.getTime() + policy[fare.kind] * 1000).toISOString() };
+      byFingerprint.set(fingerprint, snapshot);
+    }
+    // Keep saved comparison inputs in sync when an independent cash refresh changes availability.
+    if (cash && cash.update.status !== "PROVIDER_ERROR"
+      && (award?.update.status ?? claim.lastAwardStatus) !== "PROVIDER_ERROR") {
+      const dates = new Set([...cash.fares, ...cash.invalidate].map(row => row.departDate));
+      for (const snapshot of existing) {
+        const { fare, fingerprint, historyStats: history, minRouteDurationMin } = snapshot;
+        if (fare.kind !== "award" || !dates.has(fare.departDate) || byFingerprint.has(fingerprint)
+          || change.invalidate.some(scope => scope.kind === "award" && scope.providerId === fare.providerId
+          && scope.departDate === fare.departDate && !fare.returnDate)) continue;
+        const comparison = bestComparison(fare, cashFares, fx, finished);
+        byFingerprint.set(fingerprint, { ...snapshot, comparison, scoring: engine.evaluate({ fare, cash: comparison,
+          fx, history, minRouteDurationMin }) });
+      }
+    }
+    change.snapshots = [...byFingerprint.values()].sort((a, b) => a.fingerprint.localeCompare(b.fingerprint));
+    const committed = await this.repository.finish(claim, change, finished);
+    if (committed?.length) await this.options.onSnapshotsUpserted?.(committed);
+    return committed?.length ?? 0;
+  }
+
+  private async collect(kind: FareKind, claim: RouteClaim, from: string, to: string,
+    policy: ReturnType<typeof refreshPolicy>, started: Date): Promise<
+      { fares: NormalizedFare[]; invalidate: RefreshCommit["invalidate"]; update: ChannelUpdate } | undefined
+  > {
+    const channel = kind === "cash" ? {
+      nextAt: claim.nextCashRefreshAt, date: claim.nextCashDate, failures: claim.cashFailures, provider: this.providers.cash,
+    } : { nextAt: claim.nextAwardRefreshAt, date: claim.nextAwardDate, failures: claim.awardFailures, provider: this.providers.award };
+    if (channel.nextAt > started.toISOString()) return;
+    let date = channel.date && channel.date >= from && channel.date <= to ? channel.date : from;
+    const fares: NormalizedFare[] = [];
+    const invalidate: RefreshCommit["invalidate"] = [];
+    let failures = 0;
+    let result: ProviderFetchResult<NormalizedFare> | undefined;
+    for (let index = 0; index < (this.options.datesPerRun ?? 1); index++) {
+      const input: ProviderQuery = { origin: claim.origin, destination: claim.destination, cabin: claim.cabin, departDate: date, tier: policy.tier };
+      try {
+        result = await channel.provider.fetchFares(input);
+      } catch {
+        result = providerFailure(channel.provider.id, this.now(), "NETWORK_ERROR");
+      }
+      if (result.status === "PROVIDER_ERROR") {
+        failures = result.errorCode === "NOT_CONFIGURED" ? channel.failures : Math.min(32767, channel.failures + 1);
+        break;
+      }
+      if (result.status === "OK") fares.push(...result.fares);
+      if (result.status === "NO_RESULTS" && result.complete) invalidate.push({ kind, providerId: result.providerId, departDate: date });
+      const nextDate = civil(Date.parse(date) + (this.options.dateStepDays ?? 1) * DAY_MS);
+      date = nextDate <= to ? nextDate : from;
+      if (date === from) break;
+    }
+    if (!result) return;
+    const status = result.status === "PROVIDER_ERROR" || !fares.length ? result.status : "OK";
+    const scheduledFrom = this.now();
+    const error = result.status === "PROVIDER_ERROR" ? result : undefined;
+    const delay = refreshDelay(policy[kind], status, failures, error?.retryAfterSec,
+      error?.errorCode === "NOT_CONFIGURED" || error?.errorCode === "AUTH_FAILED" || error?.errorCode === "POLICY_BLOCKED");
+    return { fares, invalidate, update: {
+      providerId: result.providerId, status, fetchedAt: result.fetchedAt, nextDate: date,
+      nextRefreshAt: new Date(scheduledFrom.getTime() + delay * 1000).toISOString(),
+      consecutiveFailures: failures, errorCode: error?.errorCode, errorMessage: error?.message,
+    } };
+  }
+}

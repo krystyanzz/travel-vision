@@ -1,0 +1,63 @@
+import { setTimeout } from "node:timers/promises";
+import { loadEnvConfig } from "@next/env";
+import { demoRoutes, storeMockFx } from "../src/core/db/runtime";
+import { createPostgresRepository } from "../src/core/db/postgresRepo";
+import { MemoryMonitoringRepository } from "../src/core/db/memoryRepo";
+import type { MonitoringRepository } from "../src/core/db/repository";
+import { DAY_MS } from "../src/core/cpm/engine";
+import { fetchPtax } from "../src/core/providers/fx/bcbPtax";
+import { mocksAllowed } from "../src/core/providers/mock/mockFlightProvider";
+import { createProviders, providerMode } from "../src/core/providers/registry";
+import { MonitoringWorker } from "../src/core/scheduler/worker";
+
+async function main() {
+  loadEnvConfig(process.cwd());
+  const env = process.env;
+  const synthetic = providerMode(env) === "mock";
+  if (synthetic && !mocksAllowed(env)) throw new Error("Demonstração desabilitada.");
+  if (!synthetic && !env.DATABASE_URL) throw new Error("Banco de dados obrigatório no modo real.");
+  const repo: MonitoringRepository = env.DATABASE_URL ? createPostgresRepository(env) : new MemoryMonitoringRepository();
+  const stop = new AbortController();
+  process.once("SIGINT", () => stop.abort());
+  process.once("SIGTERM", () => stop.abort());
+  const worker = new MonitoringWorker(repo, createProviders(env, repo.budget), synthetic
+    ? { batchSize: 16, datesPerRun: 8, dateStepDays: 14, horizonDays: 113, seedMockHistory: true } : {});
+  let nextFx = 0;
+  try {
+    if (synthetic) await repo.ensureRoutes(demoRoutes(), new Date());
+    do {
+      try {
+        const now = new Date();
+        if (now.getTime() >= nextFx) {
+          if (synthetic) {
+            await storeMockFx(repo, now);
+            nextFx = now.getTime() + DAY_MS / 4;
+          } else {
+            const rates = await fetchPtax(now);
+            await repo.storeFx(rates);
+            nextFx = now.getTime() + (rates.length ? DAY_MS / 4 : 900_000);
+          }
+        }
+        const count = await worker.runOnce();
+        if (process.argv.includes("--once")) {
+          console.log("Tarifas atualizadas: " + count);
+          return;
+        }
+        if (count) continue;
+      } catch {
+        if (process.argv.includes("--once")) throw new Error("Falha ao atualizar tarifas.");
+        console.error("Falha no ciclo do worker. Nova tentativa em 30 segundos.");
+      }
+      await setTimeout(30_000, undefined, { signal: stop.signal }).catch(error => {
+        if (!stop.signal.aborted) throw error;
+      });
+    } while (!stop.signal.aborted);
+  } finally {
+    await repo.close();
+  }
+}
+
+main().catch(() => {
+  console.error("Falha no worker de monitoramento. Verifique o modo, o banco de dados e as migrações.");
+  process.exitCode = 1;
+});

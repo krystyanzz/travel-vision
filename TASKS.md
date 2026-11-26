@@ -17,14 +17,14 @@ Acompanhamento de execução ponta a ponta do MVP v2 (`travel-vision`: Monitor D
 ---
 
 ## FASE 2 — Motor de Monitoramento, Cache SQL, Providers e CPM
-- [ ] Carregar skills obrigatórias (`flight-providers-compliance`, `flight-cpm-engine`, `supabase-postgres-best-practices`, `test-driven-development`, `systematic-debugging`, `requesting-code-review`, `verification-before-completion`)
-- [ ] Criar migration SQL PostgreSQL (`db/migrations/0001_initial_v2.sql`) com `routes`, `fare_snapshots`, `alert_rules`, `sent_notifications`, `telegram_links`, `fx_rates`, índices compostos/parciais/covering e RLS
-- [ ] Implementar `DealScoringEngine` via TDD (`src/core/cpm/`) com cobertura completa de moedas/PTAX, benchmarks, veredito `MILES`/`CASH`/`HOLD` e Deal Score 0–100
-- [ ] Implementar camada de providers plugáveis (`BaseAwardProvider`, `BaseCashProvider`, `SeatsAeroProvider`, `GoogleFlightsProvider`, `MockFlightProvider` com rotas realistas `VIX-GRU`, `GRU-LIS`, `GRU-MIA`, `GIG-LIS`, `GRU-MAD` em Smiles/LATAM/Azul/Aeroplan/Avios) e separação `OK` / `NO_RESULTS` / `PROVIDER_ERROR`
-- [ ] Implementar repositório dual (`postgresRepo` com `FOR UPDATE SKIP LOCKED` + fallback local em `PROVIDER_MODE=mock`), worker agendado com TTL dinâmico e deduplicação atômica de alertas (`dedupe_key`)
-- [ ] Implementar endpoints REST em cache: `GET /api/explore`, `GET /api/deals`, `GET/POST/PATCH/DELETE /api/alerts`
-- [ ] Suíte de testes 100% verde (`npm run typecheck` + `npm test`) + revisão aprovada pelo Antigravity Neon sem bloqueios
-- [ ] Commit local: `feat(engine): add cache-first flight monitor, providers and CPM scoring`
+- [x] Carregar skills obrigatórias (`flight-providers-compliance`, `flight-cpm-engine`, `supabase-postgres-best-practices`, `test-driven-development`, `systematic-debugging`, `requesting-code-review`, `verification-before-completion`)
+- [x] Criar migration SQL PostgreSQL (`db/migrations/0001_initial_v2.sql`) com `routes`, `fare_snapshots`, `fare_snapshot_history`, `alert_rules`, `sent_notifications`, `telegram_links`, `fx_rates`, índices compostos/parciais/covering e RLS
+- [x] Implementar `DealScoringEngine` via TDD (`src/core/cpm/`) com cobertura completa de moedas/PTAX, benchmarks, veredito `MILES`/`CASH`/`HOLD` e Deal Score 0–100
+- [x] Implementar camada de providers plugáveis (`BaseAwardProvider`, `BaseCashProvider`, `SeatsAeroProvider`, `GoogleFlightsProvider`, `MockFlightProvider` com rotas realistas `VIX-GRU`, `GRU-LIS`, `GRU-MIA`, `GIG-LIS`, `GRU-MAD` em Smiles/LATAM/Azul/Aeroplan/Avios) e separação `OK` / `NO_RESULTS` / `PROVIDER_ERROR`
+- [x] Implementar repositório dual (`postgresRepo` com `FOR UPDATE SKIP LOCKED` + `lock_token` + fallback local em `PROVIDER_MODE=mock`), worker agendado com TTL dinâmico e deduplicação atômica de alertas (`dedupe_key`)
+- [x] Implementar endpoints REST em cache: `GET /api/explore`, `GET /api/deals`, `GET/POST/PATCH/DELETE /api/alerts`
+- [x] Suíte de testes 100% verde (`npm run typecheck` + `npm test`, 105 passed + 3 PG integration) + revisão aprovada pelo Antigravity Neon sem bloqueios
+- [x] Commit local: `feat(engine): add cache-first flight monitor, providers and CPM scoring`
 
 ---
 

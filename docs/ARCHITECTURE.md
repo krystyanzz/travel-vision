@@ -166,6 +166,12 @@ Para que o worker agendado atualize centenas de rotas sem bloquear leituras da U
 | **Tier 3 (Longo Prazo):** embarque `> 180 dias`, sem alertas | `24 h` (86.400 s) | `12 h` (43.200 s) | `100` |
 | **Backoff (`PROVIDER_ERROR`):** `consecutive_failures > 0` | `ttl * min(8, 2^f)` | `ttl * min(8, 2^f)` | `-50 * f` |
 
+O worker percorre datas civis com um cursor separado para dinheiro e milhas. Cada resultado vazio completo invalida somente a data, o provedor e a modalidade consultados. Se a fonte falhar, o worker mantém o cache e retenta a mesma data após o backoff. O mínimo de cache negativo é de uma hora. A cota da v2 e as pausas de `Retry-After` são compartilhadas entre workers via PostgreSQL. A contagem da v1 continua no armazenamento legado.
+
+Para executar o motor, aplique `npm run db:migrate` e inicie `npm run worker:scheduler`. Use `-- --once` para processar um lote. Em desenvolvimento, o modo `mock` sem `DATABASE_URL` mantém o cache e o worker no mesmo processo que atende as rotas. Em modo real, use `PROVIDER_MODE=live`, `AWARD_PROVIDER=seats_aero` e selecione `searchapi`, `serpapi` ou `flightpowers` em `CASH_PROVIDER_DRIVER`. O adaptador Travelpayouts continua disponível nas rotas v1.
+
+Em produção, configure `DATABASE_URL` para um papel sem `BYPASSRLS` e `DATABASE_WORKER_URL` para um papel separado, com acesso à fila, snapshots, PTAX, reserva de notificações e leitura das regras de todos os proprietários. Se optar por `BYPASSRLS` para o worker, restrinja os privilégios de tabela às operações desse papel. Mantenha o modo de demonstração em um banco isolado. Configure `SEATS_AERO_PRODUCTION_APPROVED=true` após obter aprovação escrita do provedor. [Política de acesso da Seats.aero](https://docs.seats.aero/article/68-seatsaero-pro-api-access-limits-and-usage)
+
 ---
 
 ## 5. Motor de CPM e Deal Score (Resumo Operacional)
@@ -178,7 +184,7 @@ Especificação matemática completa em [`flight-cpm-engine`](../.agents/skills/
 - **Vereditos canônicos:**
   - `MILES` (`VALE MILHAS`): `cpm >= reference * 1.08` e `tax_ratio < 0.55`.
   - `CASH` (`VALE DINHEIRO`): `cpm <= reference * 0.92` ou `tax_ratio >= 0.55`.
-  - `HOLD` (`AGUARDAR / EMPATE`): zona `±8%`, falta de referência cash, falta de PTAX ou defasagem `> 48h`.
+  - `HOLD` (`AGUARDAR`): zona `±8%`, falta de referência cash, falta de PTAX ou defasagem `> 48h`.
 - **Deal Score (0–100):** `clamp(0, 100, round(S_cpm[0..45] + S_hist[0..25] + S_qual[0..20] + S_avail[0..10] - Penalties))` (para cash puro: `S_hist[0..70] + S_qual[0..20] + S_avail[0..10]`).
 
 ---
@@ -192,9 +198,9 @@ Especificação matemática completa em [`flight-cpm-engine`](../.agents/skills/
   2. Fallback determinístico reaproveitando `src/core/assistant/parse.ts` (zero custo/offline).
   3. Confirmação interativa via Inline Keyboard antes de gravar em `alert_rules`.
 - **Deduplicação atômica (`sent_notifications`):**
-  - `dedupe_key = sha256(alert_rule_id|route_id|depart_date|kind|program|cabin|price_bucket_5pct|cooldown_window_id)`
+  - `dedupe_key = sha256(alert_rule_id|route_id|depart_date|kind|program|cabin|price_bucket_5pct|score_bucket_10pts|cooldown_window_id)`
   - `INSERT INTO sent_notifications (...) ON CONFLICT (alert_rule_id, dedupe_key) DO NOTHING RETURNING id`
-  - **Price-Drop Override:** Queda `>= 10%` ou ganho `>= +10 pts` no `deal_score` altera `price_bucket`, disparando atualização legítima com selo `🔥 Caiu ainda mais!`.
+  - **Price-Drop Override:** Queda `>= 10%` ou ganho `>= +10 pts` no `deal_score` permite nova reserva durante o cooldown. O limite diário, em UTC, contabiliza notificações em fila e enviadas.
 
 ---
 
@@ -210,7 +216,7 @@ Aplicando integralmente `supabase-postgres-best-practices`:
 -- ============================================================================
 -- Travel Vision v2 — PostgreSQL 16+ Schema (supabase-postgres-best-practices)
 -- ============================================================================
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- gen_random_uuid() is built into PostgreSQL 16.
 
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS trigger
@@ -255,10 +261,19 @@ CREATE TABLE IF NOT EXISTS routes (
   consecutive_failures   smallint NOT NULL DEFAULT 0 CHECK (consecutive_failures >= 0),
   last_error_code        text,
   last_error_message     text,
+  depart_from            date,
+  depart_to              date,
+  next_cash_date         date,
+  next_award_date        date,
+  cash_provider_id       text,
+  award_provider_id      text,
+  cash_failures          smallint NOT NULL DEFAULT 0 CHECK (cash_failures >= 0),
+  award_failures         smallint NOT NULL DEFAULT 0 CHECK (award_failures >= 0),
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
 
   CONSTRAINT routes_origin_dest_diff_chk CHECK (origin_iata <> destination_iata),
+  CONSTRAINT routes_depart_range_chk CHECK (depart_from IS NULL OR depart_to IS NULL OR depart_from <= depart_to),
   CONSTRAINT routes_pair_cabin_uniq UNIQUE (origin_iata, destination_iata, cabin)
 );
 
@@ -398,6 +413,8 @@ CREATE TABLE IF NOT EXISTS fare_snapshot_history (
   taxes_brl              numeric(12,2) CHECK (taxes_brl IS NULL OR taxes_brl >= 0),
   cpm_achieved_brl       numeric(10,2),
   deal_score             smallint CHECK (deal_score IS NULL OR deal_score BETWEEN 0 AND 100),
+  is_synthetic           boolean NOT NULL DEFAULT false,
+  seats_available        smallint CHECK (seats_available IS NULL OR seats_available >= 0),
   observed_at            timestamptz NOT NULL DEFAULT now()
 );
 
@@ -406,7 +423,7 @@ CREATE INDEX IF NOT EXISTS fare_snapshot_history_baseline_idx
   INCLUDE (cash_brl, miles, cpm_achieved_brl, deal_score);
 
 CREATE INDEX IF NOT EXISTS fare_snapshot_history_snapshot_id_idx
-  ON fare_snapshot_history (fare_snapshot_id)
+  ON fare_snapshot_history (fare_snapshot_id, observed_at DESC, id DESC)
   WHERE fare_snapshot_id IS NOT NULL;
 
 -- ----------------------------------------------------------------------------
@@ -556,7 +573,7 @@ CREATE INDEX IF NOT EXISTS sent_notifications_telegram_link_all_idx
 
 CREATE INDEX IF NOT EXISTS sent_notifications_telegram_daily_idx
   ON sent_notifications (telegram_link_id, created_at DESC)
-  WHERE delivery_status = 'sent';
+  WHERE delivery_status IN ('queued', 'sent');
 
 CREATE INDEX IF NOT EXISTS sent_notifications_fare_snapshot_idx
   ON sent_notifications (fare_snapshot_id)
@@ -575,7 +592,16 @@ CREATE TABLE IF NOT EXISTS fx_rates (
   buy                    numeric(10,4) NOT NULL CHECK (buy > 0),
   sell                   numeric(10,4) NOT NULL CHECK (sell > 0),
   source_id              text NOT NULL DEFAULT 'bcb-ptax',
-  PRIMARY KEY (currency, quoted_at, bulletin)
+  is_synthetic           boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (currency, quoted_at, bulletin, is_synthetic)
+);
+
+CREATE TABLE IF NOT EXISTS monitoring_provider_budget (
+  provider_id text PRIMARY KEY,
+  day date NOT NULL,
+  calls integer NOT NULL DEFAULT 0 CHECK (calls >= 0),
+  recent bigint[] NOT NULL DEFAULT '{}',
+  blocked_until bigint NOT NULL DEFAULT 0
 );
 
 -- ----------------------------------------------------------------------------
@@ -584,6 +610,9 @@ CREATE TABLE IF NOT EXISTS fx_rates (
 ALTER TABLE telegram_links     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_rules        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sent_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE telegram_links     FORCE ROW LEVEL SECURITY;
+ALTER TABLE alert_rules        FORCE ROW LEVEL SECURITY;
+ALTER TABLE sent_notifications FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY telegram_links_owner_isolation ON telegram_links
   FOR ALL
@@ -630,7 +659,9 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
 ### 8.2 Busca Multi-IATA Cache-First + CPM + Deal Score — `GET /api/explore`
 
 **Query params:**
-`origins=VIX,GRU,GIG&destinations=LIS,MAD,MIA&departFrom=2027-03-01&departTo=2027-03-31&cabin=business&mode=both&programs=smiles,avios&maxMiles=120000&minDealScore=75&userCpmCostBrl=20.00&directOnly=false&limit=25&cursor=91:94821`
+`origins=VIX,GRU,GIG&destinations=LIS,MAD,MIA&departFrom=2027-03-01&departTo=2027-03-31&cabin=business&mode=both&programs=smiles,avios&maxMiles=120000&minDealScore=75&verdict=MILES&userCpmCostBrl=20.00&directOnly=false&limit=25&cursor=91:94821`
+
+O custo pessoal recalcula o CPM, o veredito e o score para o filtro e a paginação daquele pedido. Passe os mesmos filtros ao avançar o cursor. O histórico no item contém até 30 observações diárias resumidas por rota, cabine, modalidade e, para milhas, programa. Em modo mock, `simulateError=1` sinaliza `PROVIDER_ERROR` mantendo as tarifas disponíveis em cache.
 
 **Resposta `200 OK`:**
 ```json
@@ -649,6 +680,10 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
   },
   "cache": {
     "status": "fresh",
+    "cacheAgeSec": 182,
+    "updatedAt": "2026-11-25T18:12:00Z",
+    "providerStatus": "OK",
+    "isSynthetic": false,
     "cashUpdatedAt": "2026-11-25T18:10:00Z",
     "awardUpdatedAt": "2026-11-25T18:12:00Z",
     "nextRefreshAt": "2026-11-25T19:10:00Z",
@@ -687,6 +722,7 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
         "taxesBrl": 412.52,
         "taxesOriginal": { "amount": 68.16, "currency": "EUR" },
         "fxRateUsed": 6.0522,
+        "fxQuotedAt": "2026-11-24T13:05:00-03:00",
         "cashReferenceBrl": 8950.0,
         "cashReferenceProviderId": "google_flights_searchapi"
       },
@@ -697,7 +733,8 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
         "savingsBrl": 6697.48,
         "savingsPct": 74.83,
         "verdict": "MILES",
-        "verdictLabelPtBr": "VALE MILHAS"
+        "verdictLabelPtBr": "VALE MILHAS",
+        "reason": "ABOVE_REFERENCE"
       },
       "dealScore": {
         "total": 99,
@@ -712,7 +749,10 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
       },
       "deepLink": "https://www.smiles.com.br/...",
       "observedAt": "2026-11-25T18:12:00Z",
-      "warnings": []
+      "warnings": [],
+      "priceHistory": [
+        { "observedAt": "2026-11-24T18:12:00Z", "cashBrl": null, "miles": 96300, "taxesBrl": 412.52, "dealScore": 95 }
+      ]
     }
   ],
   "pagination": {
@@ -768,6 +808,8 @@ Retorna o mesmo formato de `items` + `pagination` + `cache` de `/api/explore`, p
 ```
 
 ### 8.5 CRUD de Regras de Alerta — `/api/alerts`
+
+Em desenvolvimento com mock em memória, a API aceita `x-owner-id` ou usa um proprietário local padrão. Fora desse ambiente, o servidor autenticador envia o UUID do usuário em `x-owner-id` e o HMAC-SHA-256 hexadecimal desse UUID em minúsculas em `x-owner-signature`, com a chave `MONITORING_OWNER_HEADER_SECRET`. O servidor autenticador gera os dois cabeçalhos após validar a sessão e descarta cabeçalhos de identidade recebidos do cliente. Em cada transação, o repositório limita o contexto de proprietário àquela transação.
 
 - **`GET /api/alerts?limit=20&cursor=<id>`**: Lista regras do `owner_id` (keyset pagination).
 - **`POST /api/alerts`**: Valida `draft` com Zod, persiste `alert_rules` e promove/cria `routes` correspondentes para `tier <= 1`. Retorna `201 Created`.

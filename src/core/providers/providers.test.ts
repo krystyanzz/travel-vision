@@ -1,0 +1,123 @@
+import { expect, it, vi } from "vitest";
+import { SeatsAeroProvider } from "./award/seatsAero";
+import { GoogleFlightsProvider } from "./cash/googleFlights";
+import { MockFlightProvider } from "./mock/mockFlightProvider";
+import { createProviders } from "./registry";
+const query = { origin: "GRU", destination: "LIS", departDate: "2027-03-10", cabin: "business" } as const;
+
+it("normalizes Seats.aero cents and seats", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ hasMore: false, data: [{
+    ID: "abc", Route: { OriginAirport: "GRU", DestinationAirport: "LIS" }, Date: query.departDate,
+    Source: "aeroplan", JAvailable: true, JMileageCost: 60000, JTotalTaxes: 6816,
+    TaxesCurrency: "EUR", JRemainingSeats: 2, JDirect: true, JAirlines: "TP"
+  }] }));
+  expect(await new SeatsAeroProvider({ apiKey: "test", fetcher }).fetchFares(query)).toMatchObject({
+    status: "OK", fares: [{ miles: 60000, taxes: { amount: 68.16, currency: "EUR" }, seatsAvailable: 2 }],
+  });
+  expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({ "Partner-Authorization": "test" });
+});
+
+it.each([true, false])("distinguishes empty response completeness %s", async (complete) => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [], hasMore: !complete }));
+  expect(await new SeatsAeroProvider({ apiKey: "test", fetcher }).fetchFares(query))
+    .toMatchObject({ status: "NO_RESULTS", complete });
+});
+
+it.each([[401, "AUTH_FAILED"], [429, "RATE_LIMITED"], [500, "UPSTREAM_5XX"]])(
+  "classifies upstream HTTP %s", async (status, errorCode) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status, headers: { "Retry-After": "120" } }));
+    expect(await new SeatsAeroProvider({ apiKey: "test", fetcher }).fetchFares(query)).toMatchObject({
+      status: "PROVIDER_ERROR", errorCode, ...(status === 429 ? { retryAfterSec: 120 } : {}),
+    });
+  },
+);
+
+it("classifies timeouts and invalid schemas separately", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new DOMException("aborted", "TimeoutError"))
+    .mockResolvedValueOnce(Response.json({ invalid: true }));
+  const provider = new SeatsAeroProvider({ apiKey: "test", fetcher });
+  expect(await provider.fetchFares(query)).toMatchObject({ errorCode: "TIMEOUT" });
+  expect(await provider.fetchFares(query)).toMatchObject({ errorCode: "SCHEMA_MISMATCH" });
+});
+
+it.each(["searchapi", "serpapi"] as const)("normalizes %s one-way tickets", async (driver) => {
+  const provider = new GoogleFlightsProvider(driver, { apiKey: "test", fetcher: async () => Response.json({
+    best_flights: [{ price: 2990, total_duration: 575, flights: [{
+      flight_number: "TP 88", airline: "TAP", travel_class: "Business",
+      departure_airport: { id: "GRU" }, arrival_airport: { id: "LIS" },
+    }] }],
+  }) });
+  expect(await provider.fetchFares(query)).toMatchObject({
+    status: "OK", fares: [{ price: { amount: 2990, currency: "BRL" }, stops: 0, flightNumbers: ["TP88"] }],
+  });
+});
+
+it("blocks synthetic fares in production and defaults to mock in development", async () => {
+  expect(await new MockFlightProvider({ NODE_ENV: "production" }).award.fetchFares(query))
+    .toMatchObject({ errorCode: "POLICY_BLOCKED" });
+  const { award } = createProviders({ AWARD_PROVIDER: "seats_aero" });
+  expect(await award.fetchFares(query)).toMatchObject({
+    status: "OK", fares: expect.arrayContaining([expect.objectContaining({ availability: "mock", isSynthetic: true })]),
+  });
+});
+
+it("distinguishes FlightPowers degraded, partial, empty and successful responses", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([], { headers: { "X-Search-Status": "degraded" } }))
+    .mockResolvedValueOnce(Response.json([], { headers: { "X-Search-Status": "partial" } }))
+    .mockResolvedValueOnce(Response.json([], { headers: { "X-Search-Status": "empty" } }))
+    .mockResolvedValueOnce(Response.json([{
+      from_airport: "São Paulo (GRU)", to_airport: "Lisboa (LIS)", departure_date: query.departDate,
+      price_as_number: 2990, duration_seconds: 34500, buy_link: "https://www.google.com/travel/flights?tfs=example",
+      airline: "TAP", stops: 0,
+    }], { headers: { "X-Search-Status": "ok" } }));
+  const provider = new GoogleFlightsProvider("flightpowers", { apiKey: "test", fetcher });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "PROVIDER_ERROR", errorCode: "UPSTREAM_5XX" });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", complete: false });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", complete: true });
+  expect(await provider.fetchFares(query)).toMatchObject({
+    status: "OK", fares: [{ origin: "GRU", destination: "LIS", durationMin: 575, price: { amount: 2990, currency: "BRL" } }],
+  });
+});
+
+it("honors Retry-After across routes after a provider throttles a request", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "120" } }))
+    .mockResolvedValueOnce(Response.json({ data: [], hasMore: false }));
+  let time = Date.parse("2027-01-01T00:00:00Z");
+  const provider = new SeatsAeroProvider({ apiKey: "test", fetcher, now: () => new Date(time) });
+  expect(await provider.fetchFares(query)).toMatchObject({ errorCode: "RATE_LIMITED", retryAfterSec: 120 });
+  time += 60_000;
+  expect(await provider.fetchFares({ ...query, origin: "GIG" })).toMatchObject({
+    errorCode: "RATE_LIMITED", apiCallsUsed: 0, retryAfterSec: 60,
+  });
+  time += 60_000;
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", complete: true });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("stops Seats.aero calls when the upstream daily balance reaches zero", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [], hasMore: false }, {
+    headers: { "X-RateLimit-Remaining": "0" },
+  }));
+  const now = () => new Date("2027-01-01T23:00:00Z");
+  const provider = new SeatsAeroProvider({ apiKey: "test", fetcher, now });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", rateLimitRemaining: 0 });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "PROVIDER_ERROR", retryAfterSec: 3600, apiCallsUsed: 0 });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("blocks the Seats.aero personal API key in production until written approval is configured", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const { award } = createProviders({
+      NODE_ENV: "production", PROVIDER_MODE: "live", AWARD_PROVIDER: "seats_aero", SEATS_AERO_API_KEY: "test",
+    });
+    expect(await award.fetchFares(query)).toMatchObject({ errorCode: "POLICY_BLOCKED", apiCallsUsed: 0 });
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

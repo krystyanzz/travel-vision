@@ -63,3 +63,12 @@ Este documento registra decisões técnicas tomadas autonomamente durante a evol
 ## ADR-006 — Conformidade LGPD & ToS
 - **Data:** 2026-11-26
 - **Decisão:** Proibição absoluta de scraping autenticado e coleta de credenciais/PII. Todos os provedores estendem `BaseAwardProvider` / `BaseCashProvider` com `requiresUserCredentials: false` em nível de tipo e checagem de conformidade em runtime. Vínculos do Telegram armazenam apenas `telegram_chat_id`, `telegram_username` opcional e `consent_accepted_at`, com exclusão em cascata imediata (`/esquecer`).
+
+---
+
+## ADR-007 — Identidade, cota e histórico na Fase 2
+
+- **Data** — 2026-11-26
+- **Decisão** — Usar identidade assinada pelo servidor autenticador para o CRUD em PostgreSQL, com RLS em cada transação. O fallback de identidade local fica limitado ao mock em memória fora de produção.
+- **Decisão** — Persistir a cota e o `Retry-After` por provedor no PostgreSQL para coordenar workers concorrentes. O cache e o histórico distinguem observações reais e sintéticas. O baseline usa o menor valor observado por dia, separado por programa nas tarifas em milhas.
+- **Decisão** — Reservar notificações sob lock por vínculo, incluindo reservas em fila no limite diário. A chave inclui também uma faixa de score para representar melhorias que não alteram o preço. A Fase 3 pode ligar a entrega ao hook pós-ingestão da Fase 2.

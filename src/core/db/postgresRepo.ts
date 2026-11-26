@@ -1,0 +1,573 @@
+import { Pool, type PoolClient } from "pg";
+import { alertRuleSchema, type AlertPatch, type AlertRuleDTO, type Cabin, type ExploreQuery, type FareKind,
+  type HistoryStats, type NormalizedCashFare, type NormalizedFare, type ParsedAlertDraft,
+  type ProviderStatus, type ScoringResult } from "../contracts";
+import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
+import { DAY_MS } from "../cpm/engine";
+import { alertRoutes, compareIds, selectFx, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
+  type NotificationCandidate, type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters,
+  type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
+  type TelegramLinkInput } from "./repository";
+import type { ProviderBudget } from "../providers/base";
+
+const iso = (date: Date) => date.toISOString();
+const civil = (date: Date) => iso(date).slice(0, 10);
+const timestamp = (date: Date | null) => date?.toISOString() ?? null;
+const number = (value: string | number | null) => value === null ? null : Number(value);
+type Queryable = Pick<PoolClient, "query">;
+
+async function transaction<T>(pool: Pool, worker: boolean, action: (client: PoolClient) => Promise<T>, owner?: string): Promise<T> {
+  const client = await pool.connect();
+  let broken = false;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true)",
+      worker ? ["30s", "3s"] : ["5s", "2s"]);
+    if (owner) await client.query("SELECT set_config('app.current_owner_id', $1, true)", [owner]);
+    const outcome = await action(client);
+    await client.query("COMMIT");
+    return outcome;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); }
+    catch { broken = true; }
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+
+interface RouteRow {
+  id: string; origin_iata: string; destination_iata: string; cabin: Cabin; region_tag: string | null;
+  priority_score: number; active_alerts_count: number; lock_token: string; depart_from: string | null;
+  depart_to: string | null; next_cash_date: string | null; next_award_date: string | null;
+  next_cash_refresh_at: Date; next_award_refresh_at: Date;
+  last_cash_status: ProviderStatus | null; last_award_status: ProviderStatus | null;
+  last_cash_fetched_at: Date | null; last_award_fetched_at: Date | null;
+  cash_provider_id: string | null; award_provider_id: string | null;
+  consecutive_failures: number; cash_failures: number; award_failures: number;
+}
+const dateColumns = (table: string) => `
+  ${table}.*, ${table}.depart_from::text AS depart_from, ${table}.depart_to::text AS depart_to,
+  ${table}.next_cash_date::text AS next_cash_date, ${table}.next_award_date::text AS next_award_date`;
+
+function route(row: RouteRow): RouteState {
+  return { id: row.id, origin: row.origin_iata, destination: row.destination_iata, cabin: row.cabin,
+    region: row.region_tag ?? undefined, departFrom: row.depart_from ?? undefined, departTo: row.depart_to ?? undefined,
+    priority: row.priority_score, activeAlerts: row.active_alerts_count, nextCashRefreshAt: iso(row.next_cash_refresh_at),
+    nextAwardRefreshAt: iso(row.next_award_refresh_at), nextCashDate: row.next_cash_date, nextAwardDate: row.next_award_date,
+    lastCashStatus: row.last_cash_status, lastAwardStatus: row.last_award_status, lastCashFetchedAt: timestamp(row.last_cash_fetched_at),
+    lastAwardFetchedAt: timestamp(row.last_award_fetched_at), cashProviderId: row.cash_provider_id,
+    awardProviderId: row.award_provider_id, consecutiveFailures: row.consecutive_failures,
+    cashFailures: row.cash_failures, awardFailures: row.award_failures };
+}
+
+class SqlFilters {
+  readonly params: unknown[] = [];
+  readonly clauses: string[] = [];
+  parameter(value: unknown) { return "$" + this.params.push(value); }
+  add<T>(value: T | undefined, clause: (parameter: string) => string) {
+    if (value !== undefined) this.clauses.push(clause(this.parameter(value)));
+  }
+  routes(filters: RouteFilters, prefix: string) {
+    this.add(filters.origins, p => prefix + "origin_iata = ANY(" + p + "::text[])");
+    this.add(filters.destinations, p => prefix + "destination_iata = ANY(" + p + "::text[])");
+    this.add(filters.cabin, p => prefix + "cabin = " + p);
+    this.add(filters.region, p => "r.region_tag = " + p);
+  }
+  where() { return this.clauses.join(" AND "); }
+}
+
+async function ensureRoutes(db: Queryable, inputs: RouteInput[], now: Date): Promise<RouteState[]> {
+  const byKey = new Map(inputs.map(input => [[input.origin, input.destination, input.cabin].join("|"), input]));
+  if (!byKey.size) return [];
+  const { rows } = await db.query<RouteRow>(`
+    INSERT INTO routes AS existing (origin_iata, destination_iata, cabin, region_tag, depart_from, depart_to,
+      next_cash_refresh_at, next_award_refresh_at)
+    SELECT origin, destination, cabin, region, "departFrom", "departTo", $2, $2
+    FROM jsonb_to_recordset($1) AS data(origin text, destination text, cabin text, region text, "departFrom" date, "departTo" date)
+    ORDER BY origin, destination, cabin
+    ON CONFLICT (origin_iata, destination_iata, cabin) DO UPDATE SET
+      region_tag = COALESCE(existing.region_tag, excluded.region_tag),
+      depart_from = LEAST(existing.depart_from, excluded.depart_from),
+      depart_to = GREATEST(existing.depart_to, excluded.depart_to),
+      is_active = true
+    RETURNING ${dateColumns("existing")}`, [JSON.stringify([...byKey.values()]), now]);
+  return rows.map(route);
+}
+
+async function prioritizeRoutes(db: Queryable, inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"], forAlert = false) {
+  const rows = await ensureRoutes(db, inputs, now);
+  if (!rows.length) return false;
+  const ids = rows.map(row => row.id).sort(compareIds);
+  const result = await db.query(`
+    UPDATE routes SET
+      tier = CASE WHEN $4 THEN LEAST(tier, 1) ELSE tier END,
+      priority_score = CASE WHEN $4 THEN GREATEST(priority_score, 650) ELSE priority_score END,
+      next_cash_refresh_at = CASE WHEN $3 <> 'award' AND last_cash_status IS DISTINCT FROM 'PROVIDER_ERROR'
+        AND last_cash_status IS DISTINCT FROM 'NO_RESULTS'
+        AND (last_cash_fetched_at IS NULL OR last_cash_fetched_at <= $2::timestamptz - interval '15 minutes')
+        THEN LEAST(next_cash_refresh_at, $2::timestamptz) ELSE next_cash_refresh_at END,
+      next_award_refresh_at = CASE WHEN $3 <> 'cash' AND last_award_status IS DISTINCT FROM 'PROVIDER_ERROR'
+        AND last_award_status IS DISTINCT FROM 'NO_RESULTS'
+        AND (last_award_fetched_at IS NULL OR last_award_fetched_at <= $2::timestamptz - interval '15 minutes')
+        THEN LEAST(next_award_refresh_at, $2::timestamptz) ELSE next_award_refresh_at END
+    WHERE id = ANY($1::bigint[]) AND refresh_status = 'idle'
+    RETURNING next_cash_refresh_at <= $2::timestamptz OR next_award_refresh_at <= $2::timestamptz AS queued`, [ids, now, mode, forAlert]);
+  return result.rows.some(row => row.queued === true);
+}
+
+interface SnapshotMeta {
+  fare: NormalizedFare; scoring: ScoringResult; comparison?: NormalizedCashFare;
+  historyStats?: HistoryStats; minRouteDurationMin?: number;
+}
+interface SnapshotRow { id: string; route_id: string; offer_fingerprint: string; raw_meta: SnapshotMeta; expires_at: Date }
+function snapshot(row: SnapshotRow): SnapshotRecord {
+  return { ...row.raw_meta, id: row.id, routeId: row.route_id, fingerprint: row.offer_fingerprint, expiresAt: iso(row.expires_at) };
+}
+
+const snapshotFields = [
+  ["route_id", "bigint"], ["offer_fingerprint", "text"], ["provider_id", "text"], ["kind", "text"],
+  ["origin_iata", "text"], ["destination_iata", "text"], ["depart_date", "date"], ["return_date", "date"],
+  ["depart_at", "timestamptz"], ["arrive_at", "timestamptz"], ["cabin", "text"], ["program", "text"],
+  ["operating_carriers", "text[]"], ["flight_numbers", "text[]"], ["stops", "smallint"], ["duration_min", "integer"],
+  ["cash_amount", "numeric"], ["cash_currency", "text"], ["cash_brl", "numeric"], ["miles", "integer"],
+  ["taxes_amount", "numeric"], ["taxes_currency", "text"], ["taxes_brl", "numeric"], ["fx_rate_used", "numeric"], ["fx_quoted_at", "timestamptz"],
+  ["cash_reference_brl", "numeric"], ["cpm_achieved_brl", "numeric"], ["verdict", "text"], ["deal_score", "smallint"], ["score_breakdown", "jsonb"],
+  ["seats_available", "smallint"], ["availability", "text"], ["is_synthetic", "boolean"], ["seller", "text"], ["deep_link", "text"],
+  ["raw_meta", "jsonb"], ["observed_at", "timestamptz"], ["expires_at", "timestamptz"],
+] as const;
+const snapshotCols = snapshotFields.map(([name]) => name);
+function toSnapshotRow({ fare, scoring, comparison, historyStats, minRouteDurationMin, routeId, fingerprint, expiresAt }: SnapshotWrite) {
+  const { pricing, cpm, dealScore } = scoring;
+  return {
+    route_id: routeId, offer_fingerprint: fingerprint, provider_id: fare.providerId, kind: fare.kind,
+    origin_iata: fare.origin, destination_iata: fare.destination, depart_date: fare.departDate, return_date: fare.returnDate,
+    depart_at: fare.departAt, arrive_at: fare.arriveAt, cabin: fare.cabin, program: fare.kind === "award" ? fare.program : null,
+    operating_carriers: fare.operatingCarriers, flight_numbers: fare.flightNumbers, stops: fare.stops, duration_min: fare.durationMin,
+    cash_amount: pricing.cashOriginal?.amount, cash_currency: pricing.cashOriginal?.currency, cash_brl: pricing.cashBrl, miles: pricing.miles,
+    taxes_amount: pricing.taxesOriginal?.amount, taxes_currency: pricing.taxesOriginal?.currency, taxes_brl: pricing.taxesBrl,
+    fx_rate_used: pricing.fxRateUsed, fx_quoted_at: pricing.fxQuotedAt, cash_reference_brl: pricing.cashReferenceBrl,
+    cpm_achieved_brl: cpm.achievedBrl, verdict: cpm.verdict, deal_score: dealScore.total, score_breakdown: dealScore.breakdown,
+    seats_available: fare.seatsAvailable, availability: fare.availability, is_synthetic: fare.isSynthetic,
+    seller: fare.seller, deep_link: fare.deepLink, raw_meta: { fare, scoring, comparison, historyStats, minRouteDurationMin },
+    observed_at: fare.observedAt, expires_at: expiresAt,
+  };
+}
+
+async function upsertSnapshots(db: Queryable, updates: SnapshotWrite[]) {
+  if (!updates.length) return [];
+  const { rows } = await db.query<SnapshotRow>(`
+    WITH incoming AS (
+      SELECT * FROM jsonb_to_recordset($1) AS data(${snapshotFields.map(([key, type]) => key + " " + type).join(", ")})
+    ), stored AS (
+      INSERT INTO fare_snapshots AS existing (${snapshotCols.join(", ")}, is_active)
+      SELECT ${snapshotCols.join(", ")}, true FROM incoming ORDER BY offer_fingerprint
+      ON CONFLICT (offer_fingerprint) DO UPDATE SET
+        ${snapshotCols.filter(name => name !== "offer_fingerprint").map(name => name + " = excluded." + name).join(", ")},
+        is_active = true
+      WHERE existing.observed_at <= excluded.observed_at
+      RETURNING *
+    ), history AS (
+      INSERT INTO fare_snapshot_history (fare_snapshot_id, route_id, cabin, kind, program, depart_date, cash_brl,
+        miles, taxes_brl, cpm_achieved_brl, deal_score, is_synthetic, seats_available, observed_at)
+      SELECT s.id, s.route_id, s.cabin, s.kind, s.program, s.depart_date, s.cash_brl, s.miles, s.taxes_brl,
+        s.cpm_achieved_brl, s.deal_score, s.is_synthetic, s.seats_available, s.observed_at
+      FROM stored s
+      LEFT JOIN LATERAL (
+        SELECT id, cash_brl, miles, taxes_brl, seats_available FROM fare_snapshot_history
+        WHERE fare_snapshot_id = s.id ORDER BY observed_at DESC, id DESC LIMIT 1
+      ) prev ON true
+      WHERE prev.id IS NULL OR s.seats_available IS DISTINCT FROM prev.seats_available OR
+        ${["cash_brl", "miles", "taxes_brl"].map(column => `(s.${column} IS DISTINCT FROM prev.${column} AND
+          (s.${column} IS NULL OR prev.${column} IS NULL OR abs(s.${column} - prev.${column}) >= abs(prev.${column}) * 0.03))`).join(" OR ")}
+    )
+    SELECT id, route_id, offer_fingerprint, raw_meta, expires_at FROM stored`, [JSON.stringify(updates.map(toSnapshotRow))]);
+  return rows.map(snapshot);
+}
+
+interface HistoryRow {
+  route_id: string; kind: FareKind; program: string | null; depart_date: string; is_synthetic: boolean;
+  observed_at: Date; cash_brl: string | null; miles: number | null; taxes_brl: string | null; deal_score: number | null; seats_available: number | null;
+}
+interface FxRow { currency: string; quoted_at: Date; bulletin: string; buy: string; sell: string; is_synthetic: boolean }
+
+const alertFields = [
+  ["name", "name", "text"], ["originIatas", "origin_iatas", "text[]"], ["destinationIatas", "destination_iatas", "text[]"],
+  ["departFrom", "depart_from", "date"], ["departTo", "depart_to", "date"], ["cabins", "cabins", "text[]"],
+  ["mode", "mode", "text"], ["programs", "programs", "text[]"], ["maxCashBrl", "max_cash_brl", "numeric"],
+  ["maxMiles", "max_miles", "integer"], ["minCpmBrl", "min_cpm_brl", "numeric"], ["userCpmCostBrl", "user_cpm_cost_brl", "numeric"],
+  ["minDealScore", "min_deal_score", "smallint"], ["verdictFilter", "verdict_filter", "text[]"], ["directOnly", "direct_only", "boolean"],
+  ["minSeats", "min_seats", "smallint"], ["cooldownSeconds", "cooldown_seconds", "integer"], ["isActive", "is_active", "boolean"],
+] as const;
+const alertColumns = (alias: string) => `${alias}.*, ${alias}.depart_from::text AS depart_from, ${alias}.depart_to::text AS depart_to`;
+interface AlertRow extends Record<string, unknown> {
+  id: string; public_id: string; owner_id: string; telegram_link_id: string;
+  last_triggered_at: Date | null; created_at: Date; updated_at: Date;
+}
+function alert(row: AlertRow): AlertRuleDTO {
+  return alertRuleSchema.parse({
+    ...Object.fromEntries(alertFields.map(([field, column, type]) => [field, type === "numeric" && row[column] !== null
+      ? Number(row[column]) : row[column]])),
+    id: row.id, publicId: row.public_id, ownerId: row.owner_id, telegramLinkId: row.telegram_link_id,
+    lastTriggeredAt: timestamp(row.last_triggered_at), createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+  });
+}
+interface LinkRow {
+  id: string; public_id: string; owner_id: string; status: TelegramLink["status"]; telegram_chat_id: string | null;
+  telegram_username: string | null; consent_accepted_at: Date | null; max_alerts_per_day: number;
+}
+function link(row: LinkRow): TelegramLink {
+  return { id: row.id, publicId: row.public_id, ownerId: row.owner_id, status: row.status, chatId: row.telegram_chat_id,
+    username: row.telegram_username, consentAcceptedAt: timestamp(row.consent_accepted_at), maxAlertsPerDay: row.max_alerts_per_day };
+}
+async function findLink(db: Queryable, ownerId: string): Promise<LinkRow | undefined> {
+  const { rows } = await db.query<LinkRow>(`SELECT * FROM telegram_links WHERE owner_id = $1 AND status IN ('pending', 'linked')
+    ORDER BY (status = 'linked') DESC, id LIMIT 1`, [ownerId]);
+  return rows[0];
+}
+async function ensureLink(db: Queryable, ownerId: string): Promise<LinkRow> {
+  await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
+  const existing = await findLink(db, ownerId);
+  if (existing) return existing;
+  const { rows } = await db.query<LinkRow>("INSERT INTO telegram_links (owner_id) VALUES ($1) RETURNING *", [ownerId]);
+  return rows[0];
+}
+
+class PostgresProviderBudget implements ProviderBudget {
+  constructor(private readonly pool: Pool) {}
+  async take(providerId: string, now: Date, tier: number, dailyLimit: number, requestsPerMinute: number) {
+    return transaction(this.pool, true, async db => {
+      const date = civil(now);
+      await db.query("INSERT INTO monitoring_provider_budget (provider_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING", [providerId, date]);
+      const { rows: [row] } = await db.query<{ day: string; calls: number; recent: string[]; blocked_until: string }>(
+        "SELECT day::text, calls, recent, blocked_until FROM monitoring_provider_budget WHERE provider_id = $1 FOR UPDATE", [providerId]);
+      const time = now.getTime();
+      const blockedUntil = Number(row.blocked_until);
+      if (blockedUntil > time) return { errorCode: "RATE_LIMITED" as const, retryAfterSec: Math.ceil((blockedUntil - time) / 1000) };
+      const calls = row.day === date ? row.calls : 0;
+      const recent = row.recent.map(Number).filter(hit => time - hit < 60_000);
+      if (calls >= (tier === 0 ? dailyLimit : Math.ceil(dailyLimit * 0.9))) {
+        return { errorCode: "QUOTA_EXCEEDED" as const, retryAfterSec: Math.ceil((Date.parse(date) + DAY_MS - time) / 1000) };
+      }
+      if (recent.length >= requestsPerMinute) {
+        return { errorCode: "RATE_LIMITED" as const, retryAfterSec: Math.ceil((Math.min(...recent) + 60_000 - time) / 1000) };
+      }
+      await db.query("UPDATE monitoring_provider_budget SET day = $2, calls = $3, recent = $4 WHERE provider_id = $1",
+        [providerId, date, calls + 1, [...recent, time]]);
+      return null;
+    });
+  }
+  async defer(providerId: string, until: Date) {
+    await transaction(this.pool, true, async db => {
+      await db.query(`UPDATE monitoring_provider_budget SET blocked_until = GREATEST(blocked_until, $2) WHERE provider_id = $1`,
+        [providerId, until.getTime()]);
+    });
+  }
+}
+
+export class PostgresMonitoringRepository implements MonitoringRepository {
+  readonly budget: ProviderBudget;
+  constructor(private readonly api: Pool, private readonly worker: Pool) {
+    this.budget = new PostgresProviderBudget(worker);
+  }
+
+  async ensureRoutes(inputs: RouteInput[], now: Date) {
+    return transaction(this.api, false, db => ensureRoutes(db, inputs, now));
+  }
+
+  async prioritizeRoutes(inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"]) {
+    return transaction(this.api, false, db => prioritizeRoutes(db, inputs, now, mode));
+  }
+
+  async routeStates(filters: RouteFilters) {
+    const sql = new SqlFilters();
+    sql.clauses.push("r.is_active");
+    sql.routes(filters, "r.");
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<RouteRow>(`SELECT ${dateColumns("r")} FROM routes r WHERE ${sql.where()}`, sql.params);
+      return rows.map(route);
+    });
+  }
+
+  async claim(limit: number, workerId: string, now: Date): Promise<RouteClaim[]> {
+    return transaction(this.worker, true, async db => {
+      const { rows } = await db.query<RouteRow>(`
+        WITH due AS (
+          SELECT id FROM routes WHERE is_active
+            AND (refresh_status = 'idle' OR locked_at < $1::timestamptz - interval '10 minutes')
+            AND (next_cash_refresh_at <= $1 OR next_award_refresh_at <= $1)
+          ORDER BY priority_score DESC, LEAST(next_cash_refresh_at, next_award_refresh_at), id
+          LIMIT $2 FOR UPDATE SKIP LOCKED
+        ), claimed AS (
+          UPDATE routes r SET refresh_status = 'processing', locked_by = $3, lock_token = gen_random_uuid(), locked_at = $1
+          FROM due WHERE r.id = due.id RETURNING r.*
+        )
+        SELECT ${dateColumns("claimed")}, (
+          SELECT count(*)::integer FROM alert_rules a WHERE a.is_active AND a.depart_to >= ($1 AT TIME ZONE 'UTC')::date
+            AND a.origin_iatas @> ARRAY[claimed.origin_iata] AND a.destination_iatas @> ARRAY[claimed.destination_iata]
+            AND claimed.cabin = ANY(a.cabins)
+        ) AS active_alerts_count FROM claimed`, [now, limit, workerId]);
+      return rows.map(row => ({ ...route(row), lockToken: row.lock_token }));
+    });
+  }
+
+  async finish(claim: RouteClaim, change: RefreshCommit, _now: Date): Promise<SnapshotRecord[] | null> {
+    return transaction(this.worker, true, async db => {
+      const { cash, award } = change.updates;
+      const failures = Math.max(cash?.consecutiveFailures ?? claim.cashFailures, award?.consecutiveFailures ?? claim.awardFailures);
+      const failure = cash?.errorCode ? cash : award?.errorCode ? award : undefined;
+      const updated = await db.query(`
+        UPDATE routes SET refresh_status = 'idle', locked_by = NULL, lock_token = NULL, locked_at = NULL,
+          last_cash_status = COALESCE($3, last_cash_status), last_award_status = COALESCE($4, last_award_status),
+          cash_provider_id = COALESCE($5, cash_provider_id), award_provider_id = COALESCE($6, award_provider_id),
+          last_cash_fetched_at = COALESCE($7, last_cash_fetched_at), last_award_fetched_at = COALESCE($8, last_award_fetched_at),
+          next_cash_refresh_at = COALESCE($9, next_cash_refresh_at), next_award_refresh_at = COALESCE($10, next_award_refresh_at),
+          next_cash_date = CASE WHEN $3::text IS NOT NULL THEN $11::date ELSE next_cash_date END,
+          next_award_date = CASE WHEN $4::text IS NOT NULL THEN $12::date ELSE next_award_date END,
+          cash_failures = COALESCE($13, cash_failures), award_failures = COALESCE($14, award_failures),
+          consecutive_failures = $15::smallint, last_error_code = CASE WHEN $15::smallint = 0 THEN NULL ELSE COALESCE($16, last_error_code) END,
+          last_error_message = CASE WHEN $15::smallint = 0 THEN NULL ELSE COALESCE($17, last_error_message) END,
+          active_alerts_count = $18, tier = COALESCE($19, tier), priority_score = COALESCE($20, priority_score),
+          ttl_cash_seconds = COALESCE($21, ttl_cash_seconds), ttl_award_seconds = COALESCE($22, ttl_award_seconds)
+        WHERE id = $1 AND lock_token = $2 RETURNING id`, [
+        claim.id, claim.lockToken, cash?.status, award?.status, cash?.providerId, award?.providerId,
+        cash?.status === "PROVIDER_ERROR" ? null : cash?.fetchedAt, award?.status === "PROVIDER_ERROR" ? null : award?.fetchedAt,
+        cash?.nextRefreshAt, award?.nextRefreshAt, cash?.nextDate, award?.nextDate, cash?.consecutiveFailures,
+        award?.consecutiveFailures, failures, failure?.errorCode, failure?.errorMessage, claim.activeAlerts,
+        change.policy?.tier, change.policy && Math.max(0, change.policy.priority - failures * 50), change.policy?.cash, change.policy?.award,
+      ]);
+      if (!updated.rowCount) return null;
+      if (change.invalidate.length) {
+        await db.query(`UPDATE fare_snapshots f SET is_active = false
+          FROM jsonb_to_recordset($2) AS scope(kind text, "providerId" text, "departDate" date)
+          WHERE f.route_id = $1 AND f.kind = scope.kind AND f.provider_id = scope."providerId"
+            AND f.depart_date = scope."departDate" AND f.return_date IS NULL AND f.is_active`,
+        [claim.id, JSON.stringify(change.invalidate)]);
+      }
+      if (change.history?.length) {
+        await db.query(`INSERT INTO fare_snapshot_history (route_id, cabin, kind, program, depart_date, cash_brl,
+          miles, taxes_brl, deal_score, is_synthetic, observed_at)
+          SELECT $1, $2, kind, program, "departDate", "cashBrl", miles, "taxesBrl", "dealScore", "isSynthetic", "observedAt"
+          FROM jsonb_to_recordset($3) AS data(kind text, program text, "departDate" date, "cashBrl" numeric, miles integer,
+            "taxesBrl" numeric, "dealScore" smallint, "isSynthetic" boolean, "observedAt" timestamptz)`,
+        [claim.id, claim.cabin, JSON.stringify(change.history)]);
+      }
+      return upsertSnapshots(db, change.snapshots);
+    });
+  }
+
+  async routeSnapshots(routeId: string) {
+    return transaction(this.worker, true, async db => {
+      const { rows } = await db.query<SnapshotRow>(`SELECT id, route_id, offer_fingerprint, raw_meta, expires_at
+        FROM fare_snapshots WHERE route_id = $1 AND is_active`, [routeId]);
+      return rows.map(snapshot);
+    });
+  }
+
+  async listSnapshots(query: SnapshotQuery) {
+    const sql = new SqlFilters();
+    sql.clauses.push("f.is_active AND f.deal_score IS NOT NULL");
+    sql.routes(query, "f.");
+    sql.add(query.synthetic, p => "f.is_synthetic = " + p);
+    sql.add(query.today, p => "f.depart_date >= " + p);
+    sql.add(query.departFrom, p => "f.depart_date >= " + p);
+    sql.add(query.departTo, p => "f.depart_date <= " + p);
+    sql.add(query.mode === "both" ? undefined : query.mode, p => "f.kind = " + p);
+    sql.add(query.programs, p => "(f.kind = 'cash' OR f.program = ANY(" + p + "::text[]))");
+    sql.add(query.maxMiles, p => "(f.kind = 'cash' OR f.miles <= " + p + ")");
+    sql.add(query.minDealScore, p => "f.deal_score >= " + p);
+    sql.add(query.verdict, p => "f.verdict = " + p);
+    if (query.directOnly) sql.clauses.push("f.stops = 0");
+    if (query.cursor) {
+      const [score, id] = query.cursor.split(":");
+      const first = sql.parameter(Number(score));
+      const second = sql.parameter(id);
+      sql.clauses.push(`f.deal_score <= ${first} AND (f.deal_score < ${first} OR f.id > ${second})`);
+    }
+    const limit = sql.parameter(query.limit + 1);
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<SnapshotRow>(`SELECT f.id, f.route_id, f.offer_fingerprint, f.raw_meta, f.expires_at
+        FROM fare_snapshots f ${query.region ? "JOIN routes r ON r.id = f.route_id" : ""} WHERE ${sql.where()}
+        ORDER BY f.deal_score DESC, f.id ASC LIMIT ${limit}`, sql.params);
+      return rows.map(snapshot);
+    });
+  }
+
+  async history({ routeIds, since, until, synthetic }: HistoryFilter) {
+    if (!routeIds.length) return [];
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<HistoryRow>(`SELECT route_id, kind, program, depart_date::text, is_synthetic, observed_at,
+        cash_brl, miles, taxes_brl, deal_score, seats_available FROM fare_snapshot_history
+        WHERE route_id = ANY($1::bigint[]) AND observed_at BETWEEN $2 AND $3 AND is_synthetic = $4`, [routeIds, since, until, synthetic]);
+      return rows.map(row => ({ routeId: row.route_id, kind: row.kind, program: row.program ?? undefined, departDate: row.depart_date,
+        isSynthetic: row.is_synthetic, observedAt: iso(row.observed_at), cashBrl: number(row.cash_brl), miles: row.miles,
+        taxesBrl: number(row.taxes_brl), dealScore: row.deal_score, seatsAvailable: row.seats_available ?? undefined }));
+    });
+  }
+
+  async latestFx(now: Date, synthetic: boolean) {
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<FxRow>(`SELECT DISTINCT ON (currency) * FROM fx_rates
+        WHERE is_synthetic = $1 AND quoted_at BETWEEN $2 AND $3 AND source_id = 'bcb-ptax'
+        ORDER BY currency, (bulletin = 'Fechamento') DESC, quoted_at DESC, bulletin`, [synthetic, new Date(now.getTime() - 7 * DAY_MS), now]);
+      return selectFx(rows.map(row => ({ currency: row.currency, buy: Number(row.buy), sell: Number(row.sell),
+        quotedAt: iso(row.quoted_at), bulletin: row.bulletin, ...(row.is_synthetic ? { isSynthetic: true as const } : {}) })), now, synthetic);
+    });
+  }
+
+  async storeFx(rates: FxObservation[]) {
+    if (!rates.length) return;
+    await transaction(this.worker, true, async db => {
+      await db.query(`INSERT INTO fx_rates (currency, quoted_at, bulletin, buy, sell, is_synthetic)
+        SELECT DISTINCT ON (currency, "quotedAt", bulletin, COALESCE("isSynthetic", false))
+          currency, "quotedAt", bulletin, buy, sell, COALESCE("isSynthetic", false)
+        FROM jsonb_to_recordset($1) AS data(currency text, "quotedAt" timestamptz, bulletin text, buy numeric, sell numeric, "isSynthetic" boolean)
+        ORDER BY currency, "quotedAt", bulletin, COALESCE("isSynthetic", false)
+        ON CONFLICT (currency, quoted_at, bulletin, is_synthetic) DO UPDATE SET buy = excluded.buy, sell = excluded.sell`, [JSON.stringify(rates)]);
+    });
+  }
+
+  async listAlerts(ownerId: string, limit: number, cursor?: string) {
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<AlertRow>(`SELECT ${alertColumns("a")} FROM alert_rules a
+        WHERE owner_id = $1 AND id > $2::bigint ORDER BY id LIMIT $3`, [ownerId, cursor ?? "0", limit + 1]);
+      const more = rows.length > limit;
+      if (more) rows.pop();
+      return { items: rows.map(alert), nextCursor: more ? rows[rows.length - 1].id : null };
+    }, ownerId);
+  }
+
+  async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date) {
+    return transaction(this.api, false, async db => {
+      const linked = await ensureLink(db, ownerId);
+      const { rows: [row] } = await db.query<AlertRow>(`INSERT INTO alert_rules AS a (owner_id, telegram_link_id, created_at, updated_at,
+        ${alertFields.map(([, column]) => column).join(", ")}) VALUES ($1, $2, $3, $3,
+        ${alertFields.map((_, index) => "$" + (index + 4)).join(", ")}) RETURNING ${alertColumns("a")}`,
+      [ownerId, linked.id, now, ...alertFields.map(([field]) => draft[field])]);
+      if (draft.isActive) await prioritizeRoutes(db, alertRoutes(draft), now, draft.mode, true);
+      return alert(row);
+    }, ownerId);
+  }
+
+  async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date) {
+    return transaction(this.api, false, async db => {
+      const changes = alertFields.filter(([field]) => field in patch);
+      const { rows: [row] } = await db.query<AlertRow>(`UPDATE alert_rules a SET
+        ${changes.map(([, column], index) => column + " = $" + (index + 3)).join(", ")}
+        WHERE owner_id = $1 AND public_id = $2 RETURNING ${alertColumns("a")}`,
+      [ownerId, publicId, ...changes.map(([field]) => patch[field as keyof AlertPatch])]);
+      if (!row) return null;
+      const updated = alert(row);
+      if (patch.isActive) await prioritizeRoutes(db, alertRoutes(updated), now, updated.mode, true);
+      return updated;
+    }, ownerId);
+  }
+
+  async deleteAlert(ownerId: string, publicId: string) {
+    return transaction(this.api, false, async db => Boolean((await db.query(
+      "DELETE FROM alert_rules WHERE owner_id = $1 AND public_id = $2", [ownerId, publicId])).rowCount), ownerId);
+  }
+
+  async getTelegramLink(ownerId: string) {
+    return transaction(this.api, false, async db => {
+      const row = await findLink(db, ownerId);
+      return row ? link(row) : null;
+    }, ownerId);
+  }
+
+  async linkTelegram(ownerId: string, input: TelegramLinkInput) {
+    return transaction(this.api, false, async db => {
+      const existing = await ensureLink(db, ownerId);
+      const { rows: [row] } = await db.query<LinkRow>(`UPDATE telegram_links SET status = 'linked', telegram_chat_id = $3,
+        telegram_username = $4, consent_accepted_at = $5, max_alerts_per_day = COALESCE($6, max_alerts_per_day),
+        link_token_hash = NULL, link_token_expires_at = NULL
+        WHERE owner_id = $1 AND id = $2 RETURNING *`,
+      [ownerId, existing.id, input.chatId, input.username, input.consentAcceptedAt, input.maxAlertsPerDay]);
+      return link(row);
+    }, ownerId);
+  }
+
+  async unlinkTelegram(ownerId: string) {
+    return transaction(this.api, false, async db => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
+      return Boolean((await db.query("DELETE FROM telegram_links WHERE owner_id = $1", [ownerId])).rowCount);
+    }, ownerId);
+  }
+
+  async matchingAlerts(snapshots: SnapshotRecord[]) {
+    if (!snapshots.length) return [];
+    return transaction(this.worker, true, async db => {
+      const { rows } = await db.query<AlertRow>(`SELECT ${alertColumns("a")} FROM alert_rules a
+        JOIN telegram_links t ON t.id = a.telegram_link_id AND t.owner_id = a.owner_id AND t.status = 'linked'
+        WHERE a.is_active AND EXISTS (
+          SELECT 1 FROM jsonb_to_recordset($1) AS s(origin text, destination text, cabin text, "departDate" date)
+          WHERE a.origin_iatas @> ARRAY[s.origin] AND a.destination_iatas @> ARRAY[s.destination]
+            AND s.cabin = ANY(a.cabins) AND s."departDate" BETWEEN a.depart_from AND a.depart_to
+        )`, [JSON.stringify(snapshots.map(({ fare: { origin, destination, cabin, departDate } }) => ({ origin, destination, cabin, departDate })))]);
+      return rows.map(alert);
+    });
+  }
+
+  async reserveNotification(candidate: NotificationCandidate, now: Date) {
+    const { ownerId, telegramLinkId, alertRuleId, price, dealScore } = candidate;
+    return transaction(this.worker, true, async db => {
+      const { rows: [linked] } = await db.query<{ max_alerts_per_day: number }>(
+        "SELECT max_alerts_per_day FROM telegram_links WHERE id = $1 AND owner_id = $2 AND status = 'linked' FOR UPDATE", [telegramLinkId, ownerId]);
+      if (!linked) return null;
+      const { rows: [rule] } = await db.query<{ cooldown_seconds: number }>(
+        `SELECT cooldown_seconds FROM alert_rules WHERE id = $1 AND owner_id = $2
+          AND telegram_link_id = $3 AND is_active FOR UPDATE`, [alertRuleId, ownerId, telegramLinkId]);
+      if (!rule) return null;
+      const scope = notificationScope(candidate);
+      const { rows: [count] } = await db.query<{ total: number }>(`SELECT count(*)::integer AS total FROM sent_notifications
+        WHERE telegram_link_id = $1 AND delivery_status IN ('queued', 'sent') AND created_at >= $2 AND created_at < $3`,
+      [telegramLinkId, new Date(civil(now)), new Date(Date.parse(civil(now)) + DAY_MS)]);
+      const { rows: [latest] } = await db.query<{ created_at: Date; price: string; score: number }>(`
+        SELECT created_at, payload_summary->>'price' AS price, snapshot_deal_score AS score FROM sent_notifications
+        WHERE alert_rule_id = $1 AND owner_id = $2 AND payload_summary->>'scope' = $3 AND delivery_status IN ('queued', 'sent')
+        ORDER BY created_at DESC, id DESC LIMIT 1`, [alertRuleId, ownerId, scope]);
+      const reason = notificationDecision({ now, price, score: dealScore, cooldownSeconds: rule.cooldown_seconds,
+        maxPerDay: linked.max_alerts_per_day, sentToday: count.total,
+        previous: latest ? { createdAt: iso(latest.created_at), price: Number(latest.price), score: latest.score } : undefined });
+      if (reason === "suppress") return null;
+      const dedupeKey = buildDedupeKey({ ...candidate, ruleId: alertRuleId, score: dealScore, now, cooldownSeconds: rule.cooldown_seconds });
+      const { rows: [saved] } = await db.query<{ id: string }>(`
+        INSERT INTO sent_notifications (alert_rule_id, telegram_link_id, owner_id, fare_snapshot_id, dedupe_key, snapshot_cash_brl,
+          snapshot_miles, snapshot_cpm_brl, snapshot_deal_score, snapshot_verdict, payload_summary, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        ON CONFLICT (alert_rule_id, dedupe_key) DO NOTHING RETURNING id`, [
+        alertRuleId, telegramLinkId, ownerId, candidate.fareSnapshotId, dedupeKey, candidate.cashBrl, candidate.miles,
+        candidate.cpmBrl, dealScore, candidate.verdict, { scope, price, reason }, now]);
+      if (!saved) return null;
+      await db.query("UPDATE alert_rules SET last_triggered_at = $2 WHERE id = $1", [alertRuleId, now]);
+      const record: NotificationRecord = { id: saved.id, ownerId, telegramLinkId, alertRuleId, fareSnapshotId: candidate.fareSnapshotId,
+        price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: iso(now) };
+      return record;
+    }, ownerId);
+  }
+
+  async markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date) {
+    return transaction(this.worker, true, async db => Boolean((await db.query(`
+      UPDATE sent_notifications SET delivery_status = $3, sent_at = CASE WHEN $3::text = 'sent' THEN $4::timestamptz ELSE NULL END
+      WHERE id = $1 AND owner_id = $2 AND delivery_status = 'queued'`, [id, ownerId, status, now])).rowCount), ownerId);
+  }
+
+  async close() {
+    await this.api.end();
+    if (this.worker !== this.api) await this.worker.end();
+  }
+}
+
+export function createPostgresRepository(env: NodeJS.ProcessEnv) {
+  const getMax = (value: string | undefined, fallback: number) => {
+    const max = Number(value);
+    return Number.isInteger(max) && max > 0 ? max : fallback;
+  };
+  const api = new Pool({ connectionString: env.DATABASE_URL, max: getMax(env.PG_API_POOL_MAX, 10), connectionTimeoutMillis: 5000 });
+  const worker = new Pool({ connectionString: env.DATABASE_WORKER_URL || env.DATABASE_URL,
+    max: getMax(env.PG_WORKER_POOL_MAX, 5), connectionTimeoutMillis: 5000, statement_timeout: 30_000, lock_timeout: 3000 });
+  for (const [name, pool] of [["API", api], ["worker", worker]] as const) {
+    pool.on("error", () => console.error("Conexão PostgreSQL ociosa encerrada no pool " + name + "."));
+  }
+  return new PostgresMonitoringRepository(api, worker);
+}

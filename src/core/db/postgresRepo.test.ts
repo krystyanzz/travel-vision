@@ -1,0 +1,90 @@
+import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { parsedAlertDraftSchema } from "../contracts";
+import { MockFlightProvider } from "../providers/mock/mockFlightProvider";
+import { MonitoringWorker } from "../scheduler/worker";
+import { PostgresMonitoringRepository } from "./postgresRepo";
+import { runMigrations } from "../../../scripts/migrate";
+import { evaluateAlertsForSnapshots } from "../alerts/dedupe";
+
+const url = process.env.DATABASE_URL_TEST;
+describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
+  const schema = "tv_test_" + randomBytes(6).toString("hex");
+  const role = schema + "_api";
+  const now = new Date("2027-03-10T03:00:00Z");
+  let admin: Pool;
+  let repo: PostgresMonitoringRepository;
+  let restricted: Pool;
+  const firstOwner = "a3a72140-986e-4918-88fe-dc4ac4a96246";
+  const secondOwner = "19c4f449-b702-402a-a70f-5a88048793f3";
+
+  beforeAll(async () => {
+    admin = new Pool({ connectionString: url });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new Pool({ connectionString: url, options: `-c search_path=${schema},public` });
+    await admin.query(`CREATE ROLE ${role} NOLOGIN`);
+    await admin.query(`GRANT ${role} TO CURRENT_USER`);
+    restricted = new Pool({ connectionString: url, options: `-c search_path=${schema},public -c role=${role}` });
+    repo = new PostgresMonitoringRepository(restricted, pool);
+    const migrations = [{ name: "0001_initial_v2.sql",
+      sql: await readFile("db/migrations/0001_initial_v2.sql", "utf8") }];
+    await runMigrations(pool, migrations);
+    await runMigrations(pool, migrations);
+    await admin.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
+    await admin.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${role}`);
+    await admin.query(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA ${schema} TO ${role}`);
+  });
+
+  afterAll(async () => {
+    await repo?.close();
+    if (admin) {
+      await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await admin.query(`DROP ROLE IF EXISTS ${role}`);
+      await admin.end();
+    }
+  });
+
+  it("claims concurrently, fences orphaned writes and paginates cached snapshots", async () => {
+    const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "LIS", cabin: "business" }], now);
+    const claims = await Promise.all([repo.claim(1, "first", now), repo.claim(1, "second", now)]);
+    expect(claims.flat()).toHaveLength(1);
+    const later = new Date(now.getTime() + 11 * 60_000);
+    const clock = () => later;
+    await new MonitoringWorker(repo, new MockFlightProvider({}, clock), { now: clock, horizonDays: 1 }).runOnce();
+    expect(await repo.finish(claims.flat()[0], { snapshots: [], updates: {}, invalidate: [] }, later)).toBeNull();
+    expect(await repo.routeSnapshots(route.id)).toHaveLength(6);
+    const query = { today: "2027-03-10", mode: "both", synthetic: true, limit: 1 } as const;
+    const [first, second] = await repo.listSnapshots(query);
+    const [after] = await repo.listSnapshots({ ...query, cursor: first.scoring.dealScore.total + ":" + first.id });
+    expect(after.id).toBe(second.id);
+  });
+
+  it("isolates owners and cascades a Telegram unlink", async () => {
+    const draft = parsedAlertDraftSchema.parse({ name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"],
+      departFrom: "2027-03-10", departTo: "2027-03-31", cabins: ["business"] });
+    const rule = await repo.createAlert(firstOwner, draft, now);
+    expect((await restricted.query("SELECT count(*)::integer AS total FROM alert_rules")).rows[0].total).toBe(0);
+    expect((await repo.listAlerts(secondOwner, 5)).items).toEqual([]);
+    expect(await repo.deleteAlert(secondOwner, rule.publicId)).toBe(false);
+    await repo.linkTelegram(firstOwner, { chatId: "123", consentAcceptedAt: now.toISOString() });
+    expect(await repo.unlinkTelegram(firstOwner)).toBe(true);
+    expect((await repo.listAlerts(firstOwner, 5)).items).toEqual([]);
+  });
+
+  it("reserves at most one notification concurrently under the same daily quota", async () => {
+    const draft = parsedAlertDraftSchema.parse({ name: "Lisboa", originIatas: ["GIG"], destinationIatas: ["LIS"],
+      departFrom: "2027-03-10", departTo: "2027-03-31", cabins: ["business"], minDealScore: 0, mode: "award" });
+    await repo.createAlert(firstOwner, draft, now);
+    await repo.linkTelegram(firstOwner, { chatId: "456", consentAcceptedAt: now.toISOString(), maxAlertsPerDay: 1 });
+    const nowFn = () => now;
+    await new MonitoringWorker(repo, new MockFlightProvider({}, nowFn), { now: nowFn }).runOnce();
+    const [route] = await repo.routeStates({ origins: ["GIG"], destinations: ["LIS"], cabin: "business" });
+    const rows = await repo.routeSnapshots(route.id);
+    const results = await Promise.all([evaluateAlertsForSnapshots(rows, repo, now), evaluateAlertsForSnapshots(rows, repo, now)]);
+    expect(results.flat()).toHaveLength(1);
+    await repo.unlinkTelegram(firstOwner);
+    expect(await evaluateAlertsForSnapshots(rows, repo, now)).toEqual([]);
+  });
+});
