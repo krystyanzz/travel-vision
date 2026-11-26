@@ -8,14 +8,16 @@ export async function runPolling(client: TelegramClient, handle: (update: unknow
       const updates = await client.getUpdates(offset, signal);
       for (const update of updates) {
         if (signal.aborted) return;
-        await handle(update);
+        try { await handle(update); }
+        catch { console.error("Falha ao processar atualização do Telegram no polling."); }
         offset = update.update_id + 1;
       }
     } catch (error) {
       if (signal.aborted) return;
-      if (error instanceof TelegramApiError && error.status < 500) throw error;
+      if (error instanceof TelegramApiError && (error.status === 401 || error.status === 409)) throw error;
       console.error("Falha temporária no polling do Telegram.");
-      await setTimeout(3000, undefined, { signal }).catch(error => {
+      const delay = error instanceof TelegramApiError ? Math.max(3, error.retryAfter ?? 0) : 3;
+      await setTimeout(delay * 1000, undefined, { signal }).catch(error => {
         if (!signal.aborted) throw error;
       });
     }

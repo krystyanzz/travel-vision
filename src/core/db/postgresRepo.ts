@@ -1,13 +1,14 @@
 import { Pool, type PoolClient } from "pg";
-import { alertRuleSchema, type AlertPatch, type AlertRuleDTO, type Cabin, type ExploreQuery, type FareKind,
+import { alertRuleSchema, MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPatch, type AlertRuleDTO, type Cabin, type ExploreQuery, type FareKind,
   type HistoryStats, type NormalizedCashFare, type NormalizedFare, type ParsedAlertDraft,
   type ProviderStatus, type ScoringResult } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { DAY_MS } from "../cpm/engine";
-import { alertRoutes, compareIds, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
-  type NotificationCandidate, type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters,
+import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
+  type NotificationCandidate, type NotificationDelivery, type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters,
   type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
   type TelegramLinkInput } from "./repository";
+import { requireWorkerUrl, verifyWorkerRole } from "./workerRole";
 import type { ProviderBudget } from "../providers/base";
 
 const iso = (date: Date) => date.toISOString();
@@ -17,6 +18,7 @@ const number = (value: string | number | null) => value === null ? null : Number
 type Queryable = Pick<PoolClient, "query">;
 
 async function transaction<T>(pool: Pool, worker: boolean, action: (client: PoolClient) => Promise<T>, owner?: string): Promise<T> {
+  if (worker) await verifyWorkerRole(pool);
   const client = await pool.connect();
   let broken = false;
   try {
@@ -81,28 +83,24 @@ async function ensureRoutes(db: Queryable, inputs: RouteInput[], now: Date): Pro
   const byKey = new Map(inputs.map(input => [[input.origin, input.destination, input.cabin].join("|"), input]));
   if (!byKey.size) return [];
   const { rows } = await db.query<RouteRow>(`
-    INSERT INTO routes AS existing (origin_iata, destination_iata, cabin, region_tag, depart_from, depart_to,
+    INSERT INTO routes AS existing (origin_iata, destination_iata, cabin, region_tag,
       next_cash_refresh_at, next_award_refresh_at)
-    SELECT origin, destination, cabin, region, "departFrom", "departTo", $2, $2
-    FROM jsonb_to_recordset($1) AS data(origin text, destination text, cabin text, region text, "departFrom" date, "departTo" date)
+    SELECT origin, destination, cabin, region, $2, $2
+    FROM jsonb_to_recordset($1) AS data(origin text, destination text, cabin text, region text)
     ORDER BY origin, destination, cabin
     ON CONFLICT (origin_iata, destination_iata, cabin) DO UPDATE SET
       region_tag = COALESCE(existing.region_tag, excluded.region_tag),
-      depart_from = LEAST(existing.depart_from, excluded.depart_from),
-      depart_to = GREATEST(existing.depart_to, excluded.depart_to),
       is_active = true
     RETURNING ${dateColumns("existing")}`, [JSON.stringify([...byKey.values()]), now]);
   return rows.map(route);
 }
 
-async function prioritizeRoutes(db: Queryable, inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"], forAlert = false) {
-  const rows = await ensureRoutes(db, inputs, now);
-  if (!rows.length) return false;
+async function scheduleAlert(db: Queryable, rows: RouteState[], now: Date, mode: ExploreQuery["mode"]) {
+  if (!rows.length) return;
   const ids = rows.map(row => row.id).sort(compareIds);
-  const result = await db.query(`
+  await db.query(`
     UPDATE routes SET
-      tier = CASE WHEN $4 THEN LEAST(tier, 1) ELSE tier END,
-      priority_score = CASE WHEN $4 THEN GREATEST(priority_score, 650) ELSE priority_score END,
+      tier = LEAST(tier, 1), priority_score = GREATEST(priority_score, 650),
       next_cash_refresh_at = CASE WHEN $3 <> 'award' AND last_cash_status IS DISTINCT FROM 'PROVIDER_ERROR'
         AND last_cash_status IS DISTINCT FROM 'NO_RESULTS'
         AND (last_cash_fetched_at IS NULL OR last_cash_fetched_at <= $2::timestamptz - interval '15 minutes')
@@ -111,9 +109,7 @@ async function prioritizeRoutes(db: Queryable, inputs: RouteInput[], now: Date, 
         AND last_award_status IS DISTINCT FROM 'NO_RESULTS'
         AND (last_award_fetched_at IS NULL OR last_award_fetched_at <= $2::timestamptz - interval '15 minutes')
         THEN LEAST(next_award_refresh_at, $2::timestamptz) ELSE next_award_refresh_at END
-    WHERE id = ANY($1::bigint[]) AND refresh_status = 'idle'
-    RETURNING next_cash_refresh_at <= $2::timestamptz OR next_award_refresh_at <= $2::timestamptz AS queued`, [ids, now, mode, forAlert]);
-  return result.rows.some(row => row.queued === true);
+    WHERE id = ANY($1::bigint[]) AND (refresh_status = 'idle' OR locked_at <= $2::timestamptz - interval '10 minutes')`, [ids, now, mode]);
 }
 
 interface SnapshotMeta {
@@ -265,18 +261,40 @@ class PostgresProviderBudget implements ProviderBudget {
   }
 }
 
+async function assertAlertCapacity(db: Queryable, ownerId: string) {
+  const { rows: [result] } = await db.query<{ count: number }>(
+    "SELECT count(*)::integer AS count FROM alert_rules WHERE owner_id = $1 AND is_active", [ownerId]);
+  if (result.count >= MAX_ACTIVE_ALERTS) throw new AlertLimitExceeded("Você pode manter at? 10 alertas ativos.");
+}
+
 export class PostgresMonitoringRepository implements MonitoringRepository {
   readonly budget: ProviderBudget;
   constructor(private readonly api: Pool, private readonly worker: Pool) {
     this.budget = new PostgresProviderBudget(worker);
   }
 
+  verifyWorkerRole() { return verifyWorkerRole(this.worker); }
+
   async ensureRoutes(inputs: RouteInput[], now: Date) {
     return transaction(this.api, false, db => ensureRoutes(db, inputs, now));
   }
 
-  async prioritizeRoutes(inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"]) {
-    return transaction(this.api, false, db => prioritizeRoutes(db, inputs, now, mode));
+  async prioritizeRoutes(ids: string[], now: Date, mode: ExploreQuery["mode"]) {
+    if (!ids.length) return false;
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<{ queued: boolean }>(`
+        WITH targets AS (
+          SELECT id FROM routes WHERE id = ANY($1::bigint[]) AND is_active ORDER BY id FOR UPDATE SKIP LOCKED
+        )
+        UPDATE routes r SET search_hits_24h = CASE
+          WHEN r.search_hits_since > $2::timestamptz - interval '24 hours' THEN r.search_hits_24h + 1 ELSE 1 END,
+          search_hits_since = CASE WHEN r.search_hits_since > $2::timestamptz - interval '24 hours' THEN r.search_hits_since ELSE $2 END
+        FROM targets WHERE r.id = targets.id
+        RETURNING (refresh_status = 'idle' OR locked_at <= $2::timestamptz - interval '10 minutes')
+          AND (($3 <> 'award' AND next_cash_refresh_at <= $2) OR ($3 <> 'cash' AND next_award_refresh_at <= $2)) AS queued`,
+      [ids, now, mode]);
+      return rows.some(row => row.queued);
+    });
   }
 
   async routeStates(filters: RouteFilters) {
@@ -284,7 +302,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     sql.clauses.push("r.is_active");
     sql.routes(filters, "r.");
     return transaction(this.api, false, async db => {
-      const { rows } = await db.query<RouteRow>(`SELECT ${dateColumns("r")} FROM routes r WHERE ${sql.where()}`, sql.params);
+      const { rows } = await db.query<RouteRow>(`SELECT ${dateColumns("r")} FROM routes r WHERE ${sql.where()} ORDER BY r.id`, sql.params);
       return rows.map(route);
     });
   }
@@ -294,9 +312,10 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       const { rows } = await db.query<RouteRow>(`
         WITH due AS (
           SELECT id FROM routes WHERE is_active
-            AND (refresh_status = 'idle' OR locked_at < $1::timestamptz - interval '10 minutes')
+            AND (refresh_status = 'idle' OR locked_at <= $1::timestamptz - interval '10 minutes')
             AND (next_cash_refresh_at <= $1 OR next_award_refresh_at <= $1)
-          ORDER BY priority_score DESC, LEAST(next_cash_refresh_at, next_award_refresh_at), id
+          ORDER BY priority_score DESC,
+            CASE WHEN search_hits_since > $1::timestamptz - interval '24 hours' THEN search_hits_24h ELSE 0 END DESC, LEAST(next_cash_refresh_at, next_award_refresh_at), id
           LIMIT $2 FOR UPDATE SKIP LOCKED
         ), claimed AS (
           UPDATE routes r SET refresh_status = 'processing', locked_by = $3, lock_token = gen_random_uuid(), locked_at = $1
@@ -311,7 +330,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     });
   }
 
-  async finish(claim: RouteClaim, change: RefreshCommit, _now: Date): Promise<SnapshotRecord[] | null> {
+  async finish(claim: RouteClaim, change: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null> {
     return transaction(this.worker, true, async db => {
       const { cash, award } = change.updates;
       const failures = Math.max(cash?.consecutiveFailures ?? claim.cashFailures, award?.consecutiveFailures ?? claim.awardFailures);
@@ -329,12 +348,12 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
           last_error_message = CASE WHEN $15::smallint = 0 THEN NULL ELSE COALESCE($17, last_error_message) END,
           active_alerts_count = $18, tier = COALESCE($19, tier), priority_score = COALESCE($20, priority_score),
           ttl_cash_seconds = COALESCE($21, ttl_cash_seconds), ttl_award_seconds = COALESCE($22, ttl_award_seconds)
-        WHERE id = $1 AND lock_token = $2 RETURNING id`, [
+        WHERE id = $1 AND lock_token = $2 AND locked_at > $23::timestamptz - interval '10 minutes' RETURNING id`, [
         claim.id, claim.lockToken, cash?.status, award?.status, cash?.providerId, award?.providerId,
         cash?.status === "PROVIDER_ERROR" ? null : cash?.fetchedAt, award?.status === "PROVIDER_ERROR" ? null : award?.fetchedAt,
         cash?.nextRefreshAt, award?.nextRefreshAt, cash?.nextDate, award?.nextDate, cash?.consecutiveFailures,
         award?.consecutiveFailures, failures, failure?.errorCode, failure?.errorMessage, claim.activeAlerts,
-        change.policy?.tier, change.policy && Math.max(0, change.policy.priority - failures * 50), change.policy?.cash, change.policy?.award,
+        change.policy?.tier, change.policy && Math.max(0, change.policy.priority - failures * 50), change.policy?.cash, change.policy?.award, now,
       ]);
       if (!updated.rowCount) return null;
       if (change.invalidate.length) {
@@ -384,7 +403,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       const second = sql.parameter(id);
       sql.clauses.push(`f.deal_score <= ${first} AND (f.deal_score < ${first} OR f.id > ${second})`);
     }
-    const limit = sql.parameter(query.limit + 1);
+    const limit = sql.parameter(query.limit + (query.lookahead === false ? 0 : 1));
     return transaction(this.api, false, async db => {
       const { rows } = await db.query<SnapshotRow>(`SELECT f.id, f.route_id, f.offer_fingerprint, f.raw_meta, f.expires_at
         FROM fare_snapshots f ${query.region ? "JOIN routes r ON r.id = f.route_id" : ""} WHERE ${sql.where()}
@@ -438,8 +457,9 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
   }
 
   async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation) {
+    if (!withinAlertRouteLimit(draft)) throw new AlertLimitExceeded("Use at? 20 pares de aeroportos por alerta.");
     return transaction(this.api, false, async db => {
-      if (activation) await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
       const linked = activation ? (await db.query<LinkRow>(`SELECT * FROM telegram_links
         WHERE owner_id = $1 AND id = $2 AND status = 'linked' FOR UPDATE`, [ownerId, activation.telegramLinkId])).rows[0]
         : await ensureLink(db, ownerId);
@@ -455,18 +475,31 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
           throw new InactiveTelegramLink();
         }
       }
+      if (draft.isActive) await assertAlertCapacity(db, ownerId);
+      const routes = draft.isActive ? await ensureRoutes(db, alertRoutes(draft), now) : [];
       const { rows: [row] } = await db.query<AlertRow>(`INSERT INTO alert_rules AS a (owner_id, telegram_link_id, created_at, updated_at, public_id,
         ${alertFields.map(([, column]) => column).join(", ")}) VALUES ($1, $2, $3, $3, COALESCE($4::uuid, gen_random_uuid()),
         ${alertFields.map((_, index) => "$" + (index + 5)).join(", ")})
         RETURNING ${alertColumns("a")}`,
       [ownerId, linked.id, now, activation?.publicId, ...alertFields.map(([field]) => draft[field])]);
-      if (draft.isActive) await prioritizeRoutes(db, alertRoutes(draft), now, draft.mode, true);
+      await scheduleAlert(db, routes, now, draft.mode);
       return alert(row);
     }, ownerId);
   }
 
   async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date) {
     return transaction(this.api, false, async db => {
+      let routes: RouteState[] = [];
+      if (patch.isActive) {
+        await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
+        const { rows: [current] } = await db.query<AlertRow>(`SELECT ${alertColumns("a")} FROM alert_rules a
+          WHERE owner_id = $1 AND public_id = $2 FOR UPDATE`, [ownerId, publicId]);
+        if (!current) return null;
+        if (!current.is_active) {
+          await assertAlertCapacity(db, ownerId);
+          routes = await ensureRoutes(db, alertRoutes(alert(current)), now);
+        }
+      }
       const changes = alertFields.filter(([field]) => field in patch);
       const { rows: [row] } = await db.query<AlertRow>(`UPDATE alert_rules a SET
         ${changes.map(([, column], index) => column + " = $" + (index + 3)).join(", ")}
@@ -474,7 +507,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       [ownerId, publicId, ...changes.map(([field]) => patch[field as keyof AlertPatch])]);
       if (!row) return null;
       const updated = alert(row);
-      if (patch.isActive) await prioritizeRoutes(db, alertRoutes(updated), now, updated.mode, true);
+      await scheduleAlert(db, routes, now, updated.mode);
       return updated;
     }, ownerId);
   }
@@ -553,20 +586,61 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         ON CONFLICT (alert_rule_id, dedupe_key) DO NOTHING RETURNING id`, [
         alertRuleId, telegramLinkId, ownerId, candidate.fareSnapshotId, dedupeKey, candidate.cashBrl, candidate.miles,
-        candidate.cpmBrl, dealScore, candidate.verdict, { scope, price, reason }, now]);
+        candidate.cpmBrl, dealScore, candidate.verdict, { scope, price, reason, taxesBrl: candidate.taxesBrl }, now]);
       if (!saved) return null;
       await db.query("UPDATE alert_rules SET last_triggered_at = $2 WHERE id = $1", [alertRuleId, now]);
       const record: NotificationRecord = { id: saved.id, ownerId, telegramLinkId, alertRuleId, fareSnapshotId: candidate.fareSnapshotId,
         cashBrl: candidate.cashBrl, miles: candidate.miles, taxesBrl: candidate.taxesBrl, cpmBrl: candidate.cpmBrl,
-        price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: iso(now) };
+        price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: iso(now), attempt: 1 };
       return record;
     }, ownerId);
   }
 
-  async markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date) {
+  async claimNotificationRetries(now: Date, limit: number) {
+    interface RetryRow extends SnapshotRow {
+      notification_id: string; owner_id: string; alert_rule_id: string; telegram_link_id: string;
+      created_at: Date; dedupe_key: string; delivery_attempts: number;
+      snapshot_cash_brl: string | null; snapshot_miles: number | null; snapshot_cpm_brl: string | null;
+      snapshot_deal_score: number; snapshot_verdict: NotificationRecord["verdict"];
+      payload_summary: Pick<NotificationRecord, "price" | "reason" | "taxesBrl">;
+    }
+    return transaction(this.worker, true, async db => {
+      const { rows } = await db.query<RetryRow>(`WITH due AS (
+        SELECT n.id, n.delivery_attempts < $3 AND a.is_active AND f.id IS NOT NULL AS eligible
+        FROM sent_notifications n JOIN alert_rules a ON a.id = n.alert_rule_id
+        LEFT JOIN fare_snapshots f ON f.id = n.fare_snapshot_id
+        WHERE n.delivery_status = 'queued' AND n.next_attempt_at <= $1
+        ORDER BY n.next_attempt_at, n.id LIMIT $2 FOR UPDATE OF n SKIP LOCKED
+      ), claimed AS (
+        UPDATE sent_notifications n SET
+          delivery_attempts = CASE WHEN due.eligible THEN n.delivery_attempts + 1 ELSE n.delivery_attempts END,
+          delivery_status = CASE WHEN due.eligible THEN 'queued' ELSE 'failed' END,
+          next_attempt_at = CASE WHEN due.eligible THEN $4::timestamptz ELSE NULL END
+        FROM due WHERE n.id = due.id RETURNING n.*
+      )
+      SELECT claimed.*, claimed.id AS notification_id, f.id, f.route_id, f.offer_fingerprint, f.raw_meta, f.expires_at
+      FROM claimed JOIN fare_snapshots f ON f.id = claimed.fare_snapshot_id WHERE claimed.delivery_status = 'queued'`,
+      [now, limit, MAX_NOTIFICATION_ATTEMPTS, new Date(now.getTime() + NOTIFICATION_LEASE_MS)]);
+      return rows.map(row => {
+        const record: NotificationRecord = { id: row.notification_id, ownerId: row.owner_id, alertRuleId: row.alert_rule_id,
+          telegramLinkId: row.telegram_link_id, fareSnapshotId: row.id, dedupeKey: row.dedupe_key,
+          cashBrl: number(row.snapshot_cash_brl), miles: row.snapshot_miles, cpmBrl: number(row.snapshot_cpm_brl),
+          taxesBrl: row.payload_summary.taxesBrl, price: row.payload_summary.price, reason: row.payload_summary.reason,
+          dealScore: row.snapshot_deal_score, verdict: row.snapshot_verdict, status: "queued",
+          createdAt: iso(row.created_at), attempt: row.delivery_attempts };
+        return { record, snapshot: snapshot(row) };
+      });
+    });
+  }
+
+  async markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date, delivery?: NotificationDelivery) {
+    const retryAt = status === "failed" && delivery && delivery.attempt < MAX_NOTIFICATION_ATTEMPTS ? delivery.retryAt : undefined;
     return transaction(this.worker, true, async db => Boolean((await db.query(`
-      UPDATE sent_notifications SET delivery_status = $3, sent_at = CASE WHEN $3::text = 'sent' THEN $4::timestamptz ELSE NULL END
-      WHERE id = $1 AND owner_id = $2 AND delivery_status = 'queued'`, [id, ownerId, status, now])).rowCount), ownerId);
+      UPDATE sent_notifications SET delivery_status = $3, sent_at = CASE WHEN $3::text = 'sent' THEN $4::timestamptz ELSE NULL END,
+        next_attempt_at = $5
+      WHERE id = $1 AND owner_id = $2 AND delivery_status = 'queued'
+        AND ($6::smallint IS NULL OR delivery_attempts = $6)`,
+    [id, ownerId, retryAt ? "queued" : status, now, retryAt, delivery?.attempt])).rowCount), ownerId);
   }
 
   async close() {
@@ -580,8 +654,9 @@ export function createPostgresRepository(env: NodeJS.ProcessEnv) {
     const max = Number(value);
     return Number.isInteger(max) && max > 0 ? max : fallback;
   };
+  const workerUrl = requireWorkerUrl(env);
   const api = new Pool({ connectionString: env.DATABASE_URL, max: getMax(env.PG_API_POOL_MAX, 10), connectionTimeoutMillis: 5000 });
-  const worker = new Pool({ connectionString: env.DATABASE_WORKER_URL || env.DATABASE_URL,
+  const worker = new Pool({ connectionString: workerUrl,
     max: getMax(env.PG_WORKER_POOL_MAX, 5), connectionTimeoutMillis: 5000, statement_timeout: 30_000, lock_timeout: 3000 });
   for (const [name, pool] of [["API", api], ["worker", worker]] as const) {
     pool.on("error", () => console.error("Conexão PostgreSQL ociosa encerrada no pool " + name + "."));

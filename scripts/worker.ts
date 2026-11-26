@@ -1,9 +1,9 @@
 import { setTimeout } from "node:timers/promises";
 import { loadEnvConfig } from "@next/env";
 import { demoRoutes, storeMockFx } from "../src/core/db/runtime";
+import { WorkerDatabaseConfigurationError } from "../src/core/db/workerRole";
 import { createPostgresRepository } from "../src/core/db/postgresRepo";
 import { MemoryMonitoringRepository } from "../src/core/db/memoryRepo";
-import type { MonitoringRepository } from "../src/core/db/repository";
 import { DAY_MS } from "../src/core/cpm/engine";
 import { fetchPtax } from "../src/core/providers/fx/bcbPtax";
 import { mocksAllowed } from "../src/core/providers/mock/mockFlightProvider";
@@ -21,7 +21,7 @@ async function main() {
   const synthetic = providerMode(env) === "mock";
   if (synthetic && !mocksAllowed(env)) throw new Error("Demonstração desabilitada.");
   if (!synthetic && !env.DATABASE_URL) throw new Error("Banco de dados obrigatório no modo real.");
-  const repo: MonitoringRepository = env.DATABASE_URL ? createPostgresRepository(env) : new MemoryMonitoringRepository();
+  const repo = env.DATABASE_URL ? createPostgresRepository(env) : new MemoryMonitoringRepository();
   const stop = new AbortController();
   process.once("SIGINT", () => stop.abort());
   process.once("SIGTERM", () => stop.abort());
@@ -29,7 +29,7 @@ async function main() {
   const botStore = token && env.DATABASE_URL ? new PostgresBotStore(env) : null;
   const dispatcher = token && botStore
     ? new TelegramNotificationDispatcher(repo, botStore, new TelegramClient(token), httpsUrl(explorePage(env))) : null;
-  const worker = new MonitoringWorker(repo, createProviders(env, repo.budget), {
+  const worker = new MonitoringWorker(repo, createProviders(env, "budget" in repo ? repo.budget : undefined), {
     ...(synthetic ? { batchSize: 16, datesPerRun: 8, dateStepDays: 14, horizonDays: 113, seedMockHistory: true } : {}),
     async onSnapshotsUpserted(snapshots) {
       try { await dispatcher?.onSnapshotsUpserted(snapshots); }
@@ -38,9 +38,12 @@ async function main() {
   });
   let nextFx = 0;
   try {
+    if ("verifyWorkerRole" in repo) await repo.verifyWorkerRole();
+    await botStore?.verifyWorkerRole();
     if (synthetic) await repo.ensureRoutes(demoRoutes(), new Date());
     do {
       try {
+        await dispatcher?.retryPending().catch(() => console.error("Falha ao consultar retentativas do Telegram."));
         const now = new Date();
         if (now.getTime() >= nextFx) {
           if (synthetic) {
@@ -71,7 +74,8 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  console.error("Falha no worker de monitoramento. Verifique o modo, o banco de dados e as migrações.");
+main().catch(error => {
+  if (error instanceof WorkerDatabaseConfigurationError) console.error(error.message);
+  else console.error("Falha no worker de monitoramento. Verifique o modo, o banco de dados e as migrações.");
   process.exitCode = 1;
 });

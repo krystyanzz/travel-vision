@@ -1,71 +1,108 @@
 import { describe, expect, it } from "vitest";
-import type { FareItem } from "@/core/contracts";
+import type { FareItem, NormalizedAwardFare, NormalizedCashFare } from "@/core/contracts";
+import { DealScoringEngine } from "@/core/cpm/engine";
 import { buildExploreSearchParams } from "@/lib/exploreApi";
 import { formatCacheAge, parseIataInput, simulateCpmForItem } from "./exploreHelpers";
 
-const sampleAward: FareItem = {
-  id: 101,
+const now = new Date("2026-11-26T12:00:00Z");
+
+const baseAward: NormalizedAwardFare = {
   kind: "award",
   providerId: "mock_award",
-  isSynthetic: true,
-  availability: "mock",
+  sourceKey: "smiles",
   origin: "GRU",
   destination: "LIS",
   departDate: "2027-03-10",
   cabin: "business",
   program: "smiles",
-  programName: "Smiles",
+  miles: 100000,
+  taxes: { amount: 82.64, currency: "EUR" },
   operatingCarriers: ["TP"],
   flightNumbers: ["TP88"],
   stops: 0,
   durationMin: 575,
   seatsAvailable: 2,
-  observedAt: "2026-11-26T12:00:00Z",
+  availability: "mock",
+  isSynthetic: true,
+  observedAt: now.toISOString(),
+};
+
+const baseCash: NormalizedCashFare = {
+  kind: "cash",
+  providerId: "mock_cash",
+  sourceKey: "cash",
+  origin: "GRU",
+  destination: "LIS",
+  departDate: "2027-03-10",
+  cabin: "business",
+  price: { amount: 4500, currency: "BRL" },
+  operatingCarriers: ["TP"],
+  flightNumbers: ["TP88"],
+  stops: 0,
+  durationMin: 575,
+  availability: "mock",
+  isSynthetic: true,
+  observedAt: now.toISOString(),
+};
+
+const fx = {
+  EUR: { sell: 6.0522, quotedAt: now.toISOString(), sourceId: "bcb-ptax" as const, isSynthetic: true as const },
+};
+
+const engine = new DealScoringEngine(() => now);
+const initialScoring = engine.evaluate({ fare: baseAward, cash: baseCash, fx, minRouteDurationMin: 575 });
+
+const sampleAward: FareItem = {
+  ...initialScoring,
+  id: 101,
+  kind: "award",
+  providerId: baseAward.providerId,
+  isSynthetic: true,
+  availability: "mock",
+  origin: baseAward.origin,
+  destination: baseAward.destination,
+  departDate: baseAward.departDate,
+  cabin: baseAward.cabin,
+  program: baseAward.program,
+  programName: "Smiles",
+  operatingCarriers: baseAward.operatingCarriers,
+  flightNumbers: baseAward.flightNumbers,
+  stops: baseAward.stops,
+  durationMin: baseAward.durationMin,
+  seatsAvailable: baseAward.seatsAvailable,
+  observedAt: baseAward.observedAt,
   priceHistory: [],
-  pricing: {
-    miles: 100000,
-    taxesBrl: 500,
-    taxesOriginal: { amount: 500, currency: "BRL" },
-    cashReferenceBrl: 4500,
-    cashReferenceProviderId: "mock_cash",
-  },
-  cpm: {
-    achievedBrl: 40,
-    referenceCostBrl: 17.5,
-    awardEffectiveCostBrl: 2250,
-    savingsBrl: 2250,
-    savingsPct: 50,
-    verdict: "MILES",
-    verdictLabelPtBr: "VALE MILHAS",
-    reason: "ABOVE_REFERENCE",
-  },
-  dealScore: {
-    total: 88,
-    label: "Achado Raro",
-    breakdown: { cpm: 45, historical: 18, quality: 20, availability: 5, penalties: 0 },
-  },
-  warnings: [],
 };
 
 describe("Explore UI helpers & real-time CPM slider", () => {
-  it("recalcula veredito MILES -> HOLD -> CASH conforme o slider de custo do milheiro sobe", () => {
-    const miles = simulateCpmForItem(sampleAward, 17.5);
-    expect(miles.achievedBrl).toBe(40);
-    expect(miles.verdict).toBe("MILES");
-    expect(miles.verdictLabelPtBr).toBe("VALE MILHAS");
-    expect(miles.savingsBrl).toBe(2250);
+  it("recalcula veredito e Deal Score em paridade exata com DealScoringEngine em toda faixa do slider", () => {
+    for (const pointCost of [15, 17.5, 36.5, 37.04, 40, 43.48, 55, 95, 120]) {
+      const simulated = simulateCpmForItem(sampleAward, pointCost);
+      const expected = engine.evaluate({
+        fare: baseAward,
+        cash: baseCash,
+        fx,
+        minRouteDurationMin: 575,
+        userCpmCostBrl: pointCost,
+      });
 
-    const hold = simulateCpmForItem(sampleAward, 40);
-    expect(hold.verdict).toBe("HOLD");
-    expect(hold.verdictLabelPtBr).toBe("AGUARDAR");
+      expect(simulated.achievedBrl).toBe(expected.cpm.achievedBrl);
+      expect(simulated.awardEffectiveCostBrl).toBe(expected.cpm.awardEffectiveCostBrl);
+      expect(simulated.savingsBrl).toBe(expected.cpm.savingsBrl);
+      expect(simulated.verdict).toBe(expected.cpm.verdict);
+      expect(simulated.verdictLabelPtBr).toBe(expected.cpm.verdictLabelPtBr);
+      expect(simulated.dealScore.total).toBe(expected.dealScore.total);
+      expect(simulated.dealScore.label).toBe(expected.dealScore.label);
+    }
 
-    const cash = simulateCpmForItem(sampleAward, 55);
-    expect(cash.verdict).toBe("CASH");
-    expect(cash.verdictLabelPtBr).toBe("VALE DINHEIRO");
-    expect(cash.savingsBrl).toBe(-1500);
+    const low = simulateCpmForItem(sampleAward, 17.5);
+    const high = simulateCpmForItem(sampleAward, 55);
+    expect(low.verdict).toBe("MILES");
+    expect(high.verdict).toBe("CASH");
+    expect(high.dealScore.total).toBeLessThan(low.dealScore.total);
   });
 
-  it("normaliza entradas multi-IATA e monta query params corretamente", () => {
+  it("normaliza entradas multi-IATA (com limite de 20) e monta query params corretamente", () => {
     expect(parseIataInput("vix, gru gig 123 gru")).toEqual(["VIX", "GRU", "GIG"]);
     const qs = buildExploreSearchParams({
       origins: ["VIX", "GRU", "GIG"],
@@ -82,6 +119,7 @@ describe("Explore UI helpers & real-time CPM slider", () => {
     expect(qs).toContain("origins=VIX%2CGRU%2CGIG");
     expect(qs).toContain("minDealScore=75");
     expect(qs).toContain("verdict=MILES");
+    expect(qs).toContain("userCpmCostBrl=22.00");
   });
 
   it("formata idade do cache de forma legível", () => {

@@ -16,11 +16,11 @@ const fx: FxRates = { EUR: { sell: 6.0522, quotedAt: observedAt, sourceId: "bcb-
 const history = { p10: 90000, p50: 135000, p75: 150000, sampleCount: 15 };
 
 describe("DealScoringEngine", () => {
-  it.each([["smiles", 17.5], ["latam_pass", 26], ["azul_fidelidade", 19], ["aeroplan", 65],
-    ["avios", 55], ["iberia", 55]] as const)("uses the %s benchmark", (program, reference) => {
+  it.each([["smiles", 17.5, 99], ["latam_pass", 26, 99], ["azul_fidelidade", 19, 99], ["aeroplan", 65, 84],
+    ["avios", 55, 90], ["iberia", 55, 90]] as const)("uses the %s benchmark", (program, reference, score) => {
     const result = engine.evaluate({ fare: { ...award, program }, cash, fx, history });
     expect(result.cpm).toMatchObject({ achievedBrl: 92.8, referenceCostBrl: reference, verdict: "MILES" });
-    if (program === "smiles") expect(result.dealScore.total).toBe(99);
+    expect(result.dealScore.total).toBe(score);
   });
 
   it("applies a personal CPM override", () => {
@@ -58,4 +58,19 @@ describe("DealScoringEngine", () => {
     expect(engine.evaluate(input)).toEqual(engine.evaluate(input));
     expect(engine.evaluate(input)).toMatchObject({ dealScore: { total: 59 }, cpm: { verdict: "HOLD" } });
   });
+});
+
+it.each([
+  [{ ...award, miles: 0 }, "INVALID_INPUT"],
+  [{ ...award, taxes: undefined }, "MISSING_AWARD_TAXES"],
+] as const)("holds when CPM inputs are incomplete or invalid", (fare, warning) => {
+  expect(engine.evaluate({ fare, cash, fx })).toMatchObject({
+    cpm: { achievedBrl: null, verdict: "HOLD", reason: warning }, warnings: expect.arrayContaining([warning]),
+  });
+});
+
+it("caps the score at 65 with no equivalent cash reference", () => {
+  const result = engine.evaluate({ fare: award, fx, history });
+  expect(result.cpm).toMatchObject({ achievedBrl: null, verdict: "HOLD", reason: "MISSING_CASH_REFERENCE" });
+  expect(result.dealScore.total).toBeLessThanOrEqual(65);
 });

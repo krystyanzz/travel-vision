@@ -636,6 +636,8 @@ CREATE POLICY sent_notifications_owner_isolation ON sent_notifications
 
 ---
 
+A migração `0003_audit_hardening.sql` adiciona `routes.search_hits_since` e os controles `sent_notifications.delivery_attempts` e `next_attempt_at`. O gatilho de alertas recalcula a janela das rotas inclusive em exclusões em cascata. Execute essa migração com `DATABASE_DIRECT_URL` usando um papel capaz de ler tabelas protegidas por `FORCE ROW LEVEL SECURITY`. Em execução com PostgreSQL, worker e lookup do bot conferem `BYPASSRLS` na inicialização.
+
 ## 8. Contratos JSON da API Interna (`/api/explore`, `/api/deals`, `/api/alerts` e `/api/v2/*`)
 
 Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`**, **`/api/deals`** e **`/api/alerts`** (além de **`/api/telegram/link`** e **`/api/telegram/webhook`**), mantendo compatibilidade com o namespace `/api/v2/*` e preservando integralmente as rotas legadas v1 (`/api/voos`, `/api/ferias`, `/api/calendario`, etc.). O serviço do Bot Telegram reside em **`services/telegram-bot/`** e reutiliza o domínio puro em `src/core/`.
@@ -663,7 +665,9 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
 **Query params:**
 `origins=VIX,GRU,GIG&destinations=LIS,MAD,MIA&departFrom=2027-03-01&departTo=2027-03-31&cabin=business&mode=both&programs=smiles,avios&maxMiles=120000&minDealScore=75&verdict=MILES&userCpmCostBrl=20.00&directOnly=false&limit=25&cursor=91:94821`
 
-O custo pessoal recalcula o CPM, o veredito e o score para o filtro e a paginação daquele pedido. Passe os mesmos filtros ao avançar o cursor. O histórico no item contém até 30 observações diárias resumidas por rota, cabine, modalidade e, para milhas, programa. Em modo mock, `simulateError=1` sinaliza `PROVIDER_ERROR` mantendo as tarifas disponíveis em cache.
+Os códigos de origem e destino precisam existir na base de aeroportos. As datas aceitam até o dia UTC de hoje mais 330 dias. Filtros inválidos retornam `400 VALIDATION_ERROR`. A busca registra demanda para até 20 rotas existentes, com até 10 registros de busca por minuto por IP em cada processo. O proxy deve fornecer um endereço confiável no último valor de `X-Forwarded-For`. As datas da busca são filtros de leitura. As janelas persistidas vêm do menor início e do maior fim dos alertas ativos da rota, com fallback para o horizonte rolante quando a janela está ausente ou passada.
+
+O custo pessoal recalcula o CPM, o veredito e o score em até três páginas de 100 candidatos por consulta. Passe os mesmos filtros ao avançar o cursor. O histórico no item contém até 30 observações diárias resumidas por rota, cabine, modalidade e, para milhas, programa. Em modo mock, `simulateError=1` sinaliza `PROVIDER_ERROR` mantendo as tarifas disponíveis em cache.
 
 **Resposta `200 OK`:**
 ```json
@@ -811,17 +815,19 @@ Retorna o mesmo formato de `items` + `pagination` + `cache` de `/api/explore`, p
 
 ### 8.5 CRUD de Regras de Alerta — `/api/alerts`
 
-Em desenvolvimento com mock em memória, a API aceita `x-owner-id` ou usa um proprietário local padrão. Fora desse ambiente, o servidor autenticador envia o UUID do usuário em `x-owner-id` e o HMAC-SHA-256 hexadecimal desse UUID em minúsculas em `x-owner-signature`, com a chave `MONITORING_OWNER_HEADER_SECRET`. O servidor autenticador gera os dois cabeçalhos após validar a sessão e descarta cabeçalhos de identidade recebidos do cliente. Em cada transação, o repositório limita o contexto de proprietário àquela transação.
+Com `SESSION_SECRET`, o BFF emite um cookie `tv_owner_session` ao abrir `/explorar` ou em `POST /api/session` de mesma origem. `/api/alerts` e `POST /api/telegram/link` também podem iniciar a sessão. O cookie é `HttpOnly`, `SameSite=Lax` e `Secure` em produção. O payload `ownerId.exp.hmacSha256` expira em 30 dias. A sessão criada para o navegador identifica um proprietário anônimo. Mutações com o cookie exigem a origem do aplicativo.
+
+O servidor autenticador pode enviar o UUID em `x-owner-id` e a assinatura HMAC-SHA-256 hexadecimal em `x-owner-signature`, usando `MONITORING_OWNER_HEADER_SECRET`. Com o cabeçalho opcional `x-owner-timestamp` (Unix em segundos), o autenticador assina `ownerId.timestamp` e a API aceita desvio de até 300 segundos. Sem timestamp, o payload legado é o UUID em minúsculas. O autenticador descarta cabeçalhos de identidade externos e gera os próprios após validar a sessão. Em mock local em memória sem `SESSION_SECRET`, a API também aceita a identidade local de desenvolvimento. O contexto de proprietário do PostgreSQL é definido em cada transação.
 
 - **`GET /api/alerts?limit=20&cursor=<id>`**: Lista regras do `owner_id` (keyset pagination).
-- **`POST /api/alerts`**: Valida `draft` com Zod, persiste `alert_rules` e promove/cria `routes` correspondentes para `tier <= 1`. Retorna `201 Created`.
+- **`POST /api/alerts`**: Valida `draft` com Zod, persiste `alert_rules` e promove/cria `routes` correspondentes para `tier <= 1`. Retorna `201 Created`. O máximo é de 20 pares origem × destino por regra e 10 alertas ativos por proprietário. Criação ou reativação acima do limite retorna `400 VALIDATION_ERROR`.
 - **`PATCH /api/alerts/:publicId`**: Atualiza tetos, `minDealScore`, `verdictFilter`, `cooldownSeconds` ou `isActive`.
 - **`DELETE /api/alerts/:publicId`**: Remove regra e notificações (`204 No Content`).
 
 ### 8.6 Vinculação e Webhook do Telegram — `/api/telegram/*`
 
 - **`POST /api/telegram/link`** → usa a identidade assinada da API de alertas e retorna `{ "deepLinkUrl": "https://t.me/<bot>?start=<token>", "expiresAt": "...", "botUsername": "...", "mode": "polling|webhook" }`. A resposta usa `Cache-Control: no-store`.
-- **`POST /api/telegram/webhook`** → valida `X-Telegram-Bot-Api-Secret-Token` (timing-safe) e responde `200 OK` ao concluir o processamento. Segredo inválido retorna `401`.
+- **`POST /api/telegram/webhook`** → valida `X-Telegram-Bot-Api-Secret-Token` (timing-safe) e deduplica `update_id` por 15 minutos no processo. Atualizações concluídas ou com falha irrecuperável recebem `200 OK`. Segredo inválido retorna `401`.
 - **`DELETE /api/telegram/unlink`** → usa a identidade assinada da API de alertas e retorna `{ "unlinked": true }` quando remove o vínculo e a cascata de alertas, rascunhos e notificações.
 
 ### 8.8 Observabilidade de Provedores & Saúde — `GET /api/v2/admin/providers` e `GET /api/v2/health`

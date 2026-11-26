@@ -23,11 +23,13 @@ it.each([true, false])("distinguishes empty response completeness %s", async (co
     .toMatchObject({ status: "NO_RESULTS", complete });
 });
 
-it.each([[401, "AUTH_FAILED"], [429, "RATE_LIMITED"], [500, "UPSTREAM_5XX"]])(
-  "classifies upstream HTTP %s", async (status, errorCode) => {
+it.each([[401, "AUTH_FAILED", false], [403, "AUTH_FAILED", false], [400, "SCHEMA_MISMATCH", false],
+  [404, "SCHEMA_MISMATCH", false], [422, "SCHEMA_MISMATCH", false], [429, "RATE_LIMITED", true],
+  [500, "UPSTREAM_5XX", true]] as const)(
+  "classifies upstream HTTP %s", async (status, errorCode, retryable) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status, headers: { "Retry-After": "120" } }));
     expect(await new SeatsAeroProvider({ apiKey: "test", fetcher }).fetchFares(query)).toMatchObject({
-      status: "PROVIDER_ERROR", errorCode, ...(status === 429 ? { retryAfterSec: 120 } : {}),
+      status: "PROVIDER_ERROR", errorCode, retryable, ...(status === 429 ? { retryAfterSec: 120 } : {}),
     });
   },
 );
@@ -120,4 +122,13 @@ it("blocks the Seats.aero personal API key in production until written approval 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("accepts the known SerpApi empty message and rejects other upstream errors", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ error: "Google Flights has not returned any results for this query." }))
+    .mockResolvedValueOnce(Response.json({ error: "Unexpected provider response." }));
+  const provider = new GoogleFlightsProvider("serpapi", { apiKey: "test", fetcher });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", complete: true });
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "PROVIDER_ERROR", errorCode: "SCHEMA_MISMATCH" });
 });

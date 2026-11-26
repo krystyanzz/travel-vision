@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -28,8 +28,8 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
     await admin.query(`GRANT ${role} TO CURRENT_USER`);
     restricted = new Pool({ connectionString: url, options: `-c search_path=${schema},public -c role=${role}` });
     repo = new PostgresMonitoringRepository(restricted, pool);
-    const migrations = [{ name: "0001_initial_v2.sql",
-      sql: await readFile("db/migrations/0001_initial_v2.sql", "utf8") }];
+    const names = (await readdir("db/migrations")).filter(name => name.endsWith(".sql"));
+    const migrations = await Promise.all(names.map(async name => ({ name, sql: await readFile("db/migrations/" + name, "utf8") })));
     await runMigrations(pool, migrations);
     await runMigrations(pool, migrations);
     await admin.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
@@ -48,6 +48,10 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
 
   it("claims concurrently, fences orphaned writes and paginates cached snapshots", async () => {
     const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "LIS", cabin: "business" }], now);
+    expect(await repo.prioritizeRoutes([route.id, "99999"], now, "cash")).toBe(true);
+    expect(await repo.routeStates({})).toHaveLength(1);
+    expect((await restricted.query("SELECT search_hits_24h, depart_from, depart_to FROM routes")).rows[0])
+      .toMatchObject({ search_hits_24h: 1, depart_from: null, depart_to: null });
     const claims = await Promise.all([repo.claim(1, "first", now), repo.claim(1, "second", now)]);
     expect(claims.flat()).toHaveLength(1);
     const later = new Date(now.getTime() + 11 * 60_000);
@@ -65,12 +69,29 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
     const draft = parsedAlertDraftSchema.parse({ name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"],
       departFrom: "2027-03-10", departTo: "2027-03-31", cabins: ["business"] });
     const rule = await repo.createAlert(firstOwner, draft, now);
+    const second = await repo.createAlert(secondOwner, { ...draft, departFrom: "2027-03-01", departTo: "2027-04-30" }, now);
+    const readWindow = async () => (await repo.routeStates({ origins: ["GRU"], destinations: ["LIS"], cabin: "business" }))[0];
+    expect(await readWindow()).toMatchObject({ departFrom: "2027-03-01", departTo: "2027-04-30" });
+    await repo.patchAlert(secondOwner, second.publicId, { isActive: false }, now);
+    expect(await readWindow()).toMatchObject({ departFrom: draft.departFrom, departTo: draft.departTo });
+    await repo.deleteAlert(secondOwner, second.publicId);
     expect((await restricted.query("SELECT count(*)::integer AS total FROM alert_rules")).rows[0].total).toBe(0);
     expect((await repo.listAlerts(secondOwner, 5)).items).toEqual([]);
     expect(await repo.deleteAlert(secondOwner, rule.publicId)).toBe(false);
     await repo.linkTelegram(firstOwner, { chatId: "123", consentAcceptedAt: now.toISOString() });
     expect(await repo.unlinkTelegram(firstOwner)).toBe(true);
     expect((await repo.listAlerts(firstOwner, 5)).items).toEqual([]);
+    expect((await readWindow()).departFrom).toBeUndefined();
+    expect((await readWindow()).departTo).toBeUndefined();
+  });
+
+  it("serializes the active alert cap under RLS", async () => {
+    const draft = parsedAlertDraftSchema.parse({ name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"],
+      departFrom: "2027-03-10", departTo: "2027-03-31" });
+    const results = await Promise.allSettled(Array.from({ length: 11 }, () => repo.createAlert(secondOwner, draft, now)));
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(10);
+    expect(results).toContainEqual({ status: "rejected", reason: expect.objectContaining({ message: expect.stringContaining("10") }) });
+    await repo.unlinkTelegram(secondOwner);
   });
 
   it("reserves at most one notification concurrently under the same daily quota", async () => {
@@ -84,6 +105,17 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
     const rows = await repo.routeSnapshots(route.id);
     const results = await Promise.all([evaluateAlertsForSnapshots(rows, repo, now), evaluateAlertsForSnapshots(rows, repo, now)]);
     expect(results.flat()).toHaveLength(1);
+    const [reserved] = results.flat();
+    const retryAt = new Date(now.getTime() + 60_000);
+    await repo.markNotification(firstOwner, reserved.id, "failed", now, { attempt: 1, retryAt });
+    expect(await repo.claimNotificationRetries(now, 1)).toEqual([]);
+    const retries = (await Promise.all([repo.claimNotificationRetries(retryAt, 1),
+      repo.claimNotificationRetries(retryAt, 1)])).flat();
+    expect(retries).toHaveLength(1);
+    expect(retries[0].record).toMatchObject({ id: reserved.id, attempt: 2, taxesBrl: reserved.taxesBrl });
+    expect(retries[0].snapshot.id).toBe(reserved.fareSnapshotId);
+    expect(await repo.markNotification(firstOwner, reserved.id, "sent", retryAt, { attempt: 1 })).toBe(false);
+    expect(await repo.markNotification(firstOwner, reserved.id, "sent", retryAt, { attempt: 2 })).toBe(true);
     await repo.unlinkTelegram(firstOwner);
     expect(await evaluateAlertsForSnapshots(rows, repo, now)).toEqual([]);
   });

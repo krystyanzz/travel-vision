@@ -12,6 +12,7 @@ import {
   formatDuration,
   formatMiles,
   formatShortDate,
+  MAX_MULTI_IATA,
   parseIataInput,
   PROGRAM_OPTIONS,
   QUICK_DESTINATIONS,
@@ -34,6 +35,8 @@ const DEFAULT_FILTERS: ExploreFilters = {
   simulateError: false,
 };
 
+const SCORE_SELECT_PRESETS = [50, 75, 85] as const;
+
 function readInitialFilters(params: URLSearchParams): ExploreFilters {
   const origins = parseIataInput(params.get("origins") ?? "");
   const destinations = parseIataInput(params.get("destinations") ?? "");
@@ -45,6 +48,11 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
   const verdict = (["MILES", "CASH", "HOLD"].includes(rawVerdict) ? rawVerdict : "") as Verdict | "";
   const minRaw = params.get("minDealScore");
   const minParsed = minRaw !== null && /^\d+$/.test(minRaw) ? Math.min(100, Number(minRaw)) : null;
+  const cpmRaw = params.get("userCpmCostBrl");
+  const cpmParsed =
+    cpmRaw !== null && /^\d+(?:\.\d+)?$/.test(cpmRaw) && Number(cpmRaw) > 0
+      ? Number(cpmRaw)
+      : null;
   const programs = (params.get("programs") ?? "")
     .split(",")
     .map((p) => p.trim().toLowerCase())
@@ -60,6 +68,7 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
     minDealScore: minParsed,
     verdict,
     directOnly: params.get("directOnly") === "1",
+    userCpmCostBrl: cpmParsed,
     simulateError: params.get("simulateError") === "1",
   };
 }
@@ -74,13 +83,19 @@ export function ExploreMonitorClient() {
   const [items, setItems] = useState<FareItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [httpError, setHttpError] = useState<{ code: string; message: string } | null>(null);
+  const [httpError, setHttpError] = useState<{ code: string; message: string; status: number } | null>(null);
   const [selectedItem, setSelectedItem] = useState<FareItem | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const missRetryKeyRef = useRef<string | null>(null);
+  const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const loadExplore = useCallback(async (nextFilters: ExploreFilters, append = false) => {
+  const loadExplore = useCallback(async (nextFilters: ExploreFilters, append = false, allowMissRetry = true) => {
     abortRef.current?.abort();
+    if (missTimerRef.current) {
+      clearTimeout(missTimerRef.current);
+      missTimerRef.current = null;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -92,7 +107,7 @@ export function ExploreMonitorClient() {
       const outcome = await fetchExplore(nextFilters, controller.signal);
       if (controller.signal.aborted) return;
       if (!outcome.ok) {
-        setHttpError({ code: outcome.code, message: outcome.message });
+        setHttpError({ code: outcome.code, message: outcome.message, status: outcome.status });
         if (!append) {
           setItems([]);
           setResponse(null);
@@ -101,9 +116,24 @@ export function ExploreMonitorClient() {
       }
       setResponse(outcome.data);
       setItems((prev) => (append ? [...prev, ...outcome.data.items] : outcome.data.items));
+
+      // Se houve miss com refreshQueued, tenta uma reconsulta curta automaticamente
+      const filterKey = buildExploreSearchParams({ ...nextFilters, cursor: null }).toString();
+      if (
+        !append &&
+        allowMissRetry &&
+        outcome.data.cache.status === "miss" &&
+        outcome.data.cache.refreshQueued &&
+        missRetryKeyRef.current !== filterKey
+      ) {
+        missRetryKeyRef.current = filterKey;
+        missTimerRef.current = setTimeout(() => {
+          void loadExplore({ ...nextFilters, cursor: null }, false, false);
+        }, 1600);
+      }
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
-      setHttpError({ code: "PROVIDER_ERROR", message: "Erro inesperado ao carregar ofertas." });
+      setHttpError({ code: "PROVIDER_ERROR", message: "Erro inesperado ao carregar ofertas.", status: 0 });
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -116,8 +146,12 @@ export function ExploreMonitorClient() {
     const qs = buildExploreSearchParams({ ...filters, cursor: null, limit: undefined }).toString();
     const nextUrl = qs ? `/explorar?${qs}` : "/explorar";
     window.history.replaceState(null, "", nextUrl);
-    void loadExplore({ ...filters, cursor: null }, false);
-    return () => abortRef.current?.abort();
+    missRetryKeyRef.current = null;
+    void loadExplore({ ...filters, cursor: null }, false, true);
+    return () => {
+      abortRef.current?.abort();
+      if (missTimerRef.current) clearTimeout(missTimerRef.current);
+    };
   }, [filters, loadExplore]);
 
   function toggleOrigin(code: string) {
@@ -125,7 +159,7 @@ export function ExploreMonitorClient() {
       ...prev,
       origins: prev.origins.includes(code)
         ? prev.origins.filter((c) => c !== code)
-        : [...prev.origins, code],
+        : [...prev.origins, code].slice(0, MAX_MULTI_IATA),
     }));
   }
 
@@ -134,21 +168,27 @@ export function ExploreMonitorClient() {
       ...prev,
       destinations: prev.destinations.includes(code)
         ? prev.destinations.filter((c) => c !== code)
-        : [...prev.destinations, code],
+        : [...prev.destinations, code].slice(0, MAX_MULTI_IATA),
     }));
   }
 
   function addCustomOrigins() {
     const parsed = parseIataInput(originDraft);
     if (!parsed.length) return;
-    setFilters((prev) => ({ ...prev, origins: [...new Set([...prev.origins, ...parsed])] }));
+    setFilters((prev) => ({
+      ...prev,
+      origins: [...new Set([...prev.origins, ...parsed])].slice(0, MAX_MULTI_IATA),
+    }));
     setOriginDraft("");
   }
 
   function addCustomDestinations() {
     const parsed = parseIataInput(destDraft);
     if (!parsed.length) return;
-    setFilters((prev) => ({ ...prev, destinations: [...new Set([...prev.destinations, ...parsed])] }));
+    setFilters((prev) => ({
+      ...prev,
+      destinations: [...new Set([...prev.destinations, ...parsed])].slice(0, MAX_MULTI_IATA),
+    }));
     setDestDraft("");
   }
 
@@ -168,8 +208,15 @@ export function ExploreMonitorClient() {
   }
 
   const cache = response?.cache;
-  const isProviderError = httpError !== null || cache?.providerStatus === "PROVIDER_ERROR";
+  const isValidationError = httpError?.code === "VALIDATION_ERROR";
+  const isUnauthorizedError = httpError?.code === "UNAUTHORIZED";
+  const isProviderError =
+    (httpError !== null && !isValidationError && !isUnauthorizedError) ||
+    cache?.providerStatus === "PROVIDER_ERROR";
   const isScore75Active = (filters.minDealScore ?? 0) >= 75;
+  const hasCustomScoreOption =
+    filters.minDealScore !== null &&
+    !(SCORE_SELECT_PRESETS as readonly number[]).includes(filters.minDealScore);
 
   return (
     <section className="tv-explore-shell" aria-label="Monitor de ofertas em milhas e dinheiro">
@@ -335,6 +382,9 @@ export function ExploreMonitorClient() {
               }
             >
               <option value="">Qualquer</option>
+              {hasCustomScoreOption ? (
+                <option value={String(filters.minDealScore)}>≥ {filters.minDealScore} (personalizado)</option>
+              ) : null}
               <option value="50">≥ 50 (Bom negócio)</option>
               <option value="75">≥ 75 (Ótimo achado)</option>
               <option value="85">≥ 85 (Achado raro)</option>
@@ -441,19 +491,25 @@ export function ExploreMonitorClient() {
             className={`badge ${
               isProviderError
                 ? "badge-danger"
-                : cache?.status === "fresh"
-                  ? "badge-success"
-                  : "badge-warning"
+                : isValidationError || isUnauthorizedError
+                  ? "badge-warning"
+                  : cache?.status === "fresh"
+                    ? "badge-success"
+                    : "badge-warning"
             }`}
             data-testid="cache-status-badge"
           >
             {isProviderError
               ? "PROVIDER_ERROR"
-              : cache?.status === "fresh"
-                ? "Cache fresco"
-                : cache?.status === "stale"
-                  ? "Cache em revalidação"
-                  : "Cache inicial"}
+              : isValidationError
+                ? "Filtro inválido"
+                : isUnauthorizedError
+                  ? "Sessão necessária"
+                  : cache?.status === "fresh"
+                    ? "Cache fresco"
+                    : cache?.status === "stale"
+                      ? "Cache em revalidação"
+                      : "Cache inicial"}
           </span>
 
           <span className="tv-status-meta num" data-testid="cache-age-label">
@@ -485,13 +541,28 @@ export function ExploreMonitorClient() {
           <button
             type="button"
             className="btn btn-ghost tv-mini-btn"
-            onClick={() => void loadExplore({ ...filters, cursor: null }, false)}
+            onClick={() => void loadExplore({ ...filters, cursor: null }, false, false)}
             disabled={loading}
           >
             Atualizar
           </button>
         </div>
       </div>
+
+      {/* Banner de Validação / Sessão separado de PROVIDER_ERROR */}
+      {isValidationError || isUnauthorizedError ? (
+        <div className="notice notice-warning" role="alert" data-testid="filter-error-banner">
+          <div>
+            <strong>{isValidationError ? "Confira os filtros informados" : "Autenticação necessária"}</strong>
+            <p style={{ margin: "4px 0 0" }}>{httpError?.message}</p>
+          </div>
+          {isValidationError ? (
+            <button type="button" className="btn btn-secondary" onClick={resetFilters}>
+              Limpar filtros
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Banner Explícito de PROVIDER_ERROR */}
       {isProviderError ? (
@@ -555,7 +626,7 @@ export function ExploreMonitorClient() {
                       className="tv-offer-row"
                       data-testid="explore-offer-row"
                     >
-                      <td>
+                      <td data-label="Rota & Data">
                         <div className="tv-route-cell">
                           <strong className="tv-route-code" translate="no">
                             {item.origin} → {item.destination}
@@ -577,7 +648,7 @@ export function ExploreMonitorClient() {
                         </div>
                       </td>
 
-                      <td>
+                      <td data-label="Cabine & Programa">
                         <div className="tv-cabin-cell">
                           <strong>{CABIN_LABELS[item.cabin]}</strong>
                           <span className="tv-program-tag">
@@ -589,7 +660,7 @@ export function ExploreMonitorClient() {
                         </div>
                       </td>
 
-                      <td>
+                      <td data-label="Milhas vs. Dinheiro">
                         <div className="tv-compare-cell">
                           <div className="tv-compare-numbers num">
                             {isAward ? (
@@ -621,7 +692,7 @@ export function ExploreMonitorClient() {
                         </div>
                       </td>
 
-                      <td>
+                      <td data-label="Deal Score">
                         <div className="tv-score-cell">
                           <span
                             className={`tv-score-num is-${scoreTone(item.dealScore.total)} num`}
@@ -641,7 +712,7 @@ export function ExploreMonitorClient() {
                         </div>
                       </td>
 
-                      <td className="tv-col-action">
+                      <td className="tv-col-action" data-label="Simular">
                         <button
                           type="button"
                           className="btn btn-secondary tv-inspect-btn"
@@ -666,7 +737,7 @@ export function ExploreMonitorClient() {
               className="btn btn-secondary"
               disabled={loadingMore}
               onClick={() =>
-                void loadExplore({ ...filters, cursor: response.pagination.nextCursor }, true)
+                void loadExplore({ ...filters, cursor: response.pagination.nextCursor }, true, false)
               }
             >
               {loadingMore ? "Carregando…" : "Carregar mais ofertas"}

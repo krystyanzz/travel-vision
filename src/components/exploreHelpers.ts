@@ -1,6 +1,7 @@
-import type { Cabin, FareItem, Verdict } from "@/core/contracts";
+import type { Cabin, DealScoreResult, FareItem, Verdict } from "@/core/contracts";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import { round2, verdictLabelPtBr } from "@/core/cpm/engine";
+import { scoreCpm, totalScore } from "@/core/cpm/score";
 
 const brlFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -21,6 +22,8 @@ const shortDateFormatter = new Intl.DateTimeFormat("pt-BR", {
   month: "short",
   timeZone: "UTC",
 });
+
+export const MAX_MULTI_IATA = 20;
 
 export const CABIN_LABELS: Record<Cabin, string> = {
   economy: "Econômica",
@@ -76,7 +79,7 @@ export function formatCacheAge(seconds: number | null | undefined): string {
 
 export function parseIataInput(raw: string): string[] {
   const matches = raw.toUpperCase().match(/[A-Z]{3}/g) ?? [];
-  return [...new Set(matches)];
+  return [...new Set(matches)].slice(0, MAX_MULTI_IATA);
 }
 
 export function defaultPointCostForItem(item: FareItem): number {
@@ -96,19 +99,20 @@ export interface SimulatedCpm {
   savingsPct: number | null;
   verdict: Verdict;
   verdictLabelPtBr: "VALE MILHAS" | "VALE DINHEIRO" | "AGUARDAR";
+  dealScore: DealScoreResult;
   explanation: string;
 }
 
 /**
- * Recalcula CPM, custo efetivo e veredito em tempo real conforme o usuário
- * ajusta o slider de custo do milheiro no drawer lateral (fórmula oficial da skill flight-cpm-engine).
+ * Recalcula CPM, custo efetivo, veredito e Deal Score em tempo real usando o mesmo
+ * algoritmo determinístico de src/core/cpm (scoreCpm + totalScore).
  */
 export function simulateCpmForItem(item: FareItem, pointCostBrl: number): SimulatedCpm {
-  const cost = round2(Math.max(1, pointCostBrl));
+  const cost = Math.max(0.01, pointCostBrl);
   if (item.kind === "cash") {
     return {
       achievedBrl: null,
-      pointCostBrl: cost,
+      pointCostBrl: round2(cost),
       awardEffectiveCostBrl: null,
       cashReferenceBrl: item.pricing.cashBrl ?? null,
       taxesBrl: null,
@@ -116,6 +120,7 @@ export function simulateCpmForItem(item: FareItem, pointCostBrl: number): Simula
       savingsPct: null,
       verdict: item.cpm.verdict,
       verdictLabelPtBr: item.cpm.verdictLabelPtBr,
+      dealScore: item.dealScore,
       explanation:
         item.cpm.verdict === "CASH"
           ? "Tarifa paga abaixo do histórico da rota — boa oportunidade em dinheiro."
@@ -124,34 +129,38 @@ export function simulateCpmForItem(item: FareItem, pointCostBrl: number): Simula
   }
 
   const miles = item.pricing.miles ?? 0;
-  const taxesBrl = item.pricing.taxesBrl ?? null;
+  const taxesRaw =
+    item.pricing.taxesOriginal && item.pricing.taxesOriginal.currency !== "BRL" && item.pricing.fxRateUsed
+      ? item.pricing.taxesOriginal.amount * item.pricing.fxRateUsed
+      : (item.pricing.taxesBrl ?? null);
   const cashRef = item.pricing.cashReferenceBrl ?? null;
 
   if (
     item.warnings.includes("MISSING_OR_STALE_FX_RATE") ||
     item.warnings.includes("STALE_COMPARISON_PAIR") ||
     miles <= 0 ||
-    taxesBrl === null ||
+    taxesRaw === null ||
     cashRef === null ||
     cashRef <= 0
   ) {
     return {
       achievedBrl: item.cpm.achievedBrl,
-      pointCostBrl: cost,
-      awardEffectiveCostBrl: taxesBrl !== null && miles > 0 ? round2((miles / 1000) * cost + taxesBrl) : null,
+      pointCostBrl: round2(cost),
+      awardEffectiveCostBrl: taxesRaw !== null && miles > 0 ? round2((miles / 1000) * cost + taxesRaw) : null,
       cashReferenceBrl: cashRef,
-      taxesBrl,
+      taxesBrl: taxesRaw !== null ? round2(taxesRaw) : null,
       savingsBrl: null,
       savingsPct: null,
       verdict: "HOLD",
       verdictLabelPtBr: verdictLabelPtBr.HOLD,
+      dealScore: totalScore({ ...item.dealScore.breakdown, cpm: 0 }, 65),
       explanation: "Comparação inconclusiva (referência em dinheiro ou câmbio PTAX ausente/defasado).",
     };
   }
 
-  const achieved = (cashRef - taxesBrl) / (miles / 1000);
-  const taxRatio = taxesBrl / cashRef;
-  const awardEffectiveCost = (miles / 1000) * cost + taxesBrl;
+  const achieved = (cashRef - taxesRaw) / (miles / 1000);
+  const taxRatio = taxesRaw / cashRef;
+  const awardEffectiveCost = (miles / 1000) * cost + taxesRaw;
   const savings = cashRef - awardEffectiveCost;
   const savingsPct = (savings / cashRef) * 100;
 
@@ -163,22 +172,28 @@ export function simulateCpmForItem(item: FareItem, pointCostBrl: number): Simula
     explanation = "As taxas de embarque consomem 55% ou mais da tarifa paga — emitir em dinheiro compensa mais.";
   } else if (achieved >= cost * 1.08) {
     verdict = "MILES";
-    explanation = `Cada milheiro entrega ${formatBrl(round2(achieved))} frente ao seu custo de ${formatBrl(cost)}.`;
+    explanation = `Cada milheiro entrega ${formatBrl(round2(achieved))} frente ao seu custo de ${formatBrl(round2(cost))}.`;
   } else if (achieved <= cost * 0.92) {
     verdict = "CASH";
-    explanation = `Seu custo do milheiro (${formatBrl(cost)}) supera o retorno da emissão (${formatBrl(round2(achieved))}).`;
+    explanation = `Seu custo do milheiro (${formatBrl(round2(cost))}) supera o retorno da emissão (${formatBrl(round2(achieved))}).`;
   }
+
+  const recalculatedScore = totalScore({
+    ...item.dealScore.breakdown,
+    cpm: scoreCpm(achieved / cost),
+  });
 
   return {
     achievedBrl: round2(achieved),
-    pointCostBrl: cost,
+    pointCostBrl: round2(cost),
     awardEffectiveCostBrl: round2(awardEffectiveCost),
     cashReferenceBrl: round2(cashRef),
-    taxesBrl: round2(taxesBrl),
+    taxesBrl: round2(taxesRaw),
     savingsBrl: round2(savings),
     savingsPct: round2(savingsPct),
     verdict,
     verdictLabelPtBr: verdictLabelPtBr[verdict],
+    dealScore: recalculatedScore,
     explanation,
   };
 }

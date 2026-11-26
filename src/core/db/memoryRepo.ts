@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { AlertPatch, AlertRuleDTO, ExploreQuery, ParsedAlertDraft } from "../contracts";
+import { MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPatch, type AlertRuleDTO, type ExploreQuery, type ParsedAlertDraft } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
-import { alertRoutes, compareIds, compareRank, historyPoint, InactiveTelegramLink, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
-  type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate,
+import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, compareRank, historyPoint, InactiveTelegramLink, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
+  type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate, type NotificationDelivery,
   type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters, type RouteInput, type RouteState,
   type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink, type TelegramLinkInput } from "./repository";
 
@@ -25,13 +25,14 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
   private sequence = 0;
   private readonly routes = new Map<string, RouteState>();
   private readonly keyedRoutes = new Map<string, string>();
+  private readonly searchHits = new Map<string, { count: number; since: number }>();
   private readonly locks = new Map<string, { token: string; until: number }>();
   private readonly snapshots = new Map<string, { record: SnapshotRecord; active: boolean; lastHistory?: HistorySample }>();
   private readonly observations: HistorySample[] = [];
   private readonly exchange = new Map<string, FxObservation>();
   private readonly links = new Map<string, TelegramLink>();
   private readonly alerts = new Map<string, AlertRuleDTO>();
-  private readonly notifications = new Map<string, { record: NotificationRecord; scope: string }>();
+  private readonly notifications = new Map<string, { record: NotificationRecord; scope: string; nextAttemptAt?: number }>();
 
   private nextId() { return String(++this.sequence); }
 
@@ -40,14 +41,12 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       const key = routeKey(input);
       const existing = this.routes.get(this.keyedRoutes.get(key) ?? "");
       if (existing) {
-        if (input.departFrom && (!existing.departFrom || input.departFrom < existing.departFrom)) existing.departFrom = input.departFrom;
-        if (input.departTo && (!existing.departTo || input.departTo > existing.departTo)) existing.departTo = input.departTo;
         existing.region ??= input.region;
         return clone(existing);
       }
       const id = this.nextId();
       const route: RouteState = {
-        ...input, id, priority: 350, activeAlerts: 0, nextCashRefreshAt: timestamp(now), nextAwardRefreshAt: timestamp(now),
+        origin: input.origin, destination: input.destination, cabin: input.cabin, region: input.region, id, priority: 350, activeAlerts: 0, nextCashRefreshAt: timestamp(now), nextAwardRefreshAt: timestamp(now),
         nextCashDate: null, nextAwardDate: null, lastCashStatus: null, lastAwardStatus: null, lastCashFetchedAt: null,
         lastAwardFetchedAt: null, cashProviderId: null, awardProviderId: null, consecutiveFailures: 0, cashFailures: 0, awardFailures: 0,
       };
@@ -57,27 +56,50 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     });
   }
 
-  async prioritizeRoutes(inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"], forAlert = false) {
-    const routes = await this.ensureRoutes(inputs, now);
+  private demand(id: string, now: Date) {
+    const hits = this.searchHits.get(id);
+    return hits && now.getTime() - hits.since < 86_400_000 ? hits.count : 0;
+  }
+
+  async prioritizeRoutes(ids: string[], now: Date, mode: ExploreQuery["mode"]) {
     let queued = false;
-    for (const { id } of routes) {
-      const route = this.routes.get(id)!;
-      if (forAlert) route.priority = Math.max(route.priority, 650);
-      const eligible = (status: string | null, observed: string | null, next: string) =>
-        status !== "PROVIDER_ERROR" && status !== "NO_RESULTS"
-        && Date.parse(next) > now.getTime() && (!observed || Date.parse(observed) <= now.getTime() - 900_000);
-      if (this.locks.has(id)) continue;
-      if (mode !== "award" && eligible(route.lastCashStatus, route.lastCashFetchedAt, route.nextCashRefreshAt)) {
-        route.nextCashRefreshAt = timestamp(now);
-        queued = true;
-      }
-      if (mode !== "cash" && eligible(route.lastAwardStatus, route.lastAwardFetchedAt, route.nextAwardRefreshAt)) {
-        route.nextAwardRefreshAt = timestamp(now);
-        queued = true;
-      }
-      queued ||= route.nextCashRefreshAt <= timestamp(now) || route.nextAwardRefreshAt <= timestamp(now);
+    for (const id of new Set(ids)) {
+      const route = this.routes.get(id);
+      if (!route) continue;
+      const count = this.demand(id, now);
+      this.searchHits.set(id, { count: count + 1, since: count ? this.searchHits.get(id)!.since : now.getTime() });
+      if ((this.locks.get(id)?.until ?? 0) > now.getTime()) continue;
+      queued ||= (mode !== "award" && route.nextCashRefreshAt <= timestamp(now))
+        || (mode !== "cash" && route.nextAwardRefreshAt <= timestamp(now));
     }
     return queued;
+  }
+
+  private updateAlertWindows(draft: ParsedAlertDraft) {
+    for (const input of alertRoutes(draft)) {
+      const route = this.routes.get(this.keyedRoutes.get(routeKey(input)) ?? "");
+      if (!route) continue;
+      const active = [...this.alerts.values()].filter(rule => matchesAlertRoute(rule, route, "0001-01-01"));
+      route.departFrom = active.map(rule => rule.departFrom).sort()[0];
+      route.departTo = active.map(rule => rule.departTo).sort().at(-1);
+    }
+  }
+
+  private async scheduleAlert(draft: ParsedAlertDraft, now: Date) {
+    const routes = await this.ensureRoutes(alertRoutes(draft), now);
+    for (const { id } of routes) {
+      const route = this.routes.get(id)!;
+      route.priority = Math.max(route.priority, 650);
+      const eligible = (status: string | null, observed: string | null) =>
+        status !== "PROVIDER_ERROR" && status !== "NO_RESULTS"
+        && (!observed || Date.parse(observed) <= now.getTime() - 900_000);
+      if ((this.locks.get(id)?.until ?? 0) > now.getTime()) continue;
+      if (draft.mode !== "award" && route.nextCashRefreshAt > timestamp(now) && eligible(route.lastCashStatus, route.lastCashFetchedAt))
+        route.nextCashRefreshAt = timestamp(now);
+      if (draft.mode !== "cash" && route.nextAwardRefreshAt > timestamp(now) && eligible(route.lastAwardStatus, route.lastAwardFetchedAt))
+        route.nextAwardRefreshAt = timestamp(now);
+    }
+    this.updateAlertWindows(draft);
   }
 
   async routeStates(filters: RouteFilters) {
@@ -88,7 +110,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     const due = (route: RouteState) => [route.nextCashRefreshAt, route.nextAwardRefreshAt].sort()[0];
     return [...this.routes.values()]
       .filter(route => (this.locks.get(route.id)?.until ?? 0) <= now.getTime() && due(route) <= timestamp(now))
-      .sort((a, b) => b.priority - a.priority || due(a).localeCompare(due(b)) || compareIds(a.id, b.id))
+      .sort((a, b) => b.priority - a.priority || this.demand(b.id, now) - this.demand(a.id, now) || due(a).localeCompare(due(b)) || compareIds(a.id, b.id))
       .slice(0, limit).map(route => {
         const lockToken = randomUUID();
         this.locks.set(route.id, { token: lockToken, until: now.getTime() + 600_000 });
@@ -97,8 +119,9 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       });
   }
 
-  async finish(claim: RouteClaim, change: RefreshCommit, _now: Date): Promise<SnapshotRecord[] | null> {
-    if (this.locks.get(claim.id)?.token !== claim.lockToken) return null;
+  async finish(claim: RouteClaim, change: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null> {
+    const lock = this.locks.get(claim.id);
+    if (lock?.token !== claim.lockToken || lock.until <= now.getTime()) return null;
     this.locks.delete(claim.id);
     const route = this.routes.get(claim.id)!;
     const { cash, award } = change.updates;
@@ -151,7 +174,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
   async listSnapshots(query: SnapshotQuery) {
     return [...this.snapshots.values()].filter(({ record, active }) => active && matchesSnapshot(record, query)
       && (!query.region || this.routes.get(record.routeId)?.region === query.region))
-      .map(entry => entry.record).sort(compareRank).slice(0, query.limit + 1).map(clone);
+      .map(entry => entry.record).sort(compareRank).slice(0, query.limit + (query.lookahead === false ? 0 : 1)).map(clone);
   }
 
   async history(filter: HistoryFilter) {
@@ -183,7 +206,13 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return link;
   }
 
+  private assertAlertCapacity(ownerId: string) {
+    if ([...this.alerts.values()].filter(rule => rule.ownerId === ownerId && rule.isActive).length >= MAX_ACTIVE_ALERTS)
+      throw new AlertLimitExceeded("Você pode manter at? 10 alertas ativos.");
+  }
+
   async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation) {
+    if (!withinAlertRouteLimit(draft)) throw new AlertLimitExceeded("Use at? 20 pares de aeroportos por alerta.");
     const link = activation ? this.links.get(ownerId) : this.ensureLink(ownerId);
     if (!link || (activation && (link.status !== "linked" || link.id !== activation.telegramLinkId))) {
       throw new InactiveTelegramLink();
@@ -193,19 +222,22 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       if (existing.ownerId !== ownerId || existing.telegramLinkId !== link.id) throw new Error("Identificador de alerta indisponível.");
       return clone(existing);
     }
+    if (draft.isActive) this.assertAlertCapacity(ownerId);
     const id = this.nextId();
     const rule: AlertRuleDTO = { ...clone(draft), id, publicId: activation?.publicId ?? randomUUID(), ownerId, telegramLinkId: link.id,
       lastTriggeredAt: null, createdAt: timestamp(now), updatedAt: timestamp(now) };
     this.alerts.set(rule.publicId, rule);
-    if (draft.isActive) await this.prioritizeRoutes(alertRoutes(draft), now, draft.mode, true);
+    if (draft.isActive) await this.scheduleAlert(draft, now);
     return clone(rule);
   }
 
   async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date) {
     const rule = this.alerts.get(publicId);
     if (!rule || rule.ownerId !== ownerId) return null;
+    if (patch.isActive && !rule.isActive) this.assertAlertCapacity(ownerId);
     Object.assign(rule, clone(patch), { updatedAt: timestamp(now) });
-    if (patch.isActive) await this.prioritizeRoutes(alertRoutes(rule), now, rule.mode, true);
+    if (patch.isActive) await this.scheduleAlert(rule, now);
+    else if (patch.isActive === false) this.updateAlertWindows(rule);
     return clone(rule);
   }
 
@@ -213,6 +245,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     const rule = this.alerts.get(publicId);
     if (!rule || rule.ownerId !== ownerId) return false;
     this.alerts.delete(publicId);
+    this.updateAlertWindows(rule);
     for (const [id, entry] of this.notifications) if (entry.record.alertRuleId === rule.id) this.notifications.delete(id);
     return true;
   }
@@ -272,16 +305,40 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     if ([...this.notifications.values()].some(({ record }) => record.alertRuleId === rule.id && record.dedupeKey === dedupeKey)) return null;
     const record: NotificationRecord = { id: this.nextId(), ownerId, alertRuleId, telegramLinkId, fareSnapshotId: candidate.fareSnapshotId,
       cashBrl: candidate.cashBrl, miles: candidate.miles, taxesBrl: candidate.taxesBrl, cpmBrl: candidate.cpmBrl,
-      price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: timestamp(now) };
+      price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: timestamp(now), attempt: 1 };
     this.notifications.set(record.id, { record, scope });
     rule.lastTriggeredAt = timestamp(now);
     return clone(record);
   }
 
-  async markNotification(ownerId: string, id: string, status: "sent" | "failed", _now: Date) {
+  async claimNotificationRetries(now: Date, limit: number) {
+    const due = [...this.notifications.values()].filter(entry => entry.record.status === "queued"
+      && entry.nextAttemptAt !== undefined && entry.nextAttemptAt <= now.getTime())
+      .sort((a, b) => a.nextAttemptAt! - b.nextAttemptAt! || compareIds(a.record.id, b.record.id)).slice(0, limit);
+    const result: { record: NotificationRecord; snapshot: SnapshotRecord }[] = [];
+    for (const entry of due) {
+      const { record } = entry;
+      const rule = [...this.alerts.values()].find(rule => rule.id === record.alertRuleId);
+      const snapshot = [...this.snapshots.values()].find(row => row.record.id === record.fareSnapshotId)?.record;
+      if (!rule?.isActive || !snapshot || record.attempt >= MAX_NOTIFICATION_ATTEMPTS) {
+        record.status = "failed";
+        entry.nextAttemptAt = undefined;
+        continue;
+      }
+      record.attempt++;
+      entry.nextAttemptAt = now.getTime() + NOTIFICATION_LEASE_MS;
+      result.push({ record: clone(record), snapshot: clone(snapshot) });
+    }
+    return result;
+  }
+
+  async markNotification(ownerId: string, id: string, status: "sent" | "failed", _now: Date, delivery?: NotificationDelivery) {
     const entry = this.notifications.get(id);
-    if (!entry || entry.record.ownerId !== ownerId || entry.record.status !== "queued") return false;
-    entry.record.status = status;
+    if (!entry || entry.record.ownerId !== ownerId || entry.record.status !== "queued"
+      || (delivery && entry.record.attempt !== delivery.attempt)) return false;
+    const retryAt = status === "failed" && entry.record.attempt < MAX_NOTIFICATION_ATTEMPTS ? delivery?.retryAt : undefined;
+    entry.record.status = retryAt ? "queued" : status;
+    entry.nextAttemptAt = retryAt?.getTime();
     return true;
   }
 

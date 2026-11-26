@@ -3,7 +3,9 @@ import { METRO_AREAS } from "../../../src/core/airportsDb";
 import { norm } from "../../../src/core/assistant/lexicon";
 import { parse } from "../../../src/core/assistant/parse";
 import { cabinSchema, civilDateSchema, dealScoreValueSchema, iataSchema, milesSchema, modeSchema, parsedAlertDraftSchema,
-  type ParsedAlertDraft } from "../../../src/core/contracts";
+  withinAlertRouteLimit, type ParsedAlertDraft } from "../../../src/core/contracts";
+
+import { AlertLimitExceeded } from "../../../src/core/db/repository";
 
 const regions: Record<string, string[]> = {
   europa: ["LIS", "MAD", "CDG", "LHR", "FCO", "AMS", "FRA", "BCN"],
@@ -43,6 +45,8 @@ function makeDraft(raw: z.infer<typeof preferenceSchema>, now: Date): ParsedAler
   const today = now.toISOString().slice(0, 10);
   const originIatas = [...new Set(raw.originIatas.flatMap(iatas))];
   const destinationIatas = [...new Set(raw.destinationIatas.flatMap(iatas))];
+  if (!withinAlertRouteLimit({ originIatas, destinationIatas }))
+    throw new AlertLimitExceeded("Use até 20 pares de aeroportos por alerta.");
   const departFrom = raw.departFrom && raw.departFrom > today ? raw.departFrom : today;
   const end = new Date(now);
   end.setUTCDate(end.getUTCDate() + 90);
@@ -90,7 +94,7 @@ export function parseOffline(text: string, now: Date): ParsedAlertDraft | null {
   }, now);
 }
 
-const defaults = { openai: "gpt-4o-mini", gemini: "gemini-2.5-flash", anthropic: "claude-sonnet-4-6" };
+const defaults = { openai: "gpt-4o-mini", gemini: "gemini-2.5-flash", anthropic: "claude-haiku-4-5" };
 const providerSchema = z.enum(["openai", "gemini", "anthropic"]);
 const outputSchemas = {
   openai: z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })) })
@@ -150,7 +154,8 @@ export async function parseAlert(text: string, now: Date, env: ParserEnv = proce
           if (draft) return draft;
         }
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof AlertLimitExceeded) throw error;
       // Offline parsing also covers timeouts and malformed responses.
     }
   }

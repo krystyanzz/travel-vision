@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FareItem } from "@/core/contracts";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
-import { createExploreAlert, requestTelegramLink } from "@/lib/exploreApi";
+import { createExploreAlert, ensureOwnerSession, requestTelegramLink } from "@/lib/exploreApi";
 import {
   CABIN_LABELS,
   defaultPointCostForItem,
@@ -27,7 +27,14 @@ const SLIDER_PRESETS = [15, 17.5, 22, 26, 40, 60] as const;
 export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   const titleId = useId();
   const sliderId = useId();
+  const drawerRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  const sliderMax = useMemo(() => {
+    const base = initialPointCost ?? (item ? defaultPointCostForItem(item) : 95);
+    return Math.max(95, Math.ceil(base / 5) * 5);
+  }, [initialPointCost, item]);
 
   const [pointCost, setPointCost] = useState<number>(20);
   const [alertState, setAlertState] = useState<
@@ -45,19 +52,45 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
 
   useEffect(() => {
     if (!item) return;
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     const base =
       initialPointCost != null && initialPointCost > 0
         ? initialPointCost
         : defaultPointCostForItem(item);
-    setPointCost(Math.min(95, Math.max(10, base)));
+    setPointCost(Math.min(sliderMax, Math.max(10, base)));
     setAlertState({ status: "idle" });
     closeButtonRef.current?.focus();
-  }, [item, initialPointCost]);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      returnFocusRef.current?.focus();
+    };
+  }, [item, initialPointCost, sliderMax]);
 
   useEffect(() => {
     if (!item) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      const focusable = drawerRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -106,10 +139,23 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   if (!item || !simulation) return null;
 
   const programBenchmark = item.program ? benchmarkForProgram(item.program) : null;
+  const liveScore = simulation.dealScore;
 
   async function handleCreateTelegramAlert() {
     if (!item || !simulation) return;
     setAlertState({ status: "saving" });
+
+    // Garante cookie de sessão assinado antes das chamadas paralelas (mesmo ownerId em RLS)
+    const session = await ensureOwnerSession();
+    if (!session.ok && session.status === 401) {
+      setAlertState({
+        status: "error",
+        message:
+          session.message ??
+          "Sessão autenticada necessária. Configure SESSION_SECRET no servidor para criar alertas.",
+      });
+      return;
+    }
 
     const targetDate = item.departDate;
     const endDateObj = new Date(`${targetDate}T12:00:00Z`);
@@ -129,7 +175,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
       maxMiles: item.kind === "award" && item.pricing.miles ? item.pricing.miles : null,
       minCpmBrl: null,
       userCpmCostBrl: item.kind === "award" ? simulation.pointCostBrl : null,
-      minDealScore: Math.max(70, Math.min(90, item.dealScore.total - 5)),
+      minDealScore: Math.max(70, Math.min(90, liveScore.total - 5)),
       verdictFilter: simulation.verdict === "HOLD" ? [] : [simulation.verdict],
       directOnly: item.stops === 0,
       minSeats: 1,
@@ -162,8 +208,8 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
     setAlertState({
       status: "created",
       ruleName: created.rule.name,
-      deepLinkUrl: `https://t.me/${telegram.fallbackUsername}`,
-      telegramNote: `Regra salva no monitor local. ${telegram.message}`,
+      deepLinkUrl: null,
+      telegramNote: `Regra salva no monitor. ${telegram.message}`,
       botCommand,
     });
   }
@@ -171,6 +217,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   return (
     <div className="tv-drawer-backdrop" onClick={onClose}>
       <aside
+        ref={drawerRef}
         className="tv-drawer"
         role="dialog"
         aria-modal="true"
@@ -179,7 +226,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
       >
         <div className="tv-drawer-head">
           <div>
-            <span className="eyebrow">Simulador CPM & Histórico</span>
+            <span className="eyebrow">Simulador CPM &amp; Histórico</span>
             <h2 id={titleId} className="tv-drawer-title">
               <span translate="no">
                 {item.origin} → {item.destination}
@@ -205,13 +252,13 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
         </div>
 
         <div className="tv-drawer-body">
-          {/* Resumo Veredito + Deal Score */}
+          {/* Resumo Veredito + Deal Score recalculados ao vivo */}
           <div className="tv-drawer-verdict-row">
-            <div className={`tv-verdict-pill is-${verdictTone(simulation.verdict)}`}>
+            <div className={`tv-verdict-pill is-${verdictTone(simulation.verdict)}`} data-testid="drawer-verdict-pill">
               {simulation.verdictLabelPtBr}
             </div>
-            <div className={`tv-score-pill is-${scoreTone(item.dealScore.total)} num`}>
-              Deal Score {item.dealScore.total}/100 · {item.dealScore.label}
+            <div className={`tv-score-pill is-${scoreTone(liveScore.total)} num`} data-testid="drawer-deal-score">
+              Deal Score {liveScore.total}/100 · {liveScore.label}
             </div>
           </div>
 
@@ -240,13 +287,13 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
               name="pointCostBrl"
               type="range"
               min={10}
-              max={95}
+              max={sliderMax}
               step={0.5}
               value={pointCost}
               onChange={(event) => setPointCost(Number(event.target.value))}
               className="tv-range"
               aria-valuemin={10}
-              aria-valuemax={95}
+              aria-valuemax={sliderMax}
               aria-valuenow={pointCost}
               aria-valuetext={`${formatBrl(pointCost)} por milheiro`}
             />
@@ -398,19 +445,19 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             )}
           </section>
 
-          {/* Breakdown do Deal Score */}
+          {/* Breakdown do Deal Score (recalculado ao vivo) */}
           <section className="tv-drawer-card" aria-label="Composição do Deal Score">
-            <h3>Composição do Deal Score ({item.dealScore.total}/100)</h3>
+            <h3>Composição do Deal Score ({liveScore.total}/100)</h3>
             <div className="tv-breakdown-list">
               {[
-                { label: "Eficiência CPM", value: item.dealScore.breakdown.cpm, max: 45 },
+                { label: "Eficiência CPM", value: Math.round(liveScore.breakdown.cpm * 10) / 10, max: 45 },
                 {
                   label: "Desconto histórico",
-                  value: item.dealScore.breakdown.historical,
+                  value: Math.round(liveScore.breakdown.historical * 10) / 10,
                   max: item.kind === "cash" ? 70 : 25,
                 },
-                { label: "Qualidade do voo", value: item.dealScore.breakdown.quality, max: 20 },
-                { label: "Disponibilidade", value: item.dealScore.breakdown.availability, max: 10 },
+                { label: "Qualidade do voo", value: liveScore.breakdown.quality, max: 20 },
+                { label: "Disponibilidade", value: liveScore.breakdown.availability, max: 10 },
               ].map((row) => (
                 <div key={row.label} className="tv-breakdown-row">
                   <span>{row.label}</span>
@@ -425,9 +472,9 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                   </span>
                 </div>
               ))}
-              {item.dealScore.breakdown.penalties > 0 ? (
+              {liveScore.breakdown.penalties > 0 ? (
                 <p className="tv-penalty-note num">
-                  Penalidades aplicadas: -{item.dealScore.breakdown.penalties} pts (taxas elevadas ou cabine mista).
+                  Penalidades aplicadas: -{liveScore.breakdown.penalties} pts (taxas elevadas ou cabine mista).
                 </p>
               ) : null}
             </div>

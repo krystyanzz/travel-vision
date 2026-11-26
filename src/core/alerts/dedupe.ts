@@ -39,9 +39,8 @@ function evaluateOffer(rule: AlertRuleDTO, snapshot: SnapshotRecord, fx: FxRates
     || !rule.originIatas.includes(fare.origin) || !rule.destinationIatas.includes(fare.destination)
     || !rule.cabins.includes(fare.cabin) || fare.departDate < rule.departFrom || fare.departDate > rule.departTo
     || (rule.mode !== "both" && rule.mode !== fare.kind) || (rule.directOnly && fare.stops !== 0)
-    || (fare.kind === "cash" && (fare.seatsAvailable ?? 1) < rule.minSeats)
-    || (fare.kind === "award" && ((fare.seatsAvailable ?? 0) < rule.minSeats
-      || (rule.programs.length > 0 && !rule.programs.includes(fare.program))))) return null;
+    || (fare.seatsAvailable ?? 1) < rule.minSeats
+    || (fare.kind === "award" && rule.programs.length > 0 && !rule.programs.includes(fare.program))) return null;
 
   let current = scoring;
   if (fare.kind === "award" && rule.userCpmCostBrl != null) {

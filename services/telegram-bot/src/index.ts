@@ -1,3 +1,4 @@
+import { WorkerDatabaseConfigurationError } from "../../../src/core/db/workerRole";
 import nextEnv from "@next/env";
 import { telegramMode, webhookSecretPattern } from "./config";
 import { TelegramApiError, TelegramClient } from "./client";
@@ -33,7 +34,9 @@ async function main() {
 }
 
 main().catch(error => {
-  if (error instanceof TelegramApiError && error.status === 409) {
+  if (error instanceof WorkerDatabaseConfigurationError) {
+    console.error(error.message);
+  } else if (error instanceof TelegramApiError && error.status === 409) {
     console.error("Conflito no Telegram. Encerre a outra instância de polling ou remova o webhook ativo.");
   } else {
     console.error("Falha ao iniciar ou executar o bot do Telegram. Verifique o modo e as configurações.");

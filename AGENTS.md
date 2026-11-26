@@ -137,34 +137,39 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | `PROVIDER_MODE` | Não | Global (padrão `mock`) | `mock` \| `live`. Quando `mock`, tem **precedência** sobre `AWARD_PROVIDER` e `CASH_PROVIDER_DRIVER`, forçando `MockFlightProvider` e habilitando fallback de repositório local em memória se `DATABASE_URL` estiver vazia. |
 | `ALLOW_MOCK_PROVIDERS` | Não | `feat/monitoring-engine` | Exceção estritamente para staging isolado (`"true"`). Em `NODE_ENV === "production"`, `MockFlightProvider` é bloqueado automaticamente salvo essa flag explícita. |
 | `DATABASE_URL` | Condicional | `feat/monitoring-engine`, `feat/telegram-bot` | Connection string PostgreSQL (preferencialmente via PgBouncer para API). Opcional apenas em `PROVIDER_MODE=mock` local (fallback em memória via `MonitoringRepository`). |
-| `DATABASE_DIRECT_URL` | Não | `feat/monitoring-engine` | Conexão direta PG para rodar `db:migrate` (fora de PgBouncer transaction mode). |
+| `DATABASE_WORKER_URL` | Sim (Prod com PG) | `feat/monitoring-engine`, `feat/telegram-bot` | Conexão direta com papel separado que possui `BYPASSRLS`, usado pelo worker e pelo lookup do bot. |
+| `DATABASE_DIRECT_URL` | Não | `feat/monitoring-engine` | Conexão direta PG para rodar `db:migrate` com um papel capaz de ler tabelas protegidas por `FORCE ROW LEVEL SECURITY`. |
 | `DATABASE_URL_TEST` | Não | Testes | Banco isolado para testes de integração SQL. |
 | `PG_API_POOL_MAX` | Não | `feat/monitoring-engine` | Máximo de conexões do pool da API (padrão `10`). |
 | `PG_WORKER_POOL_MAX` | Não | `feat/monitoring-engine` | Máximo de conexões do pool do Worker (padrão `5`). |
 | **Provider Adapters — Award (Milhas)** | | | |
 | `AWARD_PROVIDER` | Não | `feat/monitoring-engine` | `seats_aero` \| `mock` (padrão em dev: `mock` se chave ausente). |
 | `SEATS_AERO_API_KEY` | Condicional | `feat/monitoring-engine` | Chave Seats.aero Partner API (`Partner-Authorization`). |
+| `SEATS_AERO_PRODUCTION_APPROVED` | Condicional | `feat/monitoring-engine` | Defina `"true"` somente com aprovação escrita da Seats.aero para uso em produção. |
 | `SEATS_AERO_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas à Partner API (padrão `200`). |
 | **Provider Adapters — Cash (Dinheiro)** | | | |
-| `CASH_PROVIDER_DRIVER` | Não | `feat/monitoring-engine` | `searchapi` \| `serpapi` \| `flightpowers` \| `travelpayouts` \| `mock`. |
+| `CASH_PROVIDER_DRIVER` | Não | `feat/monitoring-engine` | `searchapi` \| `serpapi` \| `flightpowers` \| `mock`. |
 | `SEARCHAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SearchApi (Google Flights). |
 | `SERPAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SerpApi (Google Flights — já usada na v1). |
 | `SERPAPI_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário SerpApi (padrão `8`). |
 | `FLIGHTPOWERS_BASE_URL` | Condicional | `feat/monitoring-engine` | Base URL do provedor FlightPowers. |
 | `FLIGHTPOWERS_API_KEY` | Condicional | `feat/monitoring-engine` | Chave FlightPowers. |
-| `TRAVELPAYOUTS_TOKEN` | Condicional | `feat/monitoring-engine` | Token Aviasales Data API (calendário anual). |
+| `TRAVELPAYOUTS_TOKEN` | Condicional | `feat/monitoring-engine` | Token Aviasales Data API para o calendário anual legado v1. |
 | `TRAVELPAYOUTS_MARKER` | Não | `feat/monitoring-engine` | Marcador de afiliado nos links de saída. |
 | `AIRLABS_API_KEY` | Condicional | `feat/monitoring-engine` | Chave AirLabs (malha aérea em `/explorar`). |
 | **Telegram Bot & Parser NL** | | | |
 | `TELEGRAM_BOT_TOKEN` | Sim (Bot) | `feat/telegram-bot` | Token emitido pelo `@BotFather`. |
 | `TELEGRAM_BOT_USERNAME` | Sim (Bot) | `feat/telegram-bot`, `feat/ui-explore-upgrade` (via API) | Username do bot sem `@` (para deep links `t.me/<bot>?start=...`). |
 | `TELEGRAM_WEBHOOK_SECRET` | Sim (Prod) | `feat/telegram-bot` | Segredo verificado em `X-Telegram-Bot-Api-Secret-Token`. |
+| `TELEGRAM_CALLBACK_SECRET` | Não | `feat/telegram-bot` | Chave dedicada à assinatura de callbacks. Quando omitida, a chave é derivada do token em contexto exclusivo. |
 | `TELEGRAM_MODE` | Não | `feat/telegram-bot` | `polling` (dev local) \| `webhook` (produção). |
 | `LLM_PROVIDER` | Não | `feat/telegram-bot` | `openai` \| `gemini` \| `anthropic` \| `disabled` (fallback determinístico). |
 | `LLM_API_KEY` | Não | `feat/telegram-bot` | Chave da LLM para Structured Output de alertas NL. |
 | `LLM_MODEL` | Não | `feat/telegram-bot` | Modelo rápido para JSON estruturado (ex.: `gpt-4o-mini`, `gemini-2.5-flash`). |
 | **Segurança & App** | | | |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | Sim (Prod) | `feat/monitoring-engine` | HTTP Basic Auth de `/admin/*` e `/api/v2/admin/*`. |
+| `MONITORING_OWNER_HEADER_SECRET` | Condicional | `feat/monitoring-engine`, `feat/telegram-bot` | Chave dos cabeçalhos de identidade HMAC emitidos pelo autenticador. |
+| `SESSION_SECRET` | Sim (sessão web) | `feat/monitoring-engine`, `feat/telegram-bot` | Chave HMAC exclusiva para emitir e validar o cookie `tv_owner_session`. |
 | `APP_BASE_URL` | Sim (Prod) | `feat/telegram-bot`, `feat/monitoring-engine` | URL pública do site para deep links nas mensagens do Telegram. |
 
 ---

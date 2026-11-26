@@ -24,6 +24,11 @@ const offerKey = (fare: NormalizedFare) => createHash("sha256").update(JSON.stri
   fare.kind === "award" ? fare.program : "", fare.sourceKey,
 ])).digest("hex");
 
+function valueOrThrow<T>(result: PromiseSettledResult<T>): T {
+  if (result.status === "rejected") throw result.reason;
+  return result.value;
+}
+
 function bestComparison(fare: NormalizedFare, cash: NormalizedCashFare[], fx: FxRates, now: Date) {
   const equivalent = cash.filter(item => equivalentCash(fare, item));
   const fresh = (item: NormalizedCashFare) => Math.abs(Date.parse(item.observedAt) - Date.parse(fare.observedAt)) <= 2 * DAY_MS;
@@ -64,13 +69,30 @@ export class MonitoringWorker {
 
   async runOnce(): Promise<number> {
     const claims = await this.repository.claim(this.options.batchSize ?? 4, this.workerId, this.now());
-    const results = await Promise.allSettled(claims.map(claim => this.refresh(claim)));
+    const results = await Promise.allSettled(claims.map(claim => this.refresh(claim).catch(async error => {
+      await this.releaseFailedClaim(claim);
+      throw error;
+    })));
     let count = 0;
     for (const result of results) {
       if (result.status === "rejected") throw result.reason;
       count += result.value;
     }
     return count;
+  }
+
+  private async releaseFailedClaim(claim: RouteClaim) {
+    const now = this.now();
+    const update = (kind: FareKind, failures: number, nextDate: string | null): ChannelUpdate => ({
+      providerId: this.providers[kind].id, status: "PROVIDER_ERROR", errorCode: "INTERNAL_ERROR",
+      fetchedAt: now.toISOString(), nextDate,
+      nextRefreshAt: new Date(now.getTime() + refreshDelay(900, "PROVIDER_ERROR", failures + 1) * 1000).toISOString(),
+      consecutiveFailures: Math.min(32767, failures + 1),
+    });
+    await this.repository.finish(claim, { snapshots: [], invalidate: [], updates: {
+      cash: claim.nextCashRefreshAt <= now.toISOString() ? update("cash", claim.cashFailures, claim.nextCashDate) : undefined,
+      award: claim.nextAwardRefreshAt <= now.toISOString() ? update("award", claim.awardFailures, claim.nextAwardDate) : undefined,
+    } }, now);
   }
 
   private async refresh(claim: RouteClaim): Promise<number> {
@@ -86,7 +108,7 @@ export class MonitoringWorker {
     const policy = refreshPolicy((Date.parse(dueDates[0] ?? from) - Date.parse(today)) / DAY_MS, claim.activeAlerts);
     const synthetic = this.providers.award.compliance.accessMethod === "mock" && this.providers.cash.compliance.accessMethod === "mock";
 
-    const [cash, award, existing, fx, priorHistory] = await Promise.all([
+    const [cashResult, awardResult, existingResult, fxResult, priorHistoryResult] = await Promise.allSettled([
       this.collect("cash", claim, from, to, policy, started),
       this.collect("award", claim, from, to, policy, started),
       this.repository.routeSnapshots(claim.id),
@@ -94,6 +116,11 @@ export class MonitoringWorker {
       this.repository.history({ routeIds: [claim.id], since: new Date(started.getTime() - 90 * DAY_MS),
         until: started, synthetic }),
     ]);
+    const cash = valueOrThrow(cashResult);
+    const award = valueOrThrow(awardResult);
+    const existing = valueOrThrow(existingResult);
+    const fx = valueOrThrow(fxResult);
+    const priorHistory = valueOrThrow(priorHistoryResult);
     const finished = this.now();
     const change: RefreshCommit = { snapshots: [], updates: { cash: cash?.update, award: award?.update },
       invalidate: [...cash?.invalidate ?? [], ...award?.invalidate ?? []], policy };
@@ -113,6 +140,8 @@ export class MonitoringWorker {
     for (const fare of fetched) if (fare.kind === "cash") cashOptions.set(offerKey(fare), fare);
     const cashFares = [...cashOptions.values()];
     const engine = new DealScoringEngine(() => finished);
+    const datesInWindow = Math.floor((Date.parse(to) - Date.parse(from)) / DAY_MS / (this.options.dateStepDays ?? 1)) + 1;
+    const cycleDates = Math.ceil(datesInWindow / (this.options.datesPerRun ?? 1));
     const byFingerprint = new Map<string, SnapshotWrite>();
     for (const fare of fetched) {
       const comparison = fare.kind === "award" ? bestComparison(fare, cashFares, fx, finished) : undefined;
@@ -123,7 +152,7 @@ export class MonitoringWorker {
       const fingerprint = offerKey(fare);
       const snapshot = { routeId: claim.id, fingerprint, fare, comparison, historyStats: stats, minRouteDurationMin,
         scoring: engine.evaluate({ fare, cash: comparison, fx, history: stats, minRouteDurationMin }),
-        expiresAt: new Date(finished.getTime() + policy[fare.kind] * 1000).toISOString() };
+        expiresAt: new Date(finished.getTime() + policy[fare.kind] * 1000 * (fare.isSynthetic ? 1 : Math.max(1, cycleDates))).toISOString() };
       byFingerprint.set(fingerprint, snapshot);
     }
     // Keep saved comparison inputs in sync when an independent cash refresh changes availability.
@@ -167,7 +196,7 @@ export class MonitoringWorker {
         result = providerFailure(channel.provider.id, this.now(), "NETWORK_ERROR");
       }
       if (result.status === "PROVIDER_ERROR") {
-        failures = result.errorCode === "NOT_CONFIGURED" ? channel.failures : Math.min(32767, channel.failures + 1);
+        failures = ["NOT_CONFIGURED", "QUOTA_EXCEEDED", "RATE_LIMITED"].includes(result.errorCode) ? channel.failures : Math.min(32767, channel.failures + 1);
         break;
       }
       if (result.status === "OK") fares.push(...result.fares);
@@ -181,7 +210,7 @@ export class MonitoringWorker {
     const scheduledFrom = this.now();
     const error = result.status === "PROVIDER_ERROR" ? result : undefined;
     const delay = refreshDelay(policy[kind], status, failures, error?.retryAfterSec,
-      error?.errorCode === "NOT_CONFIGURED" || error?.errorCode === "AUTH_FAILED" || error?.errorCode === "POLICY_BLOCKED");
+      error?.retryable === false && error.errorCode !== "QUOTA_EXCEEDED");
     return { fares, invalidate, update: {
       providerId: result.providerId, status, fetchedAt: result.fetchedAt, nextDate: date,
       nextRefreshAt: new Date(scheduledFrom.getTime() + delay * 1000).toISOString(),

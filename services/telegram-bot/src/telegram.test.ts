@@ -93,6 +93,7 @@ describe("Parser de alertas", () => {
     expect(await parseAlert(query, clock, env, fetcher)).toMatchObject({ originIatas: ["VIX"], destinationIatas: ["MIA"],
       maxCashBrl: 2700, minDealScore: 82, directOnly: true });
     const request = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+    if (provider === "anthropic") expect(request.model).toBe("claude-haiku-4-5");
     const schema = provider === "gemini" ? request.generationConfig.responseJsonSchema : request.output_config.format.schema;
     expect(schema).toMatchObject({ type: "object", additionalProperties: false, required: expect.arrayContaining(["departFrom"]) });
     expect(JSON.stringify(schema)).not.toMatch(/"maximum"|"minimum"|"maxItems"/);

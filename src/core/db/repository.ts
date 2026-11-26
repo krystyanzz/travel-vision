@@ -57,7 +57,7 @@ export interface HistoryFilter {
   until: Date;
   synthetic: boolean;
 }
-export interface SnapshotQuery extends ExploreQuery { synthetic: boolean; today: string }
+export interface SnapshotQuery extends ExploreQuery { synthetic: boolean; today: string; lookahead?: boolean }
 export interface ChannelUpdate {
   providerId: string;
   status: ProviderStatus;
@@ -101,6 +101,7 @@ export interface TelegramLink {
 }
 export interface AlertActivation { publicId: string; telegramLinkId: string }
 export class InactiveTelegramLink extends Error {}
+export class AlertLimitExceeded extends Error {}
 export interface AlertPage { items: AlertRuleDTO[]; nextCursor: string | null }
 export interface NotificationCandidate extends Omit<NotificationPayload, "reason" | "dedupeKey"> {
   routeId: string;
@@ -113,16 +114,23 @@ export interface NotificationCandidate extends Omit<NotificationPayload, "reason
   taxesBrl: number | null;
   cpmBrl: number | null;
 }
+export const MAX_NOTIFICATION_ATTEMPTS = 4;
+export const NOTIFICATION_LEASE_MS = 120_000;
+export interface NotificationDelivery {
+  attempt: number;
+  retryAt?: Date;
+}
 export interface NotificationRecord extends NotificationPayload, Pick<NotificationCandidate, "cashBrl" | "miles" | "taxesBrl" | "cpmBrl"> {
   id: string;
   status: "queued" | "sent" | "failed";
   createdAt: string;
+  attempt: number;
 }
 
 export interface MonitoringRepository {
   budget?: ProviderBudget;
   ensureRoutes(inputs: RouteInput[], now: Date): Promise<RouteState[]>;
-  prioritizeRoutes(inputs: RouteInput[], now: Date, mode: ExploreQuery["mode"]): Promise<boolean>;
+  prioritizeRoutes(ids: string[], now: Date, mode: ExploreQuery["mode"]): Promise<boolean>;
   routeStates(filters: RouteFilters): Promise<RouteState[]>;
   claim(limit: number, workerId: string, now: Date): Promise<RouteClaim[]>;
   finish(claim: RouteClaim, update: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null>;
@@ -140,14 +148,14 @@ export interface MonitoringRepository {
   unlinkTelegram(ownerId: string): Promise<boolean>;
   matchingAlerts(snapshots: SnapshotRecord[]): Promise<AlertRuleDTO[]>;
   reserveNotification(candidate: NotificationCandidate, now: Date): Promise<NotificationRecord | null>;
-  markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date): Promise<boolean>;
+  claimNotificationRetries(now: Date, limit: number): Promise<{ record: NotificationRecord; snapshot: SnapshotRecord }[]>;
+  markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date, delivery?: NotificationDelivery): Promise<boolean>;
   close(): Promise<void>;
 }
 
 export function alertRoutes(draft: ParsedAlertDraft): RouteInput[] {
   return draft.originIatas.flatMap(origin => draft.destinationIatas.filter(destination => destination !== origin)
-    .flatMap(destination => draft.cabins.map(cabin => ({ origin, destination, cabin,
-      departFrom: draft.departFrom, departTo: draft.departTo }))));
+    .flatMap(destination => draft.cabins.map(cabin => ({ origin, destination, cabin }))));
 }
 
 export function matchesRoute(input: RouteInput, filters: RouteFilters): boolean {

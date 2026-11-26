@@ -47,7 +47,7 @@ export async function fetchExplore(
   const qs = buildExploreSearchParams(filters).toString();
   const url = qs ? `/api/explore?${qs}` : "/api/explore";
   try {
-    const res = await fetch(url, { signal, cache: "no-store" });
+    const res = await fetch(url, { signal, cache: "no-store", credentials: "same-origin" });
     const body = (await res.json().catch(() => null)) as
       | ExploreResponse
       | { error?: { code?: string; message?: string } }
@@ -56,7 +56,7 @@ export async function fetchExplore(
       const errObj = body && "error" in body ? body.error : undefined;
       return {
         ok: false,
-        code: errObj?.code ?? "PROVIDER_ERROR",
+        code: errObj?.code ?? (res.status === 400 ? "VALIDATION_ERROR" : "PROVIDER_ERROR"),
         message: errObj?.message ?? "Não foi possível consultar as ofertas agora.",
         status: res.status,
       };
@@ -75,15 +75,31 @@ export async function fetchExplore(
   }
 }
 
+export async function ensureOwnerSession(): Promise<{ ok: boolean; status: number; message?: string }> {
+  try {
+    const res = await fetch("/api/session", { method: "POST", credentials: "same-origin" });
+    if (res.ok) return { ok: true, status: res.status };
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    return {
+      ok: false,
+      status: res.status,
+      message: body?.error?.message ?? "Não foi possível iniciar uma sessão autenticada para alertas.",
+    };
+  } catch {
+    return { ok: false, status: 0, message: "Erro de rede ao autenticar a sessão de alertas." };
+  }
+}
+
 export type CreateAlertOutcome =
   | { ok: true; rule: AlertRuleDTO }
-  | { ok: false; message: string };
+  | { ok: false; status: number; message: string };
 
 export async function createExploreAlert(draft: ParsedAlertDraft): Promise<CreateAlertOutcome> {
   try {
     const res = await fetch("/api/alerts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
       body: JSON.stringify({ draft }),
     });
     const body = (await res.json().catch(() => null)) as
@@ -91,8 +107,17 @@ export async function createExploreAlert(draft: ParsedAlertDraft): Promise<Creat
       | { error?: { message?: string } }
       | null;
     if (!res.ok || !body || !("publicId" in body)) {
+      if (res.status === 401) {
+        return {
+          ok: false,
+          status: 401,
+          message:
+            "Sessão de usuário não autenticada. Configure SESSION_SECRET no servidor para criar alertas autenticados.",
+        };
+      }
       return {
         ok: false,
+        status: res.status,
         message:
           (body && "error" in body ? body.error?.message : undefined) ??
           "Não foi possível criar o alerta agora.",
@@ -100,17 +125,20 @@ export async function createExploreAlert(draft: ParsedAlertDraft): Promise<Creat
     }
     return { ok: true, rule: body };
   } catch {
-    return { ok: false, message: "Erro de rede ao salvar a regra de alerta." };
+    return { ok: false, status: 0, message: "Erro de rede ao salvar a regra de alerta." };
   }
 }
 
 export type TelegramLinkOutcome =
   | { ok: true; deepLinkUrl: string; botUsername: string; expiresAt: string; mode: string }
-  | { ok: false; message: string; fallbackUsername: string };
+  | { ok: false; status: number; message: string };
 
 export async function requestTelegramLink(): Promise<TelegramLinkOutcome> {
   try {
-    const res = await fetch("/api/telegram/link", { method: "POST" });
+    const res = await fetch("/api/telegram/link", {
+      method: "POST",
+      credentials: "same-origin",
+    });
     const body = (await res.json().catch(() => null)) as
       | { deepLinkUrl: string; botUsername: string; expiresAt: string; mode: string }
       | { error?: { message?: string } }
@@ -118,18 +146,25 @@ export async function requestTelegramLink(): Promise<TelegramLinkOutcome> {
     if (res.ok && body && "deepLinkUrl" in body) {
       return { ok: true, ...body };
     }
+    if (res.status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        message: "Sessão não autenticada para gerar link assinado do Telegram.",
+      };
+    }
     return {
       ok: false,
+      status: res.status,
       message:
         (body && "error" in body ? body.error?.message : undefined) ??
-        "Bot do Telegram em modo local (configure TELEGRAM_BOT_TOKEN para gerar link assinado).",
-      fallbackUsername: "TravelVisionAlertBot",
+        "Configure TELEGRAM_BOT_TOKEN e TELEGRAM_BOT_USERNAME no servidor para gerar o link assinado de pareamento.",
     };
   } catch {
     return {
       ok: false,
+      status: 0,
       message: "Não foi possível gerar o link do Telegram agora.",
-      fallbackUsername: "TravelVisionAlertBot",
     };
   }
 }

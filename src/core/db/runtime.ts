@@ -39,9 +39,16 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
   if (synthetic && !mocksAllowed(env)) throw new MonitoringUnavailable("Dados de demonstração desabilitados neste ambiente.");
   if (!env.DATABASE_URL && !synthetic) throw new MonitoringUnavailable("Banco de dados de monitoramento não configurado.");
   if (env.DATABASE_URL) {
-    const instance = { repo: createPostgresRepository(env), synthetic, ready: Promise.resolve(),
+    const repo = createPostgresRepository(env);
+    const ready = repo.verifyWorkerRole().catch(async error => {
+      delete runtimeGlobal.travelVisionMonitoring;
+      await repo.close();
+      throw error;
+    });
+    const instance = { repo, synthetic, ready,
       wake: () => {}, subscribeSnapshots: () => {} };
     runtimeGlobal.travelVisionMonitoring = instance;
+    await ready;
     return instance;
   }
 

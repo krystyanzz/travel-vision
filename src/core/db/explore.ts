@@ -2,8 +2,7 @@ import type { ExploreQuery, ExploreResponse, FareKind, FxRates, ProviderStatus }
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
 import { priceHistory } from "../scheduler/history";
 import { afterCursor, compareRank, matchesScore, type HistorySample, type MonitoringRepository,
-  type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord } from "./repository";
-import { demoRoutes } from "./runtime";
+  type RouteState, type SnapshotQuery, type SnapshotRecord } from "./repository";
 
 const cursorFor = (row: SnapshotRecord) => row.scoring.dealScore.total + ":" + row.id;
 const maxDate = (dates: (string | null)[]) => dates.reduce<string | null>((max, date) => date && (!max || date > max) ? date : max, null);
@@ -17,17 +16,18 @@ async function rescoredPage(repo: MonitoringRepository, query: SnapshotQuery, fx
   let page: SnapshotRecord[] = [];
   let cursor: string | undefined;
   const size = 100;
-  for (;;) {
-    const rows = await repo.listSnapshots({ ...query, cursor, limit: size, minDealScore: undefined, verdict: undefined });
+  for (let index = 0; index < 3; index++) {
+    const rows = await repo.listSnapshots({ ...query, cursor, limit: size, lookahead: false, minDealScore: undefined, verdict: undefined });
     const batch = rows.slice(0, size);
     const adjusted = batch.map(row => row.fare.kind === "cash" ? row : ({
       ...row, scoring: engine.evaluate({ fare: row.fare, cash: row.comparison, fx, history: row.historyStats,
         userCpmCostBrl: query.userCpmCostBrl, minRouteDurationMin: row.minRouteDurationMin }),
     })).filter(row => matchesScore(row, query) && afterCursor(row, query.cursor));
     page = [...page, ...adjusted].sort(compareRank).slice(0, query.limit + 1);
-    if (rows.length <= size) return page;
+    if (batch.length < size) return page;
     cursor = cursorFor(batch[batch.length - 1]);
   }
+  return page;
 }
 
 function channelState(kind: FareKind, routes: RouteState[]) {
@@ -49,25 +49,6 @@ function aggregateStatus(statuses: (ProviderStatus | null)[]): ProviderStatus | 
   return null;
 }
 
-function requestedRoutes(query: SnapshotQuery, routes: RouteState[]): RouteInput[] {
-  if (!query.origins || !query.destinations) return routes.slice(0, 20).map(route => ({
-    ...route, departFrom: query.departFrom ?? route.departFrom, departTo: query.departTo ?? route.departTo,
-  }));
-  const seeds = demoRoutes();
-  const cabins = query.cabin ? [query.cabin] : [...new Set(routes.map(route => route.cabin)), "economy" as const];
-  const result: RouteInput[] = [];
-  for (const origin of query.origins) {
-    for (const destination of query.destinations) {
-      if (origin === destination) continue;
-      const region = seeds.find(seed => seed.origin === origin && seed.destination === destination)?.region;
-      if (query.region && region !== query.region) continue;
-      for (const cabin of new Set(cabins)) result.push({ origin, destination, cabin, region,
-        departFrom: query.departFrom ?? query.today, departTo: query.departTo ?? query.departFrom });
-    }
-  }
-  return result.slice(0, 80);
-}
-
 function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
   const { fare, scoring } = record;
   const id = Number(record.id);
@@ -84,7 +65,7 @@ function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
 }
 
 export async function exploreCached(repo: MonitoringRepository, synthetic: boolean, query: ExploreQuery,
-  now = new Date()): Promise<ExploreResponse> {
+  now = new Date(), trackDemand = false): Promise<ExploreResponse> {
   const today = now.toISOString().slice(0, 10);
   const request = { ...query, synthetic, today };
   const fx = await repo.latestFx(now, synthetic);
@@ -102,14 +83,14 @@ export async function exploreCached(repo: MonitoringRepository, synthetic: boole
   const updatedAt = maxDate([...channels.map(channel => channel.updatedAt), ...records.map(row => row.fare.observedAt)]);
   const nextRefreshAt = minDate(channels.flatMap(channel => channel.nextRefreshAt ? [channel.nextRefreshAt] : []));
   const stale = providerStatus === "PROVIDER_ERROR" || records.some(row => Date.parse(row.expiresAt) <= now.getTime())
-    || !!nextRefreshAt && Date.parse(nextRefreshAt) <= now.getTime() && !!updatedAt;
+    || !records.length && !!nextRefreshAt && Date.parse(nextRefreshAt) <= now.getTime() && !!updatedAt;
   const status = stale && (updatedAt || records.length) ? "stale" : updatedAt || records.length ? "fresh" : "miss";
   const shouldQueue = !simulateError && (status !== "fresh" || (!records.length && !query.cursor && providerStatus !== "NO_RESULTS"));
-  const [observations, refreshQueued] = await Promise.all([
+  const [observations, routeDue] = await Promise.all([
     repo.history({ routeIds: [...new Set(records.map(row => row.routeId))], until: now,
       since: new Date(now.getTime() - 90 * DAY_MS), synthetic }),
-    shouldQueue && (!query.departTo || query.departTo >= today)
-      ? repo.prioritizeRoutes(requestedRoutes(request, routes), now, query.mode) : Promise.resolve(false),
+    trackDemand && !simulateError && !query.cursor && (!query.departTo || query.departTo >= today)
+      ? repo.prioritizeRoutes(routes.slice(0, 20).map(route => route.id), now, query.mode) : Promise.resolve(false),
   ]);
   const byRoute = new Map<string, HistorySample[]>();
   for (const row of observations) {
@@ -125,7 +106,7 @@ export async function exploreCached(repo: MonitoringRepository, synthetic: boole
         ? "Fonte temporariamente indisponível. Exibindo os últimos registros."
         : "Fonte temporariamente indisponível." } : {}),
       cashUpdatedAt: cash.updatedAt, awardUpdatedAt: award.updatedAt,
-      nextRefreshAt, refreshQueued, providerStates: {
+      nextRefreshAt, refreshQueued: shouldQueue && routeDue, providerStates: {
         cash: { providerId: cash.providerId, lastStatus: simulateError && query.mode !== "award" ? "PROVIDER_ERROR" : cash.lastStatus },
         award: { providerId: award.providerId, lastStatus: simulateError && query.mode !== "cash" ? "PROVIDER_ERROR" : award.lastStatus },
       },

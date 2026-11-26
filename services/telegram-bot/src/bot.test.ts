@@ -110,3 +110,51 @@ describe("Fluxos do bot", () => {
     expect(dispatch).toHaveBeenCalledWith(message("/start"));
   });
 });
+
+it("allows ten parser calls per minute per linked chat", async () => {
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const client = new TelegramClient("test", async () => Response.json({ ok: true, result: {} }));
+  const parse = vi.fn(async () => null);
+  await store.accept(owner, String(chat.id), now);
+  await store.accept("27dcfe1c-1867-42fd-86d5-75449ee4ad1e", "222", now);
+  let time = now;
+  const handle = createBot({ client, repo, store, explore: vi.fn(), parse, secret: "test", now: () => time, wake: () => {} });
+  for (let index = 0; index < 12; index++) await handle(message("GRU para LIS"));
+  expect(parse).toHaveBeenCalledTimes(10);
+  await handle(message("GRU para LIS", 222));
+  expect(parse).toHaveBeenCalledTimes(11);
+  time = new Date(now.getTime() + 60_000);
+  await handle(message("GRU para LIS"));
+  expect(parse).toHaveBeenCalledTimes(12);
+});
+
+it("deduplicates concurrent webhook deliveries and acknowledges non-recoverable failures", async () => {
+  const { TelegramApiError } = await import("./client");
+  const request = (id: number) => new Request("http://localhost/api/telegram/webhook", {
+    method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": "dedupe-test" }, body: JSON.stringify({ update_id: id }),
+  });
+  const dispatch = vi.fn().mockRejectedValueOnce(new TelegramApiError(400)).mockResolvedValue(undefined);
+  const results = await Promise.all([handleWebhook(request(92), "dedupe-test", dispatch),
+    handleWebhook(request(92), "dedupe-test", dispatch)]);
+  expect(results.map(response => response.status)).toEqual([200, 200]);
+  expect((await handleWebhook(request(92), "dedupe-test", dispatch)).status).toBe(200);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  dispatch.mockRejectedValueOnce(new TelegramApiError(503));
+  expect((await handleWebhook(request(93), "dedupe-test", dispatch)).status).toBe(503);
+  expect((await handleWebhook(request(93), "dedupe-test", dispatch)).status).toBe(200);
+  expect(dispatch).toHaveBeenCalledTimes(3);
+});
+
+it("explains the route pair limit for a broad natural-language request", async () => {
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const client = new TelegramClient("test", async () => Response.json({ ok: true, result: {} }));
+  const send = vi.spyOn(client, "sendMessage");
+  await store.accept(owner, String(chat.id), now);
+  const { parseAlert } = await import("./parser");
+  const parse: typeof parseAlert = (text, date) => parseAlert(text, date, { PROVIDER_MODE: "mock" });
+  const handle = createBot({ client, repo, store, explore: vi.fn(), parse, secret: "test", now: () => now, wake: () => {} });
+  await handle(message("de São Paulo para Europa em março de 2027"));
+  expect(send.mock.lastCall?.[0].text).toContain("20 pares de aeroportos");
+});

@@ -61,3 +61,47 @@ describe("Rotas do Telegram", () => {
     expect(fakes.handle).toHaveBeenCalledExactlyOnceWith({ update_id: 42 });
   });
 });
+
+it("shares the owner between browser alert and pairing calls and rejects replay of expired credentials", async () => {
+  const { NextRequest } = await import("next/server");
+  const { middleware } = await import("../../../middleware");
+  const { forOwner } = await import("../alerts/handler");
+  const { POST: session } = await import("../session/route");
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("PROVIDER_MODE", "live");
+  vi.stubEnv("DATABASE_URL", "postgres://test");
+  vi.stubEnv("APP_BASE_URL", "https://travel.test");
+  vi.stubEnv("SESSION_SECRET", "session-test");
+  vi.stubEnv("MONITORING_OWNER_HEADER_SECRET", "owner-test");
+  vi.stubEnv("TELEGRAM_BOT_TOKEN", "bot-test");
+  vi.stubEnv("TELEGRAM_BOT_USERNAME", "TravelVisionAlertBot");
+  try {
+    const page = middleware(new NextRequest("https://travel.test/explorar"));
+    const setCookie = page.headers.get("set-cookie") ?? "";
+    expect(setCookie).toMatch(/^tv_owner_session=/);
+    expect(setCookie).toContain("HttpOnly; SameSite=Lax");
+    expect(setCookie).toContain("Secure");
+    const cookie = setCookie.split(";")[0];
+    const owner = cookie.split("=")[1].split(".")[0];
+    const request = (path: string, headers: Record<string, string>, method = "POST") =>
+      new Request("https://travel.test/api/" + path, { method, headers: { origin: "https://travel.test", ...headers } });
+    const action = vi.fn(async (_repo, _ownerId: string) => Response.json({ ok: true }));
+    const [alerts, link] = await Promise.all([forOwner(request("alerts", { cookie }), action), issue(request("telegram/link", { cookie }))]);
+    expect([alerts.status, link.status]).toEqual([200, 200]);
+    expect(action.mock.lastCall?.[1]).toBe(owner);
+    expect(fakes.issue.mock.lastCall?.[0]).toBe(owner);
+    expect((await unlink(request("telegram/unlink", { cookie, origin: "https://other.test" }, "DELETE"))).status).toBe(401);
+
+    const sign = (secret: string, value: string) => createHmac("sha256", secret).update(value).digest("hex");
+    const expired = Math.floor(Date.now() / 1000) - 600;
+    const expiredPayload = owner + "." + expired;
+    const expiredCookie = "tv_owner_session=" + expiredPayload + "." + sign("session-test", expiredPayload);
+    expect((await unlink(request("telegram/unlink", { cookie: expiredCookie }, "DELETE"))).status).toBe(401);
+    expect((await unlink(request("telegram/unlink", { cookie: cookie + "deadbeef" }, "DELETE"))).status).toBe(401);
+    const signed = (timestamp: number) => ({ "x-owner-id": owner, "x-owner-timestamp": String(timestamp),
+      "x-owner-signature": sign("owner-test", owner + "." + timestamp) });
+    expect((await issue(request("telegram/link", signed(expired)))).status).toBe(401);
+    expect((await issue(request("telegram/link", signed(Math.floor(Date.now() / 1000))))).status).toBe(200);
+    expect(session(request("session", {})).headers.get("set-cookie")).toMatch(/^tv_owner_session=/);
+  } finally { vi.unstubAllEnvs(); vi.clearAllMocks(); }
+});

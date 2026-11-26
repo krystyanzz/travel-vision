@@ -760,3 +760,65 @@
   font-family: var(--font-mono);
   font-size: 0.8rem;
 }
+
+/* Responsividade Mobile (converte linhas da tabela em cards legíveis sem scroll horizontal) */
+@media (max-width: 760px) {
+  .tv-filter-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tv-inline-select {
+    justify-content: space-between;
+  }
+  .tv-select-compact {
+    flex: 1;
+  }
+  .tv-explore-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tv-explore-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .tv-explore-table tr.tv-offer-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+    background: var(--bg-elev);
+  }
+  .tv-explore-table tr.tv-offer-row td {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    border: none;
+    text-align: left;
+  }
+  .tv-explore-table tr.tv-offer-row td::before {
+    content: attr(data-label);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  .tv-explore-table tr.tv-offer-row td.tv-col-action::before {
+    display: none;
+  }
+  .tv-inspect-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .tv-sim-grid {
+    grid-template-columns: 1fr;
+  }
+}

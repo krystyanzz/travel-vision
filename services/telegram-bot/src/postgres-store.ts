@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { parsedAlertDraftSchema, type ParsedAlertDraft } from "../../../src/core/contracts";
+import { requireWorkerUrl, verifyWorkerRole } from "../../../src/core/db/workerRole";
 import { consentWindow, type BotStore, type ChatLink } from "./store";
 
 export class PostgresBotStore implements BotStore {
@@ -7,13 +8,16 @@ export class PostgresBotStore implements BotStore {
   private readonly lookup: Pool;
 
   constructor(env: NodeJS.ProcessEnv) {
+    const workerUrl = requireWorkerUrl(env);
     const options = { max: 2, connectionTimeoutMillis: 5000 };
     this.api = new Pool({ ...options, connectionString: env.DATABASE_URL });
-    this.lookup = new Pool({ ...options, connectionString: env.DATABASE_WORKER_URL || env.DATABASE_URL, statement_timeout: 5000 });
+    this.lookup = new Pool({ ...options, connectionString: workerUrl, statement_timeout: 5000 });
     for (const pool of [this.api, this.lookup]) {
       pool.on("error", () => console.error("Conexão PostgreSQL ociosa do bot encerrada."));
     }
   }
+
+  verifyWorkerRole() { return verifyWorkerRole(this.lookup); }
 
   async close() { await Promise.all([this.api.end(), this.lookup.end()]); }
 
@@ -50,6 +54,7 @@ export class PostgresBotStore implements BotStore {
   }
 
   async pairingOwner(hash: string, now: Date) {
+    await this.verifyWorkerRole();
     const { rows: [row] } = await this.lookup.query<{ ownerId: string }>(
       'SELECT owner_id AS "ownerId" FROM telegram_links WHERE link_token_hash = $1 AND link_token_expires_at > $2', [hash, now]);
     return row?.ownerId ?? null;
@@ -83,6 +88,7 @@ export class PostgresBotStore implements BotStore {
   }
 
   async findChat(chatId: string) {
+    await this.verifyWorkerRole();
     const { rows: [row] } = await this.lookup.query<ChatLink>(
       'SELECT id::text, owner_id AS "ownerId", status, telegram_chat_id::text AS "chatId" FROM telegram_links'
       + " WHERE telegram_chat_id = $1 AND (status = 'linked' OR status = 'revoked')"

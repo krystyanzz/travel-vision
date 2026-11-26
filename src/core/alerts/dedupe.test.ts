@@ -18,3 +18,26 @@ it("changes the dedupe key for a score-only improvement", () => {
   expect(buildDedupeKey(input)).toBe(buildDedupeKey(input));
   expect(buildDedupeKey(input)).not.toBe(buildDedupeKey({ ...input, score: 80 }));
 });
+
+it("accepts unreported award seats only for a one-seat alert", async () => {
+  const { evaluateAlertsForSnapshots } = await import("./dedupe");
+  const { MemoryMonitoringRepository } = await import("../db/memoryRepo");
+  const { MonitoringWorker } = await import("../scheduler/worker");
+  const { MockFlightProvider } = await import("../providers/mock/mockFlightProvider");
+  const { parsedAlertDraftSchema } = await import("../contracts");
+  const repo = new MemoryMonitoringRepository();
+  const now = new Date("2027-03-10T03:00:00Z");
+  const owner = "01234567-1234-4321-8123-123456789abc";
+  const draft = parsedAlertDraftSchema.parse({ name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"],
+    departFrom: "2027-03-10", departTo: "2027-03-10", mode: "award", minDealScore: 0 });
+  const oneSeat = await repo.createAlert(owner, draft, now);
+  await repo.createAlert(owner, { ...draft, minSeats: 2 }, now);
+  await repo.linkTelegram(owner, { chatId: "123", consentAcceptedAt: now.toISOString() });
+  await new MonitoringWorker(repo, new MockFlightProvider({}, () => now), { now: () => now }).runOnce();
+  const [route] = await repo.routeStates({});
+  const rows = (await repo.routeSnapshots(route.id)).filter(row => row.fare.kind === "award")
+    .map(row => ({ ...row, fare: { ...row.fare, seatsAvailable: undefined } }));
+  const notifications = await evaluateAlertsForSnapshots(rows, repo, now);
+  expect(notifications.length).toBeGreaterThan(0);
+  expect(notifications.every(record => record.alertRuleId === oneSeat.id)).toBe(true);
+});

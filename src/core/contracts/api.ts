@@ -1,3 +1,4 @@
+import { airport } from "../airportsDb";
 import { z } from "zod";
 import { availabilitySchema, cabinSchema, civilDateSchema, fareKindSchema, fxRatesSchema, iataSchema, milesSchema,
   modeSchema, priceHistoryPointSchema, programSchema, timestampSchema } from "./fares";
@@ -13,9 +14,12 @@ const list = <T extends z.ZodType<string, string>>(schema: T, max: number) =>
   z.string().transform(value => [...new Set(value.split(",").map(entry => entry.trim()))]).pipe(z.array(schema).max(max));
 const positiveDecimal = z.string().regex(/^\d+(?:\.\d+)?$/).transform(Number);
 const unsignedInt = z.string().regex(/^\d+$/).transform(Number);
+const knownAirport = iataSchema.refine(code => airport(code) !== undefined);
+const exploreDate = civilDateSchema.refine(date => date <= new Date(Date.now() + 330 * 86_400_000).toISOString().slice(0, 10));
+
 export const exploreQuerySchema = z.object({
-  origins: list(iataSchema, 20).optional(), destinations: list(iataSchema, 20).optional(),
-  departFrom: civilDateSchema.optional(), departTo: civilDateSchema.optional(),
+  origins: list(knownAirport, 20).optional(), destinations: list(knownAirport, 20).optional(),
+  departFrom: exploreDate.optional(), departTo: exploreDate.optional(),
   cabin: cabinSchema.optional(), mode: modeSchema.default("both"),
   programs: list(programSchema, 30).optional(), verdict: verdictSchema.optional(),
   region: z.string().regex(/^[a-z_]{1,32}$/).optional(),

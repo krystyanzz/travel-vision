@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { iataSchema, sqlIdSchema, type ExploreResponse } from "../../../src/core/contracts";
-import { InactiveTelegramLink, type MonitoringRepository } from "../../../src/core/db/repository";
+import { AlertLimitExceeded, InactiveTelegramLink, type MonitoringRepository } from "../../../src/core/db/repository";
 import { type TelegramClient, type Button, type Keyboard, TelegramApiError } from "./client";
 import { draftSummary, formatOffers, httpsUrl, offerRow } from "./messages";
 import { parseAlert } from "./parser";
@@ -106,8 +106,29 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       ? [{ text: "Ver oferta", style: "success", url }] : [], note));
   }
 
+  const parserCalls = new Map<number, number>();
+  let parserWindow = -1;
   async function parseMessage(chat: number, text: string, link: ChatLink) {
-    const draft = await streamAlert(client, chat, () => parse(text, now()));
+    const window = Math.floor(now().getTime() / 60_000);
+    if (window !== parserWindow) {
+      parserCalls.clear();
+      parserWindow = window;
+    }
+    const calls = parserCalls.get(chat) ?? 0;
+    if (calls >= 10 || (!calls && parserCalls.size >= 10_000)) {
+      if (calls === 10) {
+        parserCalls.set(chat, calls + 1);
+        await send(chat, "Limite de mensagens atingido. Aguarde um minuto.");
+      }
+      return;
+    }
+    parserCalls.set(chat, calls + 1);
+    const draft = await streamAlert(client, chat, () => parse(text, now())).catch(async error => {
+      if (!(error instanceof AlertLimitExceeded)) throw error;
+      await send(chat, error.message);
+      return undefined;
+    });
+    if (draft === undefined) return;
     if (!draft) {
       await send(chat, "Informe a origem e o destino, com datas e limites se desejar. Exemplo: “GRU para Europa em março, até R$ 3.000”.");
       return;
@@ -181,8 +202,8 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       try {
         await repo.createAlert(link.ownerId, draft, date, { publicId: id, telegramLinkId: link.id });
       } catch (error) {
-        if (!(error instanceof InactiveTelegramLink)) throw error;
-        await acknowledge(chat, messageId, expired);
+        if (!(error instanceof InactiveTelegramLink) && !(error instanceof AlertLimitExceeded)) throw error;
+        await acknowledge(chat, messageId, error instanceof AlertLimitExceeded ? error.message : expired);
         return;
       }
       wake();

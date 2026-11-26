@@ -135,8 +135,10 @@ export class ProviderHttp {
         if (response.status === 401 || response.status === 403) code = "AUTH_FAILED";
         else if (response.status === 429) code = "RATE_LIMITED";
         else if (response.status >= 500) code = "UPSTREAM_5XX";
+        else if (response.status >= 400) code = "SCHEMA_MISMATCH";
         else code = "NETWORK_ERROR";
-        return this.error(code, 1, hold || after);
+        const error = this.error(code, 1, hold || after);
+        return code === "SCHEMA_MISMATCH" ? { ...error, retryable: false } : error;
       }
       const body: unknown = await response.json();
       return { body, headers: response.headers };

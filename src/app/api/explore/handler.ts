@@ -2,6 +2,23 @@ import { exploreQuerySchema, type ErrorResponse } from "../../../core/contracts"
 import { exploreCached } from "../../../core/db/explore";
 import { monitoringRuntime, MonitoringUnavailable } from "../../../core/db/runtime";
 
+const demandWindowMs = 60_000;
+const requestsByIp = new Map<string, number>();
+let demandWindow = -1;
+
+function canTrackDemand(request: Request, now: Date) {
+  const window = Math.floor(now.getTime() / demandWindowMs);
+  if (window !== demandWindow) {
+    requestsByIp.clear();
+    demandWindow = window;
+  }
+  const ip = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
+  const hits = requestsByIp.get(ip) ?? 0;
+  if (hits >= 10 || (!hits && requestsByIp.size >= 4096)) return false;
+  requestsByIp.set(ip, hits + 1);
+  return true;
+}
+
 export async function respondExplore(request: Request, defaultMinimum?: number) {
   const raw = Object.fromEntries(new URL(request.url).searchParams);
   if (raw.minDealScore === undefined && defaultMinimum !== undefined) raw.minDealScore = String(defaultMinimum);
@@ -9,7 +26,8 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
   if (!query.success) return failure("VALIDATION_ERROR", "Confira os filtros da busca.", 400);
   try {
     const { repo, synthetic, wake } = await monitoringRuntime();
-    const response = await exploreCached(repo, synthetic, query.data);
+    const now = new Date();
+    const response = await exploreCached(repo, synthetic, query.data, now, canTrackDemand(request, now));
     if (response.cache.refreshQueued) wake();
     return Response.json(response, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

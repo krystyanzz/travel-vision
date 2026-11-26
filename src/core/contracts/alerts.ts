@@ -2,6 +2,11 @@ import { z } from "zod";
 import { cabinSchema, civilDateSchema, iataSchema, milesSchema, modeSchema, programSchema, timestampSchema } from "./fares";
 import { dealScoreValueSchema, verdictSchema } from "./cpm";
 
+export const MAX_ALERT_ROUTE_PAIRS = 20;
+export const MAX_ACTIVE_ALERTS = 10;
+export const withinAlertRouteLimit = (draft: { originIatas: string[]; destinationIatas: string[] }) =>
+  draft.originIatas.length * draft.destinationIatas.length <= MAX_ALERT_ROUTE_PAIRS;
+
 const alertPreferences = {
   maxCashBrl: z.number().min(0.01).max(9_999_999_999.99).nullable().optional(),
   maxMiles: milesSchema.nullable().optional(),
@@ -32,7 +37,7 @@ const alertDraftObject = z.strictObject({
   isActive: alertPreferences.isActive.default(true),
 });
 export const parsedAlertDraftSchema = alertDraftObject.refine(draft =>
-  draft.departFrom <= draft.departTo && draft.originIatas.some(origin => draft.destinationIatas.some(dest => origin !== dest)));
+  withinAlertRouteLimit(draft) && draft.departFrom <= draft.departTo && draft.originIatas.some(origin => draft.destinationIatas.some(dest => origin !== dest)));
 export const ParsedAlertDraftSchema = parsedAlertDraftSchema;
 export const createAlertSchema = z.preprocess(value => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;

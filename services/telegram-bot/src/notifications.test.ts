@@ -40,3 +40,31 @@ it("entrega após ingestão, usa o fallback, revoga em 403 e interrompe notifica
   await dispatcher.onSnapshotsUpserted(await repo.routeSnapshots(route.id));
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+it.each([429, 503])("retries delivery after Telegram status %s without a new snapshot", async status => {
+  let time = Date.parse("2027-03-10T12:00:00Z");
+  const now = () => new Date(time);
+  const owner = "01234567-1234-4321-8123-123456789abc";
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const client = new TelegramClient("test");
+  const { TelegramApiError } = await import("./client");
+  const send = vi.spyOn(client, "sendCard").mockRejectedValue(new TelegramApiError(status, 90));
+  const dispatcher = new TelegramNotificationDispatcher(repo, store, client, undefined, now);
+  await store.accept(owner, "123", now());
+  await repo.createAlert(owner, parsedAlertDraftSchema.parse({
+    name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"], departFrom: "2027-03-10", departTo: "2027-03-10",
+    mode: "cash", minDealScore: 0,
+  }), now());
+  await new MonitoringWorker(repo, new MockFlightProvider({}, now), {
+    now, horizonDays: 1, onSnapshotsUpserted: rows => dispatcher.onSnapshotsUpserted(rows),
+  }).runOnce();
+  expect(send).toHaveBeenCalledTimes(1);
+  time += 89_000;
+  await dispatcher.retryPending();
+  expect(send).toHaveBeenCalledTimes(1);
+  time += 1_000;
+  send.mockResolvedValue({});
+  await Promise.all([dispatcher.retryPending(), dispatcher.retryPending()]);
+  expect(send).toHaveBeenCalledTimes(2);
+});
