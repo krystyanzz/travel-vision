@@ -1,78 +1,102 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
-// Carrega o 3D somente depois do conteúdo principal, em dispositivos capazes.
-// Até lá (ou para sempre, em aparelhos fracos) fica a ilustração estática.
+// Visual cinematográfico da home: keyframe Nano Banana (poster) + loop Veo/Google Flow.
+// O poster é o LCP (servido otimizado pelo next/image); o vídeo só entra depois da
+// hidratação, em quem aceita movimento e não está em modo economia de dados, e só
+// aparece quando realmente começa a tocar. Se o MP4 faltar (404) ou falhar, fica o
+// poster com um "Ken Burns" lento. Guia de geração: docs/HERO_VIDEO_FLOW.md.
 
-function canRun3D(): boolean {
-  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
-  if (nav.connection?.saveData) return false;
-  if ((nav.hardwareConcurrency ?? 8) < 4) return false;
-  if ((nav.deviceMemory ?? 8) < 4) return false;
-  try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
+const POSTER_SRC = "/hero-aircraft-poster.png";
+const VIDEO_SRC = "/hero-aircraft.mp4";
+
+type Mode = "still" | "video";
+
+function prefersStill(): boolean {
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+  if (nav.connection?.saveData) return true;
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export function HeroAircraft() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [mode, setMode] = useState<Mode>("still");
+  const [playing, setPlaying] = useState(false);
 
+  // Decide no cliente (SSR sempre renderiza o poster) e acompanha mudanças da preferência.
   useEffect(() => {
-    if (!canRun3D()) return;
-    let dispose: (() => void) | undefined;
-    let cancelled = false;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const start = () =>
-      import("./three/aircraftScene").then(({ mountAircraft }) => {
-        if (cancelled || !canvasRef.current) return;
-        dispose = mountAircraft(canvasRef.current, { animate: !reduced });
-        setReady(true);
-      });
-
-    const idle = (cb: () => void) =>
-      typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(cb, { timeout: 2500 }) : setTimeout(cb, 1200);
-
-    const kick = () => idle(() => void start());
-    if (document.readyState === "complete") kick();
-    else window.addEventListener("load", kick, { once: true });
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("load", kick);
-      dispose?.();
+    const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      const still = prefersStill();
+      if (still) setPlaying(false);
+      setMode(still ? "still" : "video");
     };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
   }, []);
 
+  // Pausa o loop fora da tela para poupar CPU/bateria.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (mode !== "video" || !video || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void video.play().catch(() => undefined);
+        else video.pause();
+      },
+      { threshold: 0.15 },
+    );
+    io.observe(video);
+    return () => io.disconnect();
+  }, [mode]);
+
+  const showVideo = mode === "video" && playing;
+
   return (
-    <div className="hero-visual" aria-hidden="true">
-      <svg className={`hero-fallback ${ready ? "is-hidden" : ""}`} viewBox="0 0 600 420" fill="none">
-        <defs>
-          <linearGradient id="hf-a" x1="0" y1="0" x2="1" y2="1">
-            <stop stopColor="#48A5E8" stopOpacity="0.9" />
-            <stop offset="1" stopColor="#1769AA" stopOpacity="0.6" />
-          </linearGradient>
-          <radialGradient id="hf-glow" cx="0.5" cy="0.5" r="0.5">
-            <stop stopColor="#1769AA" stopOpacity="0.45" />
-            <stop offset="1" stopColor="#1769AA" stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="300" cy="210" r="200" fill="url(#hf-glow)" />
-        <path d="M40 330C160 180 360 120 560 140" stroke="#48A5E8" strokeOpacity="0.5" strokeDasharray="2 10" strokeLinecap="round" strokeWidth="2" />
-        <path d="M80 380C220 300 420 280 580 300" stroke="#48A5E8" strokeOpacity="0.25" strokeDasharray="2 10" strokeLinecap="round" strokeWidth="2" />
-        {/* silhueta genérica vista de cima */}
-        <g transform="translate(300 200) rotate(-18)">
-          <path d="M-150 0c0-9 10-15 30-15h220c30 0 50 7 60 15-10 8-30 15-60 15h-220c-20 0-30-6-30-15Z" fill="url(#hf-a)" />
-          <path d="M60 -12-30 -150h-24L0 -12ZM60 12-30 150h-24L0 12Z" fill="url(#hf-a)" />
-          <path d="M-100 -8-140 -62h-14l-6 54ZM-100 8-140 62h-14l-6-54Z" fill="url(#hf-a)" />
-        </g>
-      </svg>
-      <canvas ref={canvasRef} className={`hero-canvas ${ready ? "is-ready" : ""}`} />
+    <div className={`hero-visual${showVideo ? " is-video" : ""}`} aria-hidden="true">
+      <div className="hero-media">
+        <Image
+          className="hero-still"
+          src={POSTER_SRC}
+          alt=""
+          fill
+          priority
+          sizes="(min-width: 1240px) 600px, (min-width: 960px) 48vw, 100vw"
+        />
+        {mode === "video" ? (
+          <video
+            ref={videoRef}
+            className="hero-video"
+            src={VIDEO_SRC}
+            poster={POSTER_SRC}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            disablePictureInPicture
+            tabIndex={-1}
+            onPlaying={() => setPlaying(true)}
+            onError={() => {
+              setPlaying(false);
+              setMode("still");
+            }}
+          />
+        ) : null}
+        <div className="hero-scrim" />
+      </div>
+
+      <div className="hero-hud">
+        <span className="hero-hud-dot" />
+        <span>FL380</span>
+        <span className="hero-hud-sep">·</span>
+        <span>MACH 0.85</span>
+        <span className="hero-hud-sep hero-hud-extra">·</span>
+        <span className="hero-hud-extra">HDG 047°</span>
+      </div>
     </div>
   );
 }

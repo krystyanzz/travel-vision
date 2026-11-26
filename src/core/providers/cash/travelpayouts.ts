@@ -94,12 +94,52 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       },
       query.tier,
     );
-    return this.handleResponse(query, response);
+    return this.handleResponse(query, response, true);
+  }
+
+  /**
+   * Busca todas as datas reais em cache para um par origem/destino num mês (`YYYY-MM`)
+   * em uma única chamada HTTP (padrão oficial do endpoint Aviasales `prices_for_dates`).
+   */
+  async fetchMonthFares(
+    origin: string,
+    destination: string,
+    month: string,
+    tier = 2,
+  ): Promise<ProviderFetchResult<NormalizedCashFare>> {
+    const url = new URL("https://api.travelpayouts.com/aviasales/v3/prices_for_dates");
+    url.search = new URLSearchParams({
+      origin,
+      destination,
+      departure_at: month,
+      one_way: "true",
+      sorting: "price",
+      unique: "false",
+      limit: "30",
+      currency: "brl",
+    }).toString();
+
+    const response = await this.http.get(
+      url,
+      {
+        headers: {
+          "X-Access-Token": this.apiKey ?? "",
+          Accept: "application/json",
+        },
+      },
+      tier,
+    );
+    return this.handleResponse(
+      { origin, destination, departDate: `${month}-01`, cabin: "economy", tier },
+      response,
+      false,
+    );
   }
 
   private handleResponse(
     query: ProviderQuery,
     response: Awaited<ReturnType<ProviderHttp["get"]>>,
+    exactDateOnly: boolean,
   ): ProviderFetchResult<NormalizedCashFare> {
     if ("status" in response) return response;
 
@@ -117,7 +157,11 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       const destination = (row.destination_airport ?? row.destination ?? "").toUpperCase();
       const departDate = row.departure_at.slice(0, 10);
 
-      if (origin !== query.origin || destination !== query.destination || departDate !== query.departDate) {
+      if (
+        origin !== query.origin ||
+        destination !== query.destination ||
+        (exactDateOnly ? departDate !== query.departDate : !departDate.startsWith(query.departDate.slice(0, 7)))
+      ) {
         continue;
       }
 

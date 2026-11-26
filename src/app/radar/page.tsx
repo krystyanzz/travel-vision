@@ -1,55 +1,53 @@
 import type { Metadata } from "next";
-import { brl2, shortDate } from "@/components/format";
-import { programName } from "@/core/miles/programs";
-import { activePromotions, PROMOTION_TYPE_LABEL, SAMPLE_PROMOTIONS } from "@/core/promotions";
+import { PROGRAMS } from "@/core/miles/programs";
 
 export const metadata: Metadata = { title: "Radar de promoções" };
 
 export const dynamic = "force-dynamic";
 
+const OFFICIAL_PROMO_LINKS: { id: string; label: string; url: string; note: string }[] = [
+  { id: "smiles", label: "Smiles", url: "https://www.smiles.com.br/promocoes", note: "Promoções de transferência e compra de milhas GOL" },
+  { id: "latam_pass", label: "LATAM Pass", url: "https://latampass.latam.com/pt_br/promocoes", note: "Campanhas oficiais de transferência bonificada" },
+  { id: "azul_fidelidade", label: "Azul Fidelidade", url: "https://www.voeazul.com.br/br/pt/programa-fidelidade/promocoes", note: "Bônus de transferência de pontos e clube" },
+  { id: "livelo", label: "Livelo", url: "https://www.livelo.com.br/ganhe-pontos/promocoes", note: "Transferências bonificadas para programas aéreos" },
+  { id: "esfera", label: "Esfera", url: "https://www.esfera.com.vc/promocoes", note: "Campanhas oficiais Santander Esfera" },
+];
+
 export default function RadarPage() {
-  const promos = activePromotions(SAMPLE_PROMOTIONS);
   return (
     <div className="page">
       <div className="container">
         <div className="page-bar">
           <div className="page-bar-left">
             <h1>Radar de promoções</h1>
-            <p className="page-bar-sub">Bônus de transferência, compras bonificadas e compra de pontos com fonte oficial.</p>
+            <p className="page-bar-sub">Apenas promoções reais verificadas em fontes oficiais — zero exemplos fictícios.</p>
           </div>
         </div>
 
-        <div className="notice notice-warning" role="status" style={{ marginBottom: "var(--space-4)" }}>
-          <span>
-            <strong>Exemplos:</strong> As promoções abaixo ilustram a interface. A curadoria real entra antes do lançamento.
-          </span>
+        <div className="card" style={{ marginBottom: "var(--space-4)" }}>
+          <h3 style={{ marginBottom: 6 }}>Nenhuma promoção cadastrada ainda</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            Não exibimos promoções simuladas. Enquanto a curadoria automatizada de campanhas não está conectada, acesse
+            diretamente as páginas oficiais dos programas abaixo:
+          </p>
         </div>
 
         <div className="grid grid-3">
-          {promos.map((p) => (
-            <article key={p.id} className="card">
-              <span className="badge">{PROMOTION_TYPE_LABEL[p.type]}</span>
-              <h3 style={{ marginTop: "var(--space-3)" }}>{p.title}</h3>
-              <div className="stat num">
-                {p.bonusPercent !== undefined ? `+${p.bonusPercent}%` : p.pricePerThousand !== undefined ? `${brl2(p.pricePerThousand)}/mil` : ""}
-              </div>
-              <p className="muted" style={{ marginTop: "var(--space-2)" }}>
-                {p.fromProgramId ? `${programName(p.fromProgramId)} → ` : ""}
-                {programName(p.toProgramId)} · até {shortDate(p.endsAt)}
-              </p>
-              <p className="muted" style={{ fontSize: "0.82rem", margin: 0 }}>
-                {p.conditions}
-                {p.sourceUrl && (
-                  <>
-                    {" "}
-                    <a href={p.sourceUrl} target="_blank" rel="noopener">
-                      Fonte oficial
-                    </a>
-                  </>
-                )}
-              </p>
-            </article>
-          ))}
+          {OFFICIAL_PROMO_LINKS.map((item) => {
+            const program = PROGRAMS.find((p) => p.id === item.id);
+            return (
+              <article key={item.id} className="card">
+                <span className="badge">{program?.kind === "banco" ? "Programa de banco" : "Programa aéreo"}</span>
+                <h3 style={{ marginTop: "var(--space-3)" }}>{item.label}</h3>
+                <p className="muted" style={{ fontSize: "0.84rem", marginBottom: "var(--space-3)" }}>
+                  {item.note}
+                </p>
+                <a href={item.url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                  Abrir página oficial →
+                </a>
+              </article>
+            );
+          })}
         </div>
       </div>
     </div>

@@ -77,11 +77,14 @@ export async function exploreCached(repo: MonitoringRepository, synthetic: boole
   const records = page.slice(0, query.limit);
   const cash = channelState("cash", routes);
   const award = channelState("award", routes);
-  const channels = query.mode === "both" ? [cash, award] : [query.mode === "cash" ? cash : award];
+  const activeChannels =
+    query.mode === "both"
+      ? [cash, ...(award.providerId === "award_unconfigured" && cash.lastStatus === "OK" ? [] : [award])]
+      : [query.mode === "cash" ? cash : award];
   const simulateError = synthetic && query.simulateError;
-  const providerStatus = simulateError ? "PROVIDER_ERROR" : aggregateStatus(channels.map(channel => channel.lastStatus));
-  const updatedAt = maxDate([...channels.map(channel => channel.updatedAt), ...records.map(row => row.fare.observedAt)]);
-  const nextRefreshAt = minDate(channels.flatMap(channel => channel.nextRefreshAt ? [channel.nextRefreshAt] : []));
+  const providerStatus = simulateError ? "PROVIDER_ERROR" : aggregateStatus(activeChannels.map(channel => channel.lastStatus));
+  const updatedAt = maxDate([...activeChannels.map(channel => channel.updatedAt), ...records.map(row => row.fare.observedAt)]);
+  const nextRefreshAt = minDate(activeChannels.flatMap(channel => channel.nextRefreshAt ? [channel.nextRefreshAt] : []));
   const stale = providerStatus === "PROVIDER_ERROR" || records.some(row => Date.parse(row.expiresAt) <= now.getTime())
     || !records.length && !!nextRefreshAt && Date.parse(nextRefreshAt) <= now.getTime() && !!updatedAt;
   const status = stale && (updatedAt || records.length) ? "stale" : updatedAt || records.length ? "fresh" : "miss";

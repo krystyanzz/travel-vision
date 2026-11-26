@@ -1,9 +1,15 @@
-import type { RouteInput, MonitoringRepository, SnapshotRecord } from "./repository";
-import { MemoryMonitoringRepository } from "./memoryRepo";
-import { createPostgresRepository } from "./postgresRepo";
+import { createHash } from "node:crypto";
+import type { NormalizedCashFare } from "../contracts";
+import { DAY_MS, DealScoringEngine } from "../cpm/engine";
+import { fetchPtax } from "../providers/fx/bcbPtax";
+import { TravelpayoutsCashProvider } from "../providers/cash/travelpayouts";
 import { mockFx, mocksAllowed, MOCK_CABINS, MOCK_ROUTES } from "../providers/mock/mockFlightProvider";
 import { createProviders, providerMode } from "../providers/registry";
 import { MonitoringWorker } from "../scheduler/worker";
+import { historyStats } from "../scheduler/history";
+import { MemoryMonitoringRepository } from "./memoryRepo";
+import { createPostgresRepository } from "./postgresRepo";
+import type { HistorySample, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
 
 export class MonitoringUnavailable extends Error {}
 
@@ -11,11 +17,134 @@ export function demoRoutes(): RouteInput[] {
   return MOCK_ROUTES.flatMap(([origin, destination, region]) => MOCK_CABINS.map(cabin => ({ origin, destination, region, cabin })));
 }
 
+const LIVE_CASH_ROUTES: RouteInput[] = [
+  { origin: "GRU", destination: "LIS", region: "Europa", cabin: "economy" },
+  { origin: "GIG", destination: "LIS", region: "Europa", cabin: "economy" },
+  { origin: "GRU", destination: "MAD", region: "Europa", cabin: "economy" },
+  { origin: "GRU", destination: "CDG", region: "Europa", cabin: "economy" },
+  { origin: "GRU", destination: "MIA", region: "EUA", cabin: "economy" },
+  { origin: "GIG", destination: "MIA", region: "EUA", cabin: "economy" },
+  { origin: "GRU", destination: "MCO", region: "EUA", cabin: "economy" },
+  { origin: "GRU", destination: "SCL", region: "América do Sul", cabin: "economy" },
+  { origin: "GRU", destination: "EZE", region: "América do Sul", cabin: "economy" },
+  { origin: "VIX", destination: "GRU", region: "Brasil", cabin: "economy" },
+  { origin: "VIX", destination: "GIG", region: "Brasil", cabin: "economy" },
+  { origin: "BSB", destination: "GRU", region: "Brasil", cabin: "economy" },
+];
+
 export async function storeMockFx(repository: MonitoringRepository, now: Date) {
   const midnight = new Date(now.toISOString().slice(0, 10));
   await repository.storeFx(Object.entries(mockFx(midnight)).map(([currency, quote]) => ({
     currency, buy: quote.sell, sell: quote.sell, quotedAt: quote.quotedAt, isSynthetic: true, bulletin: "Fechamento",
   })));
+}
+
+function nextMonths(now: Date, count: number): string[] {
+  const months: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    months.push(d.toISOString().slice(0, 7));
+  }
+  return months;
+}
+
+const cashFingerprint = (fare: NormalizedCashFare) =>
+  createHash("sha256")
+    .update(JSON.stringify([fare.providerId, fare.kind, fare.origin, fare.destination, fare.cabin, fare.departDate, fare.sourceKey]))
+    .digest("hex");
+
+async function syncTravelpayoutsLiveCache(
+  repo: MonitoringRepository,
+  cashProvider: TravelpayoutsCashProvider,
+  awardProviderId: string,
+  now: Date,
+  onSnapshots?: (snapshots: SnapshotRecord[]) => Promise<void>,
+) {
+  const ptax = await fetchPtax(now).catch(() => []);
+  if (ptax.length) await repo.storeFx(ptax);
+  const fx = await repo.latestFx(now, false);
+  const months = nextMonths(now, 2);
+  const claims = await repo.claim(LIVE_CASH_ROUTES.length, "local-live-travelpayouts", now);
+  if (!claims.length) return;
+
+  const engine = new DealScoringEngine(() => now);
+  const nextRefreshAt = new Date(now.getTime() + 15 * 60_000).toISOString();
+  const expiresAt = new Date(now.getTime() + 6 * 3600_000).toISOString();
+
+  await Promise.allSettled(
+    claims.map(async claim => {
+      const results = await Promise.all(
+        months.map(month => cashProvider.fetchMonthFares(claim.origin, claim.destination, month, 2)),
+      );
+      const allFares: NormalizedCashFare[] = [];
+      let status: "OK" | "NO_RESULTS" | "PROVIDER_ERROR" = "NO_RESULTS";
+      let errorCode: string | undefined;
+      for (const result of results) {
+        if (result.status === "OK") {
+          allFares.push(...result.fares);
+          status = "OK";
+        } else if (result.status === "PROVIDER_ERROR" && status !== "OK") {
+          status = "PROVIDER_ERROR";
+          errorCode = result.errorCode;
+        }
+      }
+
+      const durations = allFares.map(f => f.durationMin).filter((d): d is number => typeof d === "number" && d > 0);
+      const minRouteDurationMin = durations.length ? Math.min(...durations) : undefined;
+      const samples: HistorySample[] = allFares.map(fare => ({
+        routeId: claim.id,
+        kind: "cash",
+        departDate: fare.departDate,
+        isSynthetic: false,
+        observedAt: fare.observedAt,
+        cashBrl: fare.price.amount,
+        miles: null,
+        taxesBrl: null,
+        dealScore: null,
+      }));
+      const stats = samples.length >= 3 && allFares[0] ? historyStats(samples, allFares[0]) : undefined;
+
+      const snapshots: SnapshotWrite[] = allFares.map(fare => ({
+        routeId: claim.id,
+        fingerprint: cashFingerprint(fare),
+        fare,
+        scoring: engine.evaluate({ fare, fx, history: stats, minRouteDurationMin }),
+        historyStats: stats,
+        minRouteDurationMin,
+        expiresAt,
+      }));
+
+      const saved = await repo.finish(
+        claim,
+        {
+          snapshots,
+          invalidate: [],
+          history: samples,
+          updates: {
+            cash: {
+              providerId: cashProvider.id,
+              status,
+              fetchedAt: now.toISOString(),
+              nextRefreshAt,
+              nextDate: null,
+              consecutiveFailures: status === "PROVIDER_ERROR" ? claim.cashFailures + 1 : 0,
+              errorCode,
+            },
+            award: {
+              providerId: awardProviderId,
+              status: "NO_RESULTS",
+              fetchedAt: now.toISOString(),
+              nextRefreshAt,
+              nextDate: null,
+              consecutiveFailures: 0,
+            },
+          },
+        },
+        now,
+      );
+      if (saved && saved.length) await onSnapshots?.(saved);
+    }),
+  );
 }
 
 interface MonitoringRuntime {
@@ -37,7 +166,9 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
   const env = process.env;
   const synthetic = providerMode(env) === "mock";
   if (synthetic && !mocksAllowed(env)) throw new MonitoringUnavailable("Dados de demonstração desabilitados neste ambiente.");
-  if (!env.DATABASE_URL && !synthetic) throw new MonitoringUnavailable("Banco de dados de monitoramento não configurado.");
+  if (!env.DATABASE_URL && !synthetic && env.NODE_ENV === "production") {
+    throw new MonitoringUnavailable("Banco de dados de monitoramento não configurado.");
+  }
   if (env.DATABASE_URL) {
     const repo = createPostgresRepository(env);
     const ready = repo.verifyWorkerRole().catch(async error => {
@@ -55,6 +186,56 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
   const repo = new MemoryMonitoringRepository();
   const providers = createProviders(env);
   let subscriber: Parameters<MonitoringRuntime["subscribeSnapshots"]>[0] | undefined;
+
+  // Modo LIVE local (sem PostgreSQL): 100% dados reais de APIs autorizadas, zero mock.
+  if (!synthetic) {
+    let busy = true;
+    const syncOnce = async () => {
+      const now = new Date();
+      if (providers.cash instanceof TravelpayoutsCashProvider) {
+        await syncTravelpayoutsLiveCache(repo, providers.cash, providers.award.id, now, async snapshots => {
+          try { await subscriber?.(snapshots); }
+          catch { console.error("Falha ao avaliar alertas do cache local."); }
+        });
+        return;
+      }
+      const ptax = await fetchPtax(now).catch(() => []);
+      if (ptax.length) await repo.storeFx(ptax);
+      const worker = new MonitoringWorker(repo, providers, {
+        batchSize: 6, datesPerRun: 4, horizonDays: 60, dateStepDays: 14, seedMockHistory: false,
+        async onSnapshotsUpserted(snapshots) {
+          try { await subscriber?.(snapshots); }
+          catch { console.error("Falha ao avaliar alertas do cache local."); }
+        },
+      });
+      await worker.runOnce();
+    };
+
+    const wake = () => {
+      if (busy) return;
+      busy = true;
+      void syncOnce().catch(() => console.error("Falha ao atualizar tarifas reais.")).finally(() => { busy = false; });
+    };
+
+    const ready = (async () => {
+      const now = new Date();
+      await repo.ensureRoutes(LIVE_CASH_ROUTES, now);
+      await syncOnce();
+    })().finally(() => { busy = false; });
+
+    const instance: MonitoringRuntime = { repo, synthetic: false, ready, wake, subscribeSnapshots: callback => { subscriber = callback; } };
+    runtimeGlobal.travelVisionMonitoring = instance;
+    try {
+      await ready;
+      const timer = setInterval(wake, 15 * 60_000);
+      timer.unref();
+      return instance;
+    } catch (error) {
+      delete runtimeGlobal.travelVisionMonitoring;
+      throw error;
+    }
+  }
+
   const worker = new MonitoringWorker(repo, providers, { batchSize: 16, datesPerRun: 8, horizonDays: 113,
     dateStepDays: 14, seedMockHistory: true, async onSnapshotsUpserted(snapshots) {
       try { await subscriber?.(snapshots); }

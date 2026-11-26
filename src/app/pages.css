@@ -25,28 +25,141 @@
   color: var(--accent);
 }
 
+/* Viewport cinematográfico (keyframe Nano Banana + loop Veo). Ver docs/HERO_VIDEO_FLOW.md */
 .hero-visual {
   position: relative;
-  aspect-ratio: 10 / 7;
   width: 100%;
-  min-height: 260px;
+  aspect-ratio: 16 / 9;
+  min-height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  isolation: isolate;
 }
-.hero-fallback,
-.hero-canvas {
+.hero-media {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.hero-still,
+.hero-video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  transition: opacity 0.9s var(--ease);
+  object-fit: cover;
+  object-position: 62% 50%;
 }
-.hero-canvas {
+.hero-still {
+  transform-origin: 64% 46%;
+  animation: hero-glide 32s var(--ease) infinite alternate;
+  will-change: transform;
+}
+.hero-video {
   opacity: 0;
+  transition: opacity 1.2s var(--ease);
 }
-.hero-canvas.is-ready {
+.hero-visual.is-video .hero-video {
   opacity: 1;
 }
-.hero-fallback.is-hidden {
+.hero-visual.is-video .hero-still {
+  animation-play-state: paused;
+}
+/* leve profundidade nas bordas, sem "brilho" */
+.hero-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(9, 9, 11, 0.18) 0%, rgba(9, 9, 11, 0) 28%),
+    linear-gradient(0deg, rgba(9, 9, 11, 0.1) 0%, rgba(9, 9, 11, 0) 22%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  border-radius: inherit;
+}
+@keyframes hero-glide {
+  from {
+    transform: scale(1.04) translate3d(0.6%, 0.4%, 0);
+  }
+  to {
+    transform: scale(1.12) translate3d(-1.4%, -0.8%, 0);
+  }
+}
+
+/* HUD de telemetria (Geist Mono) */
+.hero-hud {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hero-hud-sep {
+  color: var(--text-subtle);
+}
+.hero-hud-dot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.hero-hud-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid var(--success);
   opacity: 0;
+  animation: hero-hud-ping 2.4s var(--ease) infinite;
+}
+@keyframes hero-hud-ping {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@media (max-width: 420px) {
+  .hero-hud-extra {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-still,
+  .hero-hud-dot::after {
+    animation: none;
+  }
+  .hero-still {
+    transform: scale(1.04);
+  }
+  .hero-video {
+    transition: none;
+  }
 }
 
 .quick-search {
