@@ -43,13 +43,11 @@ export default function Home() {
       <section className="hero">
         <div className="container hero-grid">
           <div className="hero-copy">
-            <span className="eyebrow">Inteligência para viajar</span>
             <h1>
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>
             <p className="lead">
-              Pergunte do seu jeito: o Travel Vision procura passagens com preços reais, acha o período mais barato e mostra
-              quais milhas levam você até lá.
+              Compare preços reais e descubra quando vale usar milhas ou dinheiro.
             </p>
             <Assistant />
             <details className="hero-form">
@@ -63,8 +61,8 @@ export default function Home() {
 
       <section className="section">
         <div className="container">
-          <span className="eyebrow">Fase 1</span>
-          <h2>Ferramentas para decidir com números</h2>
+          <span className="eyebrow">Ferramentas</span>
+          <h2>Decida com números reais</h2>
           <div className="grid grid-2 features">
             {FEATURES.map((f) => (
               <Link key={f.href} href={f.href} className="card feature">

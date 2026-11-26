@@ -7,21 +7,21 @@ import { ThemeToggle } from "./ThemeToggle";
 
 const LINKS = [
   { href: "/busca", label: "Buscar voos" },
+  { href: "/explorar", label: "Explorar" },
+  { href: "/carteira", label: "Carteira" },
+  { href: "/simulador", label: "Simulador" },
+  { href: "/radar", label: "Promoções" },
   { href: "/ferias", label: "Férias flexíveis" },
-  { href: "/explorar", label: "Explorar destinos" },
-  { href: "/carteira", label: "Minha carteira" },
-  { href: "/simulador", label: "Simulador de milhas" },
-  { href: "/radar", label: "Radar de promoções" },
 ];
 
 export function SiteHeader() {
   const path = usePathname();
   return (
     <header className="site-header">
-      <div className="container">
+      <div className="container site-header-inner">
         <Link href="/" className="brand" aria-label="Travel Vision, página inicial">
-          <Logo size={24} />
-          Travel Vision
+          <Logo size={26} />
+          <span className="brand-name">Travel Vision</span>
         </Link>
         <nav className="nav" aria-label="Principal">
           {LINKS.map((l) => (
@@ -30,7 +30,9 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <ThemeToggle />
+        <div className="site-header-actions">
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

@@ -20,6 +20,186 @@ import {
   verdictTone,
 } from "./exploreHelpers";
 
+const DEFAULT_EXPLORE_AIRPORTS: { code: string; name: string }[] = [
+  { code: "GRU", name: "São Paulo — Guarulhos International Airport" },
+  { code: "GIG", name: "Rio de Janeiro — Galeão International Airport" },
+  { code: "VCP", name: "Campinas — Viracopos International Airport" },
+  { code: "CGH", name: "São Paulo — Aeroporto de Congonhas" },
+  { code: "SDU", name: "Rio de Janeiro — Aeroporto Santos Dumont" },
+  { code: "BSB", name: "Brasília — Aeroporto Internacional de Brasília" },
+  { code: "CNF", name: "Belo Horizonte — Aeroporto Internacional de Confins" },
+  { code: "VIX", name: "Vitória — Eurico de Aguiar Salles" },
+  { code: "SSA", name: "Salvador — Aeroporto Internacional de Salvador" },
+  { code: "REC", name: "Recife — Aeroporto Internacional do Recife" },
+  { code: "FOR", name: "Fortaleza — Aeroporto Internacional de Fortaleza" },
+  { code: "POA", name: "Porto Alegre — Salgado Filho" },
+  { code: "CWB", name: "Curitiba — Afonso Pena" },
+  { code: "FLN", name: "Florianópolis — Hercílio Luz" },
+  { code: "LIS", name: "Lisboa — Humberto Delgado Airport" },
+  { code: "MAD", name: "Madri — Adolfo Suárez Madrid-Barajas" },
+  { code: "CDG", name: "Paris — Charles de Gaulle International Airport" },
+  { code: "LHR", name: "Londres — London Heathrow Airport" },
+  { code: "FCO", name: "Roma — Leonardo da Vinci–Fiumicino" },
+  { code: "IST", name: "Istambul — Istanbul Airport" },
+  { code: "MIA", name: "Miami — Miami International Airport" },
+  { code: "MCO", name: "Orlando — Orlando International Airport" },
+  { code: "JFK", name: "Nova York — John F. Kennedy International Airport" },
+  { code: "SCL", name: "Santiago — Arturo Merino Benítez" },
+  { code: "EZE", name: "Buenos Aires — Ministro Pistarini" },
+];
+
+function AirportMultiDropdown({
+  id,
+  title,
+  placeholder,
+  quickCodes,
+  selected,
+  onToggle,
+  onAddCustom,
+  chipTestPrefix,
+}: {
+  id: string;
+  title: string;
+  placeholder: string;
+  quickCodes: readonly string[];
+  selected: string[];
+  onToggle: (code: string) => void;
+  onAddCustom: (raw: string) => void;
+  chipTestPrefix: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [remote, setRemote] = useState<{ code: string; name: string }[]>([]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setRemote([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      fetch(`/api/aeroportos?tipo=aeroporto&q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+        .then((r) => (r.ok ? r.json() : []))
+        .then((list: { iata: string; city: string; name: string }[]) => {
+          setRemote(
+            list.map((a) => ({
+              code: a.iata,
+              name: a.city && !a.name.toLowerCase().includes(a.city.toLowerCase()) ? `${a.city} — ${a.name}` : a.name,
+            })),
+          );
+        })
+        .catch(() => {});
+    }, 110);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [query]);
+
+  const qNorm = query.trim().toLowerCase();
+  const list =
+    qNorm.length >= 2 && remote.length > 0
+      ? remote
+      : qNorm.length > 0
+        ? DEFAULT_EXPLORE_AIRPORTS.filter(
+            (a) => a.code.toLowerCase().includes(qNorm) || a.name.toLowerCase().includes(qNorm),
+          )
+        : DEFAULT_EXPLORE_AIRPORTS;
+
+  return (
+    <div className="tv-pop-body tv-pop-airports">
+      <span className="tv-pop-title">{title}</span>
+      <div className="tv-pop-add tv-pop-add-top">
+        <label htmlFor={id} className="visually-hidden">
+          {title}
+        </label>
+        <input
+          id={id}
+          type="text"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (list[0]) {
+                onToggle(list[0].code);
+                setQuery("");
+              } else if (query.trim()) {
+                onAddCustom(query);
+                setQuery("");
+              }
+            }
+          }}
+          placeholder={placeholder}
+          maxLength={32}
+          spellCheck={false}
+          autoComplete="off"
+          className="input tv-pop-input"
+        />
+      </div>
+      <div className="tv-pop-chips" role="group" aria-label={`${title} rápidos`}>
+        {quickCodes.map((code) => {
+          const active = selected.includes(code);
+          return (
+            <button
+              key={code}
+              type="button"
+              className={`tv-pop-chip mono${active ? " is-active" : ""}`}
+              aria-pressed={active}
+              onClick={() => onToggle(code)}
+              data-testid={`${chipTestPrefix}-${code}`}
+              translate="no"
+            >
+              {code}
+            </button>
+          );
+        })}
+        {selected
+          .filter((code) => !quickCodes.includes(code))
+          .map((code) => (
+            <button
+              key={code}
+              type="button"
+              className="tv-pop-chip mono is-active"
+              aria-label={`Remover ${code}`}
+              onClick={() => onToggle(code)}
+              translate="no"
+            >
+              {code} ×
+            </button>
+          ))}
+      </div>
+      <ul className="tv-airport-list" role="listbox" aria-label={`Lista de ${title}`}>
+        {list.map((a) => {
+          const active = selected.includes(a.code);
+          return (
+            <li key={a.code} role="option" aria-selected={active}>
+              <button
+                type="button"
+                className={`tv-airport-row${active ? " is-selected" : ""}`}
+                onClick={() => onToggle(a.code)}
+              >
+                <span className="tv-airport-row-text">
+                  <span className="place-opt-code mono">{a.code}</span>
+                  <span className="place-opt-name">{a.name}</span>
+                </span>
+                {active ? (
+                  <svg className="tv-airport-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+        {list.length === 0 ? (
+          <li className="place-empty">Nenhum aeroporto encontrado para “{query.trim()}”.</li>
+        ) : null}
+      </ul>
+    </div>
+  );
+}
+
 const DEFAULT_FILTERS: ExploreFilters = {
   origins: [],
   destinations: [],
@@ -233,8 +413,8 @@ export function ExploreMonitorClient() {
     }));
   }
 
-  function addCustomOrigins() {
-    const parsed = parseIataInput(originDraft);
+  function addCustomOrigins(raw = originDraft) {
+    const parsed = parseIataInput(raw);
     if (!parsed.length) return;
     setFilters((prev) => ({
       ...prev,
@@ -243,8 +423,8 @@ export function ExploreMonitorClient() {
     setOriginDraft("");
   }
 
-  function addCustomDestinations() {
-    const parsed = parseIataInput(destDraft);
+  function addCustomDestinations(raw = destDraft) {
+    const parsed = parseIataInput(raw);
     if (!parsed.length) return;
     setFilters((prev) => ({
       ...prev,
@@ -425,134 +605,32 @@ export function ExploreMonitorClient() {
         {/* Origens */}
         <FilterPopover label="Origens" activeCount={filters.origins.length} testId="popover-origins">
           {() => (
-            <div className="tv-pop-body">
-              <span className="tv-pop-title">Aeroportos de origem (IATA)</span>
-              <div className="tv-pop-chips" role="group" aria-label="Origens rápidas">
-                {QUICK_ORIGINS.map((code) => {
-                  const active = filters.origins.includes(code);
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      className={`tv-pop-chip mono${active ? " is-active" : ""}`}
-                      aria-pressed={active}
-                      onClick={() => toggleOrigin(code)}
-                      data-testid={`origin-chip-${code}`}
-                      translate="no"
-                    >
-                      {code}
-                    </button>
-                  );
-                })}
-                {filters.origins
-                  .filter((code) => !(QUICK_ORIGINS as readonly string[]).includes(code))
-                  .map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      className="tv-pop-chip mono is-active"
-                      aria-label={`Remover origem ${code}`}
-                      onClick={() => toggleOrigin(code)}
-                      translate="no"
-                    >
-                      {code} ×
-                    </button>
-                  ))}
-              </div>
-              <div className="tv-pop-add">
-                <label htmlFor="origin-iata-input" className="visually-hidden">
-                  Adicionar aeroporto de origem (IATA)
-                </label>
-                <input
-                  id="origin-iata-input"
-                  name="originIata"
-                  type="text"
-                  value={originDraft}
-                  onChange={(event) => setOriginDraft(event.target.value.toUpperCase())}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      addCustomOrigins();
-                    }
-                  }}
-                  placeholder="Ex.: CNF, BSB, SSA"
-                  maxLength={24}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="input tv-pop-input mono"
-                />
-                <button type="button" className="btn btn-secondary btn-sm" onClick={addCustomOrigins}>
-                  Adicionar
-                </button>
-              </div>
-            </div>
+            <AirportMultiDropdown
+              id="origin-iata-input"
+              title="Aeroportos de Origem"
+              placeholder="Buscar cidade ou código (ex.: GRU, Vitória)"
+              quickCodes={QUICK_ORIGINS}
+              selected={filters.origins}
+              onToggle={toggleOrigin}
+              onAddCustom={addCustomOrigins}
+              chipTestPrefix="origin-chip"
+            />
           )}
         </FilterPopover>
 
         {/* Destinos */}
         <FilterPopover label="Destinos" activeCount={filters.destinations.length} testId="popover-destinations">
           {() => (
-            <div className="tv-pop-body">
-              <span className="tv-pop-title">Aeroportos de destino (IATA)</span>
-              <div className="tv-pop-chips" role="group" aria-label="Destinos rápidos">
-                {QUICK_DESTINATIONS.map((code) => {
-                  const active = filters.destinations.includes(code);
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      className={`tv-pop-chip mono${active ? " is-active" : ""}`}
-                      aria-pressed={active}
-                      onClick={() => toggleDestination(code)}
-                      data-testid={`dest-chip-${code}`}
-                      translate="no"
-                    >
-                      {code}
-                    </button>
-                  );
-                })}
-                {filters.destinations
-                  .filter((code) => !(QUICK_DESTINATIONS as readonly string[]).includes(code))
-                  .map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      className="tv-pop-chip mono is-active"
-                      aria-label={`Remover destino ${code}`}
-                      onClick={() => toggleDestination(code)}
-                      translate="no"
-                    >
-                      {code} ×
-                    </button>
-                  ))}
-              </div>
-              <div className="tv-pop-add">
-                <label htmlFor="dest-iata-input" className="visually-hidden">
-                  Adicionar aeroporto de destino (IATA)
-                </label>
-                <input
-                  id="dest-iata-input"
-                  name="destIata"
-                  type="text"
-                  value={destDraft}
-                  onChange={(event) => setDestDraft(event.target.value.toUpperCase())}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      addCustomDestinations();
-                    }
-                  }}
-                  placeholder="Ex.: CDG, JFK, FCO"
-                  maxLength={24}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="input tv-pop-input mono"
-                />
-                <button type="button" className="btn btn-secondary btn-sm" onClick={addCustomDestinations}>
-                  Adicionar
-                </button>
-              </div>
-            </div>
+            <AirportMultiDropdown
+              id="dest-iata-input"
+              title="Aeroportos de Destino"
+              placeholder="Buscar cidade ou código (ex.: LIS, Paris)"
+              quickCodes={QUICK_DESTINATIONS}
+              selected={filters.destinations}
+              onToggle={toggleDestination}
+              onAddCustom={addCustomDestinations}
+              chipTestPrefix="dest-chip"
+            />
           )}
         </FilterPopover>
 

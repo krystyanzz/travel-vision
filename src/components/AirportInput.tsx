@@ -4,32 +4,46 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Place } from "@/core/airportsDb";
 
-// Campo de origem/destino próprio (combobox ARIA): mostra "Cidade (CÓD)",
-// sugere cidades com todos os aeroportos e os 4 mil aeroportos da base, com
-// país e destaque do trecho digitado. O valor do formulário é sempre o código.
+// Campo de origem/destino (combobox ARIA) em estilo lista suspensa limpa:
+// código IATA em destaque acima e cidade/nome do aeroporto abaixo, com chevron
+// clicável e lista rolável imediata ao focar + busca nos 4 mil aeroportos da base.
 
-const POPULAR: Place[] = [
-  { code: "SAO", kind: "city", city: "São Paulo", detail: "Todos os aeroportos (GRU, CGH, VCP)", country: "BR" },
-  { code: "RIO", kind: "city", city: "Rio de Janeiro", detail: "Todos os aeroportos (GIG, SDU)", country: "BR" },
+const DEFAULT_PLACES: Place[] = [
+  { code: "SAO", kind: "city", city: "São Paulo", detail: "Todos os aeroportos (GRU, CGH, VCP)", country: "BR", airports: ["GRU", "CGH", "VCP"] },
+  { code: "GRU", kind: "airport", city: "São Paulo", detail: "Guarulhos International Airport", country: "BR" },
+  { code: "CGH", kind: "airport", city: "São Paulo", detail: "Aeroporto de Congonhas", country: "BR" },
+  { code: "VCP", kind: "airport", city: "Campinas", detail: "Viracopos International Airport", country: "BR" },
+  { code: "RIO", kind: "city", city: "Rio de Janeiro", detail: "Todos os aeroportos (GIG, SDU)", country: "BR", airports: ["GIG", "SDU"] },
+  { code: "GIG", kind: "airport", city: "Rio de Janeiro", detail: "Galeão International Airport", country: "BR" },
+  { code: "SDU", kind: "airport", city: "Rio de Janeiro", detail: "Aeroporto Santos Dumont", country: "BR" },
   { code: "BSB", kind: "airport", city: "Brasília", detail: "Aeroporto Internacional de Brasília", country: "BR" },
-  { code: "LIS", kind: "airport", city: "Lisboa", detail: "Aeroporto Humberto Delgado", country: "PT" },
+  { code: "CNF", kind: "airport", city: "Belo Horizonte", detail: "Aeroporto Internacional de Confins", country: "BR" },
+  { code: "VIX", kind: "airport", city: "Vitória", detail: "Aeroporto de Vitória — Eurico de Aguiar Salles", country: "BR" },
+  { code: "SSA", kind: "airport", city: "Salvador", detail: "Aeroporto Internacional de Salvador", country: "BR" },
+  { code: "REC", kind: "airport", city: "Recife", detail: "Aeroporto Internacional do Recife", country: "BR" },
+  { code: "FOR", kind: "airport", city: "Fortaleza", detail: "Aeroporto Internacional de Fortaleza", country: "BR" },
+  { code: "POA", kind: "airport", city: "Porto Alegre", detail: "Aeroporto Internacional Salgado Filho", country: "BR" },
+  { code: "CWB", kind: "airport", city: "Curitiba", detail: "Aeroporto Internacional Afonso Pena", country: "BR" },
+  { code: "FLN", kind: "airport", city: "Florianópolis", detail: "Aeroporto Internacional Hercílio Luz", country: "BR" },
+  { code: "LIS", kind: "airport", city: "Lisboa", detail: "Humberto Delgado Airport", country: "PT" },
+  { code: "MAD", kind: "airport", city: "Madri", detail: "Adolfo Suárez Madrid-Barajas Airport", country: "ES" },
+  { code: "PAR", kind: "city", city: "Paris", detail: "Todos os aeroportos (CDG, ORY)", country: "FR", airports: ["CDG", "ORY"] },
+  { code: "CDG", kind: "airport", city: "Paris", detail: "Charles de Gaulle International Airport", country: "FR" },
+  { code: "LON", kind: "city", city: "Londres", detail: "Todos os aeroportos (LHR, LGW, STN)", country: "GB", airports: ["LHR", "LGW", "STN"] },
+  { code: "LHR", kind: "airport", city: "Londres", detail: "London Heathrow Airport", country: "GB" },
+  { code: "FCO", kind: "airport", city: "Roma", detail: "Leonardo da Vinci–Fiumicino Airport", country: "IT" },
+  { code: "IST", kind: "airport", city: "Istambul", detail: "Istanbul Airport", country: "TR" },
+  { code: "MIA", kind: "airport", city: "Miami", detail: "Miami International Airport", country: "US" },
   { code: "MCO", kind: "airport", city: "Orlando", detail: "Orlando International Airport", country: "US" },
-  { code: "SCL", kind: "airport", city: "Santiago", detail: "Aeroporto Arturo Merino Benítez", country: "CL" },
+  { code: "NYC", kind: "city", city: "Nova York", detail: "Todos os aeroportos (JFK, EWR, LGA)", country: "US", airports: ["JFK", "EWR", "LGA"] },
+  { code: "JFK", kind: "airport", city: "Nova York", detail: "John F. Kennedy International Airport", country: "US" },
+  { code: "SCL", kind: "airport", city: "Santiago", detail: "Arturo Merino Benítez International Airport", country: "CL" },
+  { code: "EZE", kind: "airport", city: "Buenos Aires", detail: "Ministro Pistarini International Airport", country: "AR" },
 ];
 
-const known = new Map<string, Place>(POPULAR.map((p) => [p.code, p]));
+const known = new Map<string, Place>(DEFAULT_PLACES.map((p) => [p.code, p]));
 
-let regionNames: Intl.DisplayNames | null = null;
-function countryName(iso: string): string {
-  try {
-    regionNames ??= new Intl.DisplayNames(["pt-BR"], { type: "region" });
-    return regionNames.of(iso) ?? iso;
-  } catch {
-    return iso;
-  }
-}
-
-const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Destaca o trecho que casa com a busca (sem acento e sem caixa). */
 function Highlight({ text, query }: { text: string; query: string }) {
@@ -45,30 +59,15 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-function PlaceIcon({ kind }: { kind: Place["kind"] | "explore" }) {
-  if (kind === "explore") {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden>
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        <path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6Z" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (kind === "city") {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden>
-        <path d="M4 20V9l5-3v14M9 20V4l7 3v13M16 20v-9l4 2v7M3 20h18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M21 15.5v-2l-8-5V3.8a1.5 1.5 0 0 0-3 0v4.7l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-5Z" fill="currentColor" />
-    </svg>
-  );
-}
-
 const label = (p: Place) => `${p.city} (${p.code})`;
+
+function subtitle(p: Place): string {
+  if (p.kind === "city") return `${p.city} — ${p.detail}`;
+  const cityNorm = norm(p.city);
+  const detailNorm = norm(p.detail);
+  if (cityNorm && detailNorm.includes(cityNorm)) return p.detail;
+  return p.city ? `${p.city} — ${p.detail}` : p.detail;
+}
 
 export function AirportInput(props: {
   id: string;
@@ -86,9 +85,8 @@ export function AirportInput(props: {
   const [dirty, setDirty] = useState(false); // o usuário digitou desde o foco
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<Place[]>([]);
-  const [resultsFor, setResultsFor] = useState(""); // texto que gerou as sugestões atuais
+  const [resultsFor, setResultsFor] = useState("");
   const [active, setActive] = useState(0);
-  // Enter apertado antes das sugestões chegarem: escolhe a primeira quando vierem
   const pendingPick = useRef(false);
 
   // resolve o nome quando o código vem de fora (URL, troca de origem/destino)
@@ -119,7 +117,7 @@ export function AirportInput(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.value]);
 
-  // sugestões conforme digita
+  // sugestões conforme digita (base completa de aeroportos)
   useEffect(() => {
     if (!open || !dirty || text.trim().length < 2) {
       setResults([]);
@@ -141,15 +139,39 @@ export function AirportInput(props: {
           setActive(0);
         })
         .catch(() => {});
-    }, 120);
+    }, 100);
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
   }, [text, open, dirty]);
 
-  const showingPopular = !dirty || text.trim().length < 2;
-  const options = useMemo(() => (showingPopular ? POPULAR.filter((p) => p.code !== props.exploreFrom) : results), [showingPopular, results, props.exploreFrom]);
+  const queryTrim = text.trim();
+  const showingDefault = !dirty || queryTrim.length === 0;
+
+  const options = useMemo(() => {
+    if (showingDefault) {
+      return DEFAULT_PLACES.filter((p) => p.code !== props.exploreFrom);
+    }
+    if (queryTrim.length === 1) {
+      const nq = norm(queryTrim);
+      return DEFAULT_PLACES.filter(
+        (p) =>
+          p.code !== props.exploreFrom &&
+          (p.code.toLowerCase().startsWith(nq) || norm(p.city).startsWith(nq) || norm(p.detail).includes(nq)),
+      );
+    }
+    if (results.length > 0 || resultsFor === text) {
+      return results;
+    }
+    // prévia instantânea enquanto a API responde
+    const nq = norm(queryTrim);
+    return DEFAULT_PLACES.filter(
+      (p) =>
+        p.code.toLowerCase().includes(nq) || norm(p.city).includes(nq) || norm(p.detail).includes(nq),
+    );
+  }, [showingDefault, queryTrim, results, resultsFor, text, props.exploreFrom]);
+
   const exploreHref = props.exploreFrom ? `/explorar?de=${props.exploreFrom}` : null;
 
   function pick(p: Place) {
@@ -165,13 +187,23 @@ export function AirportInput(props: {
     pendingPick.current = false;
     setOpen(false);
     setDirty(false);
-    // sem escolha: volta ao valor atual (ou aceita um código de 3 letras digitado)
     const typed = text.trim().toUpperCase();
     if (dirty && /^[A-Z]{3}$/.test(typed) && typed !== selected?.code) {
       props.onChange(typed);
       return;
     }
     setText(selected ? label(selected) : props.value);
+  }
+
+  function toggleDropdown() {
+    if (open) {
+      close();
+      inputRef.current?.blur();
+    } else {
+      setOpen(true);
+      setActive(0);
+      inputRef.current?.focus();
+    }
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -181,11 +213,10 @@ export function AirportInput(props: {
       const n = options.length;
       if (n) setActive((i) => (e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n));
     } else if (e.key === "Enter") {
-      if (open && options[active] && (showingPopular || resultsFor === text)) {
+      if (open && options[active] && (showingDefault || queryTrim.length === 1 || resultsFor === text)) {
         e.preventDefault();
         pick(options[active]);
-      } else if (open && dirty && text.trim().length >= 2) {
-        // ainda buscando: não envia o formulário com texto pela metade
+      } else if (open && dirty && queryTrim.length >= 2) {
         e.preventDefault();
         pendingPick.current = true;
       }
@@ -199,42 +230,63 @@ export function AirportInput(props: {
     }
   }
 
-  const expanded = open && (options.length > 0 || !!exploreHref || (dirty && text.trim().length >= 2));
+  const expanded = open && (options.length > 0 || !!exploreHref || (dirty && queryTrim.length >= 2));
 
   return (
     <div className="field place-field">
       <label htmlFor={props.id}>{props.label}</label>
-      <input
-        ref={inputRef}
-        id={props.id}
-        className="input place-input"
-        value={text}
-        placeholder={props.placeholder ?? "Cidade, aeroporto ou código"}
-        autoComplete="off"
-        spellCheck={false}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-activedescendant={expanded && options[active] ? `${listId}-${active}` : undefined}
-        onFocus={(e) => {
-          setOpen(true);
-          setActive(0);
-          e.currentTarget.select();
-        }}
-        onBlur={close}
-        onChange={(e) => {
-          setText(e.target.value);
-          setDirty(true);
-          setOpen(true);
-        }}
-        onKeyDown={onKeyDown}
-      />
+      <div className={`place-input-wrap${expanded ? " is-open" : ""}`}>
+        <input
+          ref={inputRef}
+          id={props.id}
+          className="input place-input"
+          value={text}
+          placeholder={props.placeholder ?? "Selecione ou digite o aeroporto"}
+          autoComplete="off"
+          spellCheck={false}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-activedescendant={expanded && options[active] ? `${listId}-${active}` : undefined}
+          onFocus={(e) => {
+            setOpen(true);
+            setActive(0);
+            e.currentTarget.select();
+          }}
+          onBlur={close}
+          onChange={(e) => {
+            setText(e.target.value);
+            setDirty(true);
+            setOpen(true);
+          }}
+          onKeyDown={onKeyDown}
+        />
+        <button
+          type="button"
+          className="place-chevron"
+          tabIndex={-1}
+          aria-label={expanded ? `Fechar lista de ${props.label}` : `Abrir lista de ${props.label}`}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            toggleDropdown();
+          }}
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M4 6l4 4 4-4"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
       {/* valor real do formulário: o código */}
       <input type="hidden" name={props.id} value={props.value} />
       {expanded && (
         <div className="place-menu">
-          {showingPopular && <div className="place-menu-head">Destinos frequentes</div>}
           <ul id={listId} role="listbox" aria-label={props.label}>
             {options.map((p, i) => (
               <li
@@ -242,36 +294,31 @@ export function AirportInput(props: {
                 id={`${listId}-${i}`}
                 role="option"
                 aria-selected={i === active}
-                className={`place-option ${p.kind === "airport" && i > 0 && options[i - 1].kind === "city" && options[i - 1].airports?.includes(p.code) ? "is-child" : ""} ${i === active ? "is-active" : ""}`}
-                // mousedown evita perder o foco antes do clique
+                className={`place-option${i === active ? " is-active" : ""}${selected?.code === p.code ? " is-selected" : ""}`}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   pick(p);
                 }}
                 onMouseEnter={() => setActive(i)}
               >
-                <span className="place-icon"><PlaceIcon kind={p.kind} /></span>
-                <span className="place-text">
-                  <span className="place-title">
-                    <Highlight text={p.city} query={dirty ? text : ""} /> <span className="place-code">{p.code}</span>
-                  </span>
-                  <span className="place-detail">
-                    {p.kind === "city" ? p.detail : <Highlight text={p.detail} query={dirty ? text : ""} />} · {countryName(p.country)}
-                  </span>
+                <span className="place-opt-code mono">
+                  <Highlight text={p.code} query={dirty ? text : ""} />
+                </span>
+                <span className="place-opt-name">
+                  <Highlight text={subtitle(p)} query={dirty ? text : ""} />
                 </span>
               </li>
             ))}
-            {dirty && text.trim().length >= 2 && options.length === 0 && (
-              <li className="place-empty">{resultsFor === text ? `Nenhum aeroporto encontrado para “${text.trim()}”.` : "Buscando…"}</li>
+            {dirty && queryTrim.length >= 2 && options.length === 0 && (
+              <li className="place-empty">
+                {resultsFor === text ? `Nenhum aeroporto encontrado para “${queryTrim}”.` : "Buscando aeroportos…"}
+              </li>
             )}
           </ul>
           {exploreHref && (
             <Link href={exploreHref} className="place-explore" onMouseDown={(e) => e.preventDefault()}>
-              <span className="place-icon"><PlaceIcon kind="explore" /></span>
-              <span className="place-text">
-                <span className="place-title">Explorar destinos a partir de {props.exploreFrom}</span>
-                <span className="place-detail">Veja no mapa todos os voos diretos e com uma conexão</span>
-              </span>
+              <span className="place-opt-code">Explorar a partir de {props.exploreFrom}</span>
+              <span className="place-opt-name">Ver no mapa todos os voos diretos e com conexão →</span>
             </Link>
           )}
         </div>
@@ -280,7 +327,7 @@ export function AirportInput(props: {
   );
 }
 
-/** Origem e destino lado a lado, com botão para inverter. */
+/** Origem e destino lado a lado, com botão de troca centralizado entre os campos. */
 export function RoutePair(props: {
   idPrefix: string;
   origin: string;
@@ -290,7 +337,13 @@ export function RoutePair(props: {
   const [turned, setTurned] = useState(false);
   return (
     <div className="route-pair">
-      <AirportInput id={`${props.idPrefix}-origin`} label="De" value={props.origin} onChange={(origin) => props.onChange({ origin, destination: props.destination })} placeholder="Origem (ex.: GRU)" />
+      <AirportInput
+        id={`${props.idPrefix}-origin`}
+        label="Aeroporto de origem"
+        value={props.origin}
+        onChange={(origin) => props.onChange({ origin, destination: props.destination })}
+        placeholder="Selecione a origem"
+      />
       <button
         type="button"
         className={`route-swap ${turned ? "is-turned" : ""}`}
@@ -301,16 +354,23 @@ export function RoutePair(props: {
           props.onChange({ origin: props.destination, destination: props.origin });
         }}
       >
-        <svg viewBox="0 0 24 24" aria-hidden>
-          <path d="M7 7h12m0 0-3.5-3.5M19 7l-3.5 3.5M17 17H5m0 0 3.5-3.5M5 17l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M7 7h12m0 0-3.5-3.5M19 7l-3.5 3.5M17 17H5m0 0 3.5-3.5M5 17l3.5 3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       </button>
       <AirportInput
         id={`${props.idPrefix}-dest`}
-        label="Para"
+        label="Aeroporto de destino"
         value={props.destination}
         onChange={(destination) => props.onChange({ origin: props.origin, destination })}
-        placeholder="Destino (ex.: LIS)"
+        placeholder="Selecione o destino"
         exploreFrom={/^[A-Z]{3}$/.test(props.origin) ? props.origin : undefined}
       />
     </div>

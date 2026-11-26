@@ -20,11 +20,9 @@ interface Message {
 
 const STORAGE = "tv:assistente";
 const EXAMPLES = [
-  "quanto fica pra Lisboa dia 10/12?",
-  "mês mais barato pra Madri em 2027",
-  "2 semanas em Paris no 1º semestre",
-  "para onde é mais barato ir em março?",
-  "quais programas me levam pra Lisboa?",
+  "Lisboa em dezembro",
+  "mês mais barato pra Madri",
+  "milhas pra Lisboa",
 ];
 
 let nextId = 1;
@@ -137,7 +135,7 @@ export function Assistant() {
           className="assistant-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={messages.length ? "Pergunte de novo ou ajuste: \"e se for em julho?\"" : "Para onde você quer ir? Ex.: Madri em 2027, 2 a 3 semanas"}
+          placeholder={messages.length ? "Pergunte de novo ou ajuste..." : "Para onde você quer ir?"}
           aria-label="Escreva o que você procura"
           maxLength={300}
           autoComplete="off"

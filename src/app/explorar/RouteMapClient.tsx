@@ -15,54 +15,120 @@ const country = (code: string) => regionNames?.of(code) ?? code;
 
 type Scope = "todos" | "nacional" | "internacional";
 
+const DEFAULT_MAP_AIRPORTS: AirportInfo[] = [
+  { iata: "GRU", name: "Guarulhos International Airport", city: "São Paulo", country: "BR", lat: -23.43, lon: -46.47, size: 3 },
+  { iata: "CGH", name: "Aeroporto de Congonhas", city: "São Paulo", country: "BR", lat: -23.62, lon: -46.65, size: 3 },
+  { iata: "VCP", name: "Viracopos International Airport", city: "Campinas", country: "BR", lat: -23.0, lon: -47.13, size: 3 },
+  { iata: "GIG", name: "Galeão International Airport", city: "Rio de Janeiro", country: "BR", lat: -22.81, lon: -43.25, size: 3 },
+  { iata: "SDU", name: "Aeroporto Santos Dumont", city: "Rio de Janeiro", country: "BR", lat: -22.91, lon: -43.16, size: 3 },
+  { iata: "BSB", name: "Aeroporto Internacional de Brasília", city: "Brasília", country: "BR", lat: -15.87, lon: -47.92, size: 3 },
+  { iata: "CNF", name: "Aeroporto Internacional de Confins", city: "Belo Horizonte", country: "BR", lat: -19.62, lon: -43.97, size: 3 },
+  { iata: "VIX", name: "Aeroporto de Vitória — Eurico de Aguiar Salles", city: "Vitória", country: "BR", lat: -20.25, lon: -40.28, size: 2 },
+  { iata: "SSA", name: "Aeroporto Internacional de Salvador", city: "Salvador", country: "BR", lat: -12.91, lon: -38.33, size: 3 },
+  { iata: "REC", name: "Aeroporto Internacional do Recife", city: "Recife", country: "BR", lat: -8.12, lon: -34.92, size: 3 },
+  { iata: "FOR", name: "Aeroporto Internacional de Fortaleza", city: "Fortaleza", country: "BR", lat: -3.77, lon: -38.53, size: 3 },
+  { iata: "POA", name: "Aeroporto Internacional Salgado Filho", city: "Porto Alegre", country: "BR", lat: -29.99, lon: -51.17, size: 3 },
+  { iata: "CWB", name: "Aeroporto Internacional Afonso Pena", city: "Curitiba", country: "BR", lat: -25.52, lon: -49.17, size: 3 },
+  { iata: "FLN", name: "Aeroporto Internacional Hercílio Luz", city: "Florianópolis", country: "BR", lat: -27.67, lon: -48.55, size: 2 },
+  { iata: "LIS", name: "Humberto Delgado Airport", city: "Lisboa", country: "PT", lat: 38.77, lon: -9.13, size: 3 },
+  { iata: "MAD", name: "Adolfo Suárez Madrid-Barajas Airport", city: "Madri", country: "ES", lat: 40.47, lon: -3.56, size: 3 },
+  { iata: "MIA", name: "Miami International Airport", city: "Miami", country: "US", lat: 25.79, lon: -80.29, size: 3 },
+];
+
 function AirportPicker({ value, onPick }: { value: string; onPick: (iata: string) => void }) {
   const [q, setQ] = useState(value);
-  const [options, setOptions] = useState<AirportInfo[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [options, setOptions] = useState<AirportInfo[]>(DEFAULT_MAP_AIRPORTS);
   const [open, setOpen] = useState(false);
 
-  useEffect(() => setQ(value), [value]);
   useEffect(() => {
-    if (!open || q.trim().length < 2) {
-      setOptions([]);
+    setQ(value);
+    setDirty(false);
+  }, [value]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!dirty || q.trim().length < 2) {
+      const nq = q.trim().toLowerCase();
+      setOptions(
+        !dirty || !nq
+          ? DEFAULT_MAP_AIRPORTS
+          : DEFAULT_MAP_AIRPORTS.filter(
+              (a) => a.iata.toLowerCase().includes(nq) || a.city.toLowerCase().includes(nq) || a.name.toLowerCase().includes(nq),
+            ),
+      );
       return;
     }
     const t = setTimeout(async () => {
       const res = await fetch(`/api/aeroportos?tipo=aeroporto&q=${encodeURIComponent(q)}`);
       if (res.ok) setOptions(await res.json());
-    }, 180);
+    }, 120);
     return () => clearTimeout(t);
-  }, [q, open]);
+  }, [q, open, dirty]);
 
   return (
     <div className="field picker">
-      <label htmlFor="map-origin">Aeroporto de partida</label>
-      <input
-        id="map-origin"
-        className="input"
-        value={q}
-        placeholder="Cidade ou código, ex.: Vitória ou VIX"
-        autoComplete="off"
-        role="combobox"
-        aria-expanded={open && options.length > 0}
-        aria-controls="map-origin-list"
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && options[0]) {
-            onPick(options[0].iata);
-            setOpen(false);
-          }
-        }}
-      />
+      <label htmlFor="map-origin">Aeroporto de origem</label>
+      <div className={`place-input-wrap${open ? " is-open" : ""}`}>
+        <input
+          id="map-origin"
+          className="input place-input"
+          value={q}
+          placeholder="Selecione ou digite o aeroporto"
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={open && options.length > 0}
+          aria-controls="map-origin-list"
+          onFocus={(e) => {
+            setOpen(true);
+            e.currentTarget.select();
+          }}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setDirty(true);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && options[0]) {
+              onPick(options[0].iata);
+              setOpen(false);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="place-chevron"
+          tabIndex={-1}
+          aria-label={open ? "Fechar lista de aeroportos" : "Abrir lista de aeroportos"}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setOpen((v) => !v);
+          }}
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
       {open && options.length > 0 && (
         <ul id="map-origin-list" className="picker-list" role="listbox">
           {options.map((a) => (
-            <li key={a.iata} role="option" aria-selected={false}>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { onPick(a.iata); setOpen(false); }}>
-                <span className="picker-code">{a.iata}</span>
-                <span>
-                  {a.city} · <span className="muted">{a.name}</span>
+            <li key={a.iata} role="option" aria-selected={a.iata === value}>
+              <button
+                type="button"
+                className={a.iata === value ? "is-selected" : undefined}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onPick(a.iata);
+                  setOpen(false);
+                }}
+              >
+                <span className="place-opt-code mono">{a.iata}</span>
+                <span className="place-opt-name">
+                  {a.city} — {a.name}
                 </span>
               </button>
             </li>
