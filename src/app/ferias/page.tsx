@@ -8,13 +8,11 @@ export default function FeriasPage() {
   return (
     <div className="page">
       <div className="container">
-        <div className="page-head">
-          <span className="eyebrow">Férias flexíveis</span>
-          <h1>Diga o período, a gente acha as datas mais baratas</h1>
-          <p className="muted">
-            Escolha para onde vai, os meses em que pode viajar e quantos dias quer ficar. Mostramos a melhor janela de cada mês, com preços
-            reais e a data de cada consulta.
-          </p>
+        <div className="page-bar">
+          <div className="page-bar-left">
+            <h1>Férias flexíveis</h1>
+            <p className="page-bar-sub">Encontre a melhor janela de viagem por mês e duração.</p>
+          </div>
         </div>
         <Suspense>
           <FeriasClient />

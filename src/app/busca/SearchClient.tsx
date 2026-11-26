@@ -11,6 +11,7 @@ import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
 import { PriceCalendar } from "@/components/PriceCalendar";
 import { RouteLoader } from "@/components/RouteLoader";
+import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
 import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
@@ -285,14 +286,17 @@ export function SearchClient() {
         />
         <div className="field">
           <label htmlFor="cabin">Cabine</label>
-          <select id="cabin" className="select" value={form.cabin} onChange={(e) => setForm({ ...form, cabin: e.target.value as Cabin | "any" })}>
-            <option value="any">Qualquer</option>
-            {Object.entries(CABIN_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+          <SelectPopover
+            id="cabin"
+            ariaLabel="Cabine"
+            value={form.cabin}
+            minWidth={146}
+            options={[
+              { value: "any", label: "Qualquer" },
+              ...Object.entries(CABIN_LABEL).map(([k, v]) => ({ value: k, label: v })),
+            ]}
+            onChange={(value) => setForm({ ...form, cabin: value as Cabin | "any" })}
+          />
         </div>
         <button className="btn btn-primary search-submit" type="submit" disabled={loading}>
           {loading ? "Buscando…" : "Buscar"}

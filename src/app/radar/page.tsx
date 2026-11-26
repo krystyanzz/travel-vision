@@ -12,18 +12,17 @@ export default function RadarPage() {
   return (
     <div className="page">
       <div className="container">
-        <div className="page-head">
-          <span className="eyebrow">Radar</span>
-          <h1>Promoções vigentes</h1>
-          <p className="muted">
-            Bônus de transferência, compras bonificadas e compra de pontos, cadastrados pela curadoria a partir das
-            comunicações oficiais de cada programa.
-          </p>
+        <div className="page-bar">
+          <div className="page-bar-left">
+            <h1>Radar de promoções</h1>
+            <p className="page-bar-sub">Bônus de transferência, compras bonificadas e compra de pontos com fonte oficial.</p>
+          </div>
         </div>
 
-        <div className="notice notice-warning" role="status" style={{ marginBottom: "var(--space-5)" }}>
-          <strong>Exemplos.</strong>
-          <span>As promoções abaixo são fictícias, para validar a interface. A curadoria real entra antes do lançamento.</span>
+        <div className="notice notice-warning" role="status" style={{ marginBottom: "var(--space-4)" }}>
+          <span>
+            <strong>Exemplos:</strong> As promoções abaixo ilustram a interface. A curadoria real entra antes do lançamento.
+          </span>
         </div>
 
         <div className="grid grid-3">
@@ -31,14 +30,14 @@ export default function RadarPage() {
             <article key={p.id} className="card">
               <span className="badge">{PROMOTION_TYPE_LABEL[p.type]}</span>
               <h3 style={{ marginTop: "var(--space-3)" }}>{p.title}</h3>
-              <div className="stat num" style={{ color: "var(--accent)" }}>
+              <div className="stat num">
                 {p.bonusPercent !== undefined ? `+${p.bonusPercent}%` : p.pricePerThousand !== undefined ? `${brl2(p.pricePerThousand)}/mil` : ""}
               </div>
               <p className="muted" style={{ marginTop: "var(--space-2)" }}>
                 {p.fromProgramId ? `${programName(p.fromProgramId)} → ` : ""}
                 {programName(p.toProgramId)} · até {shortDate(p.endsAt)}
               </p>
-              <p className="muted" style={{ fontSize: "0.85rem", margin: 0 }}>
+              <p className="muted" style={{ fontSize: "0.82rem", margin: 0 }}>
                 {p.conditions}
                 {p.sourceUrl && (
                   <>

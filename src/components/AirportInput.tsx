@@ -290,7 +290,7 @@ export function RoutePair(props: {
   const [turned, setTurned] = useState(false);
   return (
     <div className="route-pair">
-      <AirportInput id={`${props.idPrefix}-origin`} label="De" value={props.origin} onChange={(origin) => props.onChange({ origin, destination: props.destination })} placeholder="De onde você sai?" />
+      <AirportInput id={`${props.idPrefix}-origin`} label="De" value={props.origin} onChange={(origin) => props.onChange({ origin, destination: props.destination })} placeholder="Origem (ex.: GRU)" />
       <button
         type="button"
         className={`route-swap ${turned ? "is-turned" : ""}`}
@@ -310,7 +310,7 @@ export function RoutePair(props: {
         label="Para"
         value={props.destination}
         onChange={(destination) => props.onChange({ origin: props.origin, destination })}
-        placeholder="Para onde você vai?"
+        placeholder="Destino (ex.: LIS)"
         exploreFrom={/^[A-Z]{3}$/.test(props.origin) ? props.origin : undefined}
       />
     </div>

@@ -20,7 +20,7 @@ export function SiteHeader() {
     <header className="site-header">
       <div className="container">
         <Link href="/" className="brand" aria-label="Travel Vision, página inicial">
-          <Logo size={28} />
+          <Logo size={24} />
           Travel Vision
         </Link>
         <nav className="nav" aria-label="Principal">

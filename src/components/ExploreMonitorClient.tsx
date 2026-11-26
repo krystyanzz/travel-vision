@@ -4,20 +4,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { Cabin, ExploreResponse, FareItem, Verdict } from "@/core/contracts";
 import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/lib/exploreApi";
+import { FilterPopover } from "./ui/FilterPopover";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
 import {
   CABIN_LABELS,
   formatBrl,
   formatCacheAge,
   formatDuration,
-  formatMiles,
   formatShortDate,
   MAX_MULTI_IATA,
   parseIataInput,
   PROGRAM_OPTIONS,
   QUICK_DESTINATIONS,
   QUICK_ORIGINS,
-  scoreTone,
   verdictTone,
 } from "./exploreHelpers";
 
@@ -35,7 +34,52 @@ const DEFAULT_FILTERS: ExploreFilters = {
   simulateError: false,
 };
 
-const SCORE_SELECT_PRESETS = [50, 75, 85] as const;
+const CABIN_CHOICES: { value: Cabin | ""; label: string }[] = [
+  { value: "", label: "Todas as cabines" },
+  { value: "economy", label: "Econômica" },
+  { value: "premium_economy", label: "Premium Eco" },
+  { value: "business", label: "Executiva" },
+  { value: "first", label: "Primeira" },
+];
+
+const MODE_CHOICES: { value: ExploreFilters["mode"]; label: string }[] = [
+  { value: "both", label: "Milhas + Dinheiro" },
+  { value: "award", label: "Só Milhas" },
+  { value: "cash", label: "Só Dinheiro" },
+];
+
+const VERDICT_CHOICES: { value: Verdict | ""; label: string }[] = [
+  { value: "", label: "Todos" },
+  { value: "MILES", label: "VALE MILHAS" },
+  { value: "CASH", label: "VALE DINHEIRO" },
+  { value: "HOLD", label: "AGUARDAR" },
+];
+
+const SCORE_CHOICES: { value: number | null; label: string }[] = [
+  { value: null, label: "Qualquer" },
+  { value: 50, label: "≥ 50" },
+  { value: 75, label: "≥ 75" },
+  { value: 85, label: "≥ 85" },
+];
+
+const MODE_LABELS: Record<ExploreFilters["mode"], string> = {
+  both: "Milhas + Dinheiro",
+  award: "Só Milhas",
+  cash: "Só Dinheiro",
+};
+
+const VERDICT_LABELS: Record<Verdict, string> = {
+  MILES: "VALE MILHAS",
+  CASH: "VALE DINHEIRO",
+  HOLD: "AGUARDAR",
+};
+
+const compactInt = new Intl.NumberFormat("pt-BR");
+
+function formatCompactMiles(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${compactInt.format(value)} mi`;
+}
 
 function readInitialFilters(params: URLSearchParams): ExploreFilters {
   const origins = parseIataInput(params.get("origins") ?? "");
@@ -78,6 +122,7 @@ export function ExploreMonitorClient() {
   const [filters, setFilters] = useState<ExploreFilters>(() => readInitialFilters(searchParams));
   const [originDraft, setOriginDraft] = useState("");
   const [destDraft, setDestDraft] = useState("");
+  const [devPopoverOpen, setDevPopoverOpen] = useState(false);
 
   const [response, setResponse] = useState<ExploreResponse | null>(null);
   const [items, setItems] = useState<FareItem[]>([]);
@@ -89,6 +134,7 @@ export function ExploreMonitorClient() {
   const abortRef = useRef<AbortController | null>(null);
   const missRetryKeyRef = useRef<string | null>(null);
   const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const devRef = useRef<HTMLDivElement>(null);
 
   const loadExplore = useCallback(async (nextFilters: ExploreFilters, append = false, allowMissRetry = true) => {
     abortRef.current?.abort();
@@ -117,7 +163,6 @@ export function ExploreMonitorClient() {
       setResponse(outcome.data);
       setItems((prev) => (append ? [...prev, ...outcome.data.items] : outcome.data.items));
 
-      // Se houve miss com refreshQueued, tenta uma reconsulta curta automaticamente
       const filterKey = buildExploreSearchParams({ ...nextFilters, cursor: null }).toString();
       if (
         !append &&
@@ -153,6 +198,22 @@ export function ExploreMonitorClient() {
       if (missTimerRef.current) clearTimeout(missTimerRef.current);
     };
   }, [filters, loadExplore]);
+
+  useEffect(() => {
+    if (!devPopoverOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (!devRef.current?.contains(event.target as Node)) setDevPopoverOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDevPopoverOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [devPopoverOpen]);
 
   function toggleOrigin(code: string) {
     setFilters((prev) => ({
@@ -204,7 +265,7 @@ export function ExploreMonitorClient() {
   function resetFilters() {
     setOriginDraft("");
     setDestDraft("");
-    setFilters(DEFAULT_FILTERS);
+    setFilters((prev) => ({ ...DEFAULT_FILTERS, simulateError: prev.simulateError }));
   }
 
   const cache = response?.cache;
@@ -214,50 +275,191 @@ export function ExploreMonitorClient() {
     (httpError !== null && !isValidationError && !isUnauthorizedError) ||
     cache?.providerStatus === "PROVIDER_ERROR";
   const isScore75Active = (filters.minDealScore ?? 0) >= 75;
-  const hasCustomScoreOption =
-    filters.minDealScore !== null &&
-    !(SCORE_SELECT_PRESETS as readonly number[]).includes(filters.minDealScore);
+
+  const moreFiltersCount =
+    (filters.mode !== "both" ? 1 : 0) +
+    (filters.verdict ? 1 : 0) +
+    (filters.directOnly ? 1 : 0) +
+    (filters.minDealScore !== null && filters.minDealScore !== 75 ? 1 : 0);
+
+  // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
+  const activeChips: { key: string; label: string; onRemove: () => void }[] = [
+    ...filters.origins.map((code) => ({
+      key: `orig-${code}`,
+      label: `Origem: ${code}`,
+      onRemove: () => toggleOrigin(code),
+    })),
+    ...filters.destinations.map((code) => ({
+      key: `dest-${code}`,
+      label: `Destino: ${code}`,
+      onRemove: () => toggleDestination(code),
+    })),
+    ...filters.programs.map((programId) => {
+      const label = PROGRAM_OPTIONS.find((p) => p.id === programId)?.label ?? programId;
+      return {
+        key: `prog-${programId}`,
+        label,
+        onRemove: () => toggleProgram(programId),
+      };
+    }),
+    ...(filters.cabin
+      ? [
+          {
+            key: `cabin-${filters.cabin}`,
+            label: CABIN_LABELS[filters.cabin],
+            onRemove: () => setFilters((prev) => ({ ...prev, cabin: "" })),
+          },
+        ]
+      : []),
+    ...(filters.mode !== "both"
+      ? [
+          {
+            key: `mode-${filters.mode}`,
+            label: MODE_LABELS[filters.mode],
+            onRemove: () => setFilters((prev) => ({ ...prev, mode: "both" })),
+          },
+        ]
+      : []),
+    ...(filters.verdict
+      ? [
+          {
+            key: `verdict-${filters.verdict}`,
+            label: VERDICT_LABELS[filters.verdict],
+            onRemove: () => setFilters((prev) => ({ ...prev, verdict: "" })),
+          },
+        ]
+      : []),
+    ...(filters.minDealScore !== null
+      ? [
+          {
+            key: `score-${filters.minDealScore}`,
+            label: `Score ≥ ${filters.minDealScore}`,
+            onRemove: () => setFilters((prev) => ({ ...prev, minDealScore: null })),
+          },
+        ]
+      : []),
+    ...(filters.directOnly
+      ? [
+          {
+            key: "direct-only",
+            label: "Só diretos",
+            onRemove: () => setFilters((prev) => ({ ...prev, directOnly: false })),
+          },
+        ]
+      : []),
+  ];
+
+  const showDevCorner =
+    process.env.NODE_ENV !== "production" && Boolean(cache?.isSynthetic || filters.simulateError);
 
   return (
     <section className="tv-explore-shell" aria-label="Monitor de ofertas em milhas e dinheiro">
-      {/* Barra de Filtros Multi-IATA & Deal Score */}
-      <div className="panel tv-filter-panel">
-        <div className="tv-filter-top">
-          {/* Origens Multi-IATA */}
-          <div className="tv-filter-group">
-            <span className="tv-filter-label">Origens (multi-IATA)</span>
-            <div className="tv-chip-row" role="group" aria-label="Origens rápidas">
-              {QUICK_ORIGINS.map((code) => {
-                const active = filters.origins.includes(code);
-                return (
-                  <button
-                    key={code}
-                    type="button"
-                    className={`tv-iata-chip${active ? " is-active" : ""}`}
-                    aria-pressed={active}
-                    onClick={() => toggleOrigin(code)}
-                    data-testid={`origin-chip-${code}`}
-                    translate="no"
-                  >
-                    {code}
-                  </button>
-                );
-              })}
-              {filters.origins
-                .filter((code) => !(QUICK_ORIGINS as readonly string[]).includes(code))
-                .map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    className="tv-iata-chip is-active"
-                    aria-label={`Remover origem ${code}`}
-                    onClick={() => toggleOrigin(code)}
-                    translate="no"
-                  >
-                    {code} ×
-                  </button>
-                ))}
-              <div className="tv-iata-inline">
+      {/* Cabeçalho compacto de 1 linha (altura <= 48px) */}
+      <div className="page-bar">
+        <div className="page-bar-left">
+          <h1>Explorar destinos</h1>
+          <span className="tv-meta-inline" aria-live="polite">
+            <span
+              className={`tv-dot ${
+                isProviderError
+                  ? "is-danger"
+                  : isValidationError || isUnauthorizedError
+                    ? "is-warn"
+                    : cache?.status === "fresh"
+                      ? "is-ok"
+                      : "is-muted"
+              }`}
+              aria-hidden="true"
+            />
+            <span data-testid="cache-status-badge">
+              {isProviderError
+                ? "Erro na fonte"
+                : isValidationError
+                  ? "Filtro inválido"
+                  : isUnauthorizedError
+                    ? "Sessão necessária"
+                    : cache?.status === "fresh"
+                      ? "Atualizado"
+                      : cache?.status === "stale"
+                        ? "Revalidando"
+                        : "Cache inicial"}
+            </span>
+            <span className="tv-meta-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="num" data-testid="cache-age-label">
+              {formatCacheAge(cache?.cacheAgeSec)}
+            </span>
+            <span className="tv-meta-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="num" data-testid="results-count">
+              {loading ? "Consultando…" : `${items.length} oferta${items.length === 1 ? "" : "s"}`}
+            </span>
+          </span>
+        </div>
+
+        <div className="page-bar-right">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void loadExplore({ ...filters, cursor: null }, false, false)}
+            disabled={loading}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6M13.5 2.5v2.75H10.75"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Atualizar
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Bar Horizontal de 1 Linha com Popovers (shadcn/ui style) */}
+      <div className="tv-filter-bar" role="toolbar" aria-label="Filtros de ofertas">
+        {/* Origens */}
+        <FilterPopover label="Origens" activeCount={filters.origins.length} testId="popover-origins">
+          {() => (
+            <div className="tv-pop-body">
+              <span className="tv-pop-title">Aeroportos de origem (IATA)</span>
+              <div className="tv-pop-chips" role="group" aria-label="Origens rápidas">
+                {QUICK_ORIGINS.map((code) => {
+                  const active = filters.origins.includes(code);
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`tv-pop-chip mono${active ? " is-active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => toggleOrigin(code)}
+                      data-testid={`origin-chip-${code}`}
+                      translate="no"
+                    >
+                      {code}
+                    </button>
+                  );
+                })}
+                {filters.origins
+                  .filter((code) => !(QUICK_ORIGINS as readonly string[]).includes(code))
+                  .map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className="tv-pop-chip mono is-active"
+                      aria-label={`Remover origem ${code}`}
+                      onClick={() => toggleOrigin(code)}
+                      translate="no"
+                    >
+                      {code} ×
+                    </button>
+                  ))}
+              </div>
+              <div className="tv-pop-add">
                 <label htmlFor="origin-iata-input" className="visually-hidden">
                   Adicionar aeroporto de origem (IATA)
                 </label>
@@ -273,54 +475,58 @@ export function ExploreMonitorClient() {
                       addCustomOrigins();
                     }
                   }}
-                  placeholder="Ex.: CNF, BSB…"
+                  placeholder="Ex.: CNF, BSB, SSA"
                   maxLength={24}
                   spellCheck={false}
                   autoComplete="off"
-                  className="tv-mini-input"
+                  className="input tv-pop-input mono"
                 />
-                <button type="button" className="btn btn-ghost tv-mini-btn" onClick={addCustomOrigins}>
-                  + Origem
+                <button type="button" className="btn btn-secondary btn-sm" onClick={addCustomOrigins}>
+                  Adicionar
                 </button>
               </div>
             </div>
-          </div>
+          )}
+        </FilterPopover>
 
-          {/* Destinos Multi-IATA */}
-          <div className="tv-filter-group">
-            <span className="tv-filter-label">Destinos (multi-IATA)</span>
-            <div className="tv-chip-row" role="group" aria-label="Destinos rápidos">
-              {QUICK_DESTINATIONS.map((code) => {
-                const active = filters.destinations.includes(code);
-                return (
-                  <button
-                    key={code}
-                    type="button"
-                    className={`tv-iata-chip${active ? " is-active" : ""}`}
-                    aria-pressed={active}
-                    onClick={() => toggleDestination(code)}
-                    data-testid={`dest-chip-${code}`}
-                    translate="no"
-                  >
-                    {code}
-                  </button>
-                );
-              })}
-              {filters.destinations
-                .filter((code) => !(QUICK_DESTINATIONS as readonly string[]).includes(code))
-                .map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    className="tv-iata-chip is-active"
-                    aria-label={`Remover destino ${code}`}
-                    onClick={() => toggleDestination(code)}
-                    translate="no"
-                  >
-                    {code} ×
-                  </button>
-                ))}
-              <div className="tv-iata-inline">
+        {/* Destinos */}
+        <FilterPopover label="Destinos" activeCount={filters.destinations.length} testId="popover-destinations">
+          {() => (
+            <div className="tv-pop-body">
+              <span className="tv-pop-title">Aeroportos de destino (IATA)</span>
+              <div className="tv-pop-chips" role="group" aria-label="Destinos rápidos">
+                {QUICK_DESTINATIONS.map((code) => {
+                  const active = filters.destinations.includes(code);
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`tv-pop-chip mono${active ? " is-active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => toggleDestination(code)}
+                      data-testid={`dest-chip-${code}`}
+                      translate="no"
+                    >
+                      {code}
+                    </button>
+                  );
+                })}
+                {filters.destinations
+                  .filter((code) => !(QUICK_DESTINATIONS as readonly string[]).includes(code))
+                  .map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className="tv-pop-chip mono is-active"
+                      aria-label={`Remover destino ${code}`}
+                      onClick={() => toggleDestination(code)}
+                      translate="no"
+                    >
+                      {code} ×
+                    </button>
+                  ))}
+              </div>
+              <div className="tv-pop-add">
                 <label htmlFor="dest-iata-input" className="visually-hidden">
                   Adicionar aeroporto de destino (IATA)
                 </label>
@@ -336,228 +542,213 @@ export function ExploreMonitorClient() {
                       addCustomDestinations();
                     }
                   }}
-                  placeholder="Ex.: CDG, JFK…"
+                  placeholder="Ex.: CDG, JFK, FCO"
                   maxLength={24}
                   spellCheck={false}
                   autoComplete="off"
-                  className="tv-mini-input"
+                  className="input tv-pop-input mono"
                 />
-                <button type="button" className="btn btn-ghost tv-mini-btn" onClick={addCustomDestinations}>
-                  + Destino
+                <button type="button" className="btn btn-secondary btn-sm" onClick={addCustomDestinations}>
+                  Adicionar
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+          )}
+        </FilterPopover>
 
-        {/* Linha de Controles Secundários */}
-        <div className="tv-filter-controls">
-          <button
-            type="button"
-            className={`tv-score-toggle${isScore75Active ? " is-active" : ""}`}
-            aria-pressed={isScore75Active}
-            onClick={() =>
-              setFilters((prev) => ({
-                ...prev,
-                minDealScore: (prev.minDealScore ?? 0) >= 75 ? null : 75,
-              }))
-            }
-            data-testid="filter-score-75"
-          >
-            Deal Score ≥ 75
+        {/* Programas */}
+        <FilterPopover label="Programas" activeCount={filters.programs.length} testId="popover-programs">
+          {() => (
+            <div className="tv-pop-body">
+              <span className="tv-pop-title">Programas de fidelidade</span>
+              <div className="tv-pop-list" role="group" aria-label="Programas">
+                {PROGRAM_OPTIONS.map((program) => {
+                  const checked = filters.programs.includes(program.id);
+                  return (
+                    <label key={program.id} className="tv-pop-check">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleProgram(program.id)}
+                      />
+                      <span>{program.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </FilterPopover>
+
+        {/* Cabine */}
+        <FilterPopover
+          label="Cabine"
+          activeSummary={filters.cabin ? CABIN_LABELS[filters.cabin] : null}
+          testId="popover-cabin"
+        >
+          {(close) => (
+            <div className="tv-pop-body">
+              <span className="tv-pop-title">Classe da cabine</span>
+              <div className="tv-pop-list" role="radiogroup" aria-label="Cabine">
+                {CABIN_CHOICES.map((opt) => {
+                  const selected = filters.cabin === opt.value;
+                  return (
+                    <button
+                      key={opt.value || "all"}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`tv-pop-option${selected ? " is-selected" : ""}`}
+                      onClick={() => {
+                        setFilters((prev) => ({ ...prev, cabin: opt.value }));
+                        close();
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      {selected ? (
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path
+                            d="M3.5 8.5 6.5 11.5 12.5 5"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </FilterPopover>
+
+        {/* Mais filtros */}
+        <FilterPopover label="Mais filtros" activeCount={moreFiltersCount} align="end" testId="popover-more">
+          {() => (
+            <div className="tv-pop-body tv-pop-more">
+              <div className="tv-pop-group">
+                <span className="tv-pop-title">Modalidade</span>
+                <div className="tv-pop-seg" role="radiogroup" aria-label="Modalidade">
+                  {MODE_CHOICES.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={filters.mode === opt.value}
+                      className={filters.mode === opt.value ? "is-active" : ""}
+                      onClick={() => setFilters((prev) => ({ ...prev, mode: opt.value }))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tv-pop-group">
+                <span className="tv-pop-title">Veredito</span>
+                <div className="tv-pop-chips" role="radiogroup" aria-label="Veredito">
+                  {VERDICT_CHOICES.map((opt) => (
+                    <button
+                      key={opt.value || "all"}
+                      type="button"
+                      role="radio"
+                      aria-checked={filters.verdict === opt.value}
+                      className={`tv-pop-chip${filters.verdict === opt.value ? " is-active" : ""}`}
+                      onClick={() => setFilters((prev) => ({ ...prev, verdict: opt.value }))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tv-pop-group">
+                <span className="tv-pop-title">Deal Score mínimo</span>
+                <div className="tv-pop-chips" role="radiogroup" aria-label="Deal Score mínimo">
+                  {SCORE_CHOICES.map((opt) => (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      role="radio"
+                      aria-checked={filters.minDealScore === opt.value}
+                      className={`tv-pop-chip mono${filters.minDealScore === opt.value ? " is-active" : ""}`}
+                      onClick={() => setFilters((prev) => ({ ...prev, minDealScore: opt.value }))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="tv-pop-check tv-pop-divider">
+                <input
+                  type="checkbox"
+                  checked={filters.directOnly}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, directOnly: event.target.checked }))
+                  }
+                />
+                <span>Somente voos diretos</span>
+              </label>
+            </div>
+          )}
+        </FilterPopover>
+
+        {/* Toggle rápido Deal Score >= 75 (Esmeralda quando ativo) */}
+        <button
+          type="button"
+          className={`tv-score-toggle${isScore75Active ? " is-active" : ""}`}
+          aria-pressed={isScore75Active}
+          onClick={() =>
+            setFilters((prev) => ({
+              ...prev,
+              minDealScore: (prev.minDealScore ?? 0) >= 75 ? null : 75,
+            }))
+          }
+          data-testid="filter-score-75"
+        >
+          <span className="tv-score-dot" aria-hidden="true" />
+          Deal Score ≥ 75
+        </button>
+
+        {activeChips.length > 0 ? (
+          <button type="button" className="tv-clear-link" onClick={resetFilters}>
+            Limpar
           </button>
-
-          <div className="tv-inline-select">
-            <label htmlFor="explore-min-score">Score mín.</label>
-            <select
-              id="explore-min-score"
-              name="minDealScore"
-              className="select tv-select-compact"
-              value={filters.minDealScore ?? ""}
-              onChange={(event) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  minDealScore: event.target.value === "" ? null : Number(event.target.value),
-                }))
-              }
-            >
-              <option value="">Qualquer</option>
-              {hasCustomScoreOption ? (
-                <option value={String(filters.minDealScore)}>≥ {filters.minDealScore} (personalizado)</option>
-              ) : null}
-              <option value="50">≥ 50 (Bom negócio)</option>
-              <option value="75">≥ 75 (Ótimo achado)</option>
-              <option value="85">≥ 85 (Achado raro)</option>
-            </select>
-          </div>
-
-          <div className="tv-inline-select">
-            <label htmlFor="explore-cabin">Cabine</label>
-            <select
-              id="explore-cabin"
-              name="cabin"
-              className="select tv-select-compact"
-              value={filters.cabin}
-              onChange={(event) =>
-                setFilters((prev) => ({ ...prev, cabin: event.target.value as Cabin | "" }))
-              }
-            >
-              <option value="">Todas</option>
-              <option value="economy">Econômica</option>
-              <option value="premium_economy">Premium Eco</option>
-              <option value="business">Executiva</option>
-              <option value="first">Primeira</option>
-            </select>
-          </div>
-
-          <div className="tv-inline-select">
-            <label htmlFor="explore-mode">Modalidade</label>
-            <select
-              id="explore-mode"
-              name="mode"
-              className="select tv-select-compact"
-              value={filters.mode}
-              onChange={(event) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  mode: event.target.value as ExploreFilters["mode"],
-                }))
-              }
-            >
-              <option value="both">Milhas + Dinheiro</option>
-              <option value="award">Somente Milhas</option>
-              <option value="cash">Somente Dinheiro</option>
-            </select>
-          </div>
-
-          <div className="tv-inline-select">
-            <label htmlFor="explore-verdict">Veredito</label>
-            <select
-              id="explore-verdict"
-              name="verdict"
-              className="select tv-select-compact"
-              value={filters.verdict}
-              onChange={(event) =>
-                setFilters((prev) => ({ ...prev, verdict: event.target.value as Verdict | "" }))
-              }
-            >
-              <option value="">Todos</option>
-              <option value="MILES">VALE MILHAS</option>
-              <option value="CASH">VALE DINHEIRO</option>
-              <option value="HOLD">AGUARDAR</option>
-            </select>
-          </div>
-
-          <label className="tv-checkbox-pill">
-            <input
-              type="checkbox"
-              checked={filters.directOnly}
-              onChange={(event) =>
-                setFilters((prev) => ({ ...prev, directOnly: event.target.checked }))
-              }
-            />
-            <span>Só diretos</span>
-          </label>
-
-          <button type="button" className="btn btn-ghost tv-mini-btn" onClick={resetFilters}>
-            Limpar filtros
-          </button>
-        </div>
-
-        {/* Programas de Fidelidade */}
-        <div className="tv-program-row" role="group" aria-label="Filtrar por programa de milhas">
-          <span className="tv-filter-label">Programas:</span>
-          {PROGRAM_OPTIONS.map((program) => {
-            const active = filters.programs.includes(program.id);
-            return (
-              <button
-                key={program.id}
-                type="button"
-                className={`tv-chip-mini${active ? " is-active" : ""}`}
-                aria-pressed={active}
-                onClick={() => toggleProgram(program.id)}
-              >
-                {program.label}
-              </button>
-            );
-          })}
-        </div>
+        ) : null}
       </div>
 
-      {/* Faixa de Status do Cache e Provedores */}
-      <div className="tv-status-bar" aria-live="polite">
-        <div className="tv-status-pills">
-          <span
-            className={`badge ${
-              isProviderError
-                ? "badge-danger"
-                : isValidationError || isUnauthorizedError
-                  ? "badge-warning"
-                  : cache?.status === "fresh"
-                    ? "badge-success"
-                    : "badge-warning"
-            }`}
-            data-testid="cache-status-badge"
-          >
-            {isProviderError
-              ? "PROVIDER_ERROR"
-              : isValidationError
-                ? "Filtro inválido"
-                : isUnauthorizedError
-                  ? "Sessão necessária"
-                  : cache?.status === "fresh"
-                    ? "Cache fresco"
-                    : cache?.status === "stale"
-                      ? "Cache em revalidação"
-                      : "Cache inicial"}
-          </span>
-
-          <span className="tv-status-meta num" data-testid="cache-age-label">
-            Idade do cache: <strong>{formatCacheAge(cache?.cacheAgeSec)}</strong>
-          </span>
-
-          {cache?.isSynthetic ? (
-            <span className="badge badge-warning">Demonstração (PROVIDER_MODE=mock)</span>
-          ) : null}
-
-          <span className="tv-status-meta num" data-testid="results-count">
-            {loading ? "Consultando…" : `${items.length} oferta(s) exibida(s)`}
-          </span>
-        </div>
-
-        <div className="tv-status-actions">
-          {cache?.isSynthetic || filters.simulateError ? (
+      {/* Chips removíveis: renderizados SOMENTE quando há filtro selecionado */}
+      {activeChips.length > 0 ? (
+        <div className="tv-active-chips" aria-label="Filtros ativos">
+          {activeChips.map((chip) => (
             <button
+              key={chip.key}
               type="button"
-              className={`tv-chip-mini${filters.simulateError ? " is-danger" : ""}`}
-              onClick={() =>
-                setFilters((prev) => ({ ...prev, simulateError: !prev.simulateError }))
-              }
-              data-testid="toggle-simulate-error"
+              className="tv-active-chip"
+              onClick={chip.onRemove}
+              aria-label={`Remover filtro ${chip.label}`}
             >
-              {filters.simulateError ? "Desativar erro simulado" : "Simular PROVIDER_ERROR"}
+              <span>{chip.label}</span>
+              <span className="tv-chip-x" aria-hidden="true">
+                ×
+              </span>
             </button>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-ghost tv-mini-btn"
-            onClick={() => void loadExplore({ ...filters, cursor: null }, false, false)}
-            disabled={loading}
-          >
-            Atualizar
-          </button>
+          ))}
         </div>
-      </div>
+      ) : null}
 
-      {/* Banner de Validação / Sessão separado de PROVIDER_ERROR */}
+      {/* Banner de Validação / Sessão */}
       {isValidationError || isUnauthorizedError ? (
         <div className="notice notice-warning" role="alert" data-testid="filter-error-banner">
           <div>
             <strong>{isValidationError ? "Confira os filtros informados" : "Autenticação necessária"}</strong>
-            <p style={{ margin: "4px 0 0" }}>{httpError?.message}</p>
+            <span style={{ marginLeft: 8 }}>{httpError?.message}</span>
           </div>
           {isValidationError ? (
-            <button type="button" className="btn btn-secondary" onClick={resetFilters}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
               Limpar filtros
             </button>
           ) : null}
@@ -577,18 +768,16 @@ export function ExploreMonitorClient() {
           </div>
           <button
             type="button"
-            className="btn btn-secondary"
-            onClick={() =>
-              setFilters((prev) => ({ ...prev, simulateError: false }))
-            }
+            className="btn btn-secondary btn-sm"
+            onClick={() => setFilters((prev) => ({ ...prev, simulateError: false }))}
           >
             Tentar novamente
           </button>
         </div>
       ) : null}
 
-      {/* Tabela Densa Responsiva */}
-      <div className="panel tv-table-panel">
+      {/* Tabela Densa Profissional (Kiwi Orbit + Geist Mono) */}
+      <div className="tv-table-shell">
         <div className="table-wrap">
           <table className="table tv-explore-table" data-testid="explore-table">
             <thead>
@@ -596,20 +785,23 @@ export function ExploreMonitorClient() {
                 <th>Rota &amp; Data</th>
                 <th>Cabine &amp; Programa</th>
                 <th>Milhas vs. Dinheiro</th>
-                <th>Deal Score</th>
-                <th className="tv-col-action">Simular</th>
+                <th>Veredito &amp; CPM</th>
+                <th>Score</th>
+                <th className="tv-col-action">
+                  <span className="visually-hidden">Ação</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {loading && items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="tv-empty-cell">
+                  <td colSpan={6} className="tv-empty-cell">
                     Carregando ofertas em cache…
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="tv-empty-cell">
+                  <td colSpan={6} className="tv-empty-cell">
                     Nenhuma oferta encontrada para os filtros atuais.{" "}
                     <button type="button" className="tv-link-btn" onClick={resetFilters}>
                       Limpar filtros
@@ -620,6 +812,7 @@ export function ExploreMonitorClient() {
                 items.map((item) => {
                   const isAward = item.kind === "award";
                   const cashVal = isAward ? item.pricing.cashReferenceBrl : item.pricing.cashBrl;
+                  const isEmeraldScore = item.dealScore.total >= 75;
                   return (
                     <tr
                       key={`${item.id}-${item.providerId}`}
@@ -627,99 +820,100 @@ export function ExploreMonitorClient() {
                       data-testid="explore-offer-row"
                     >
                       <td data-label="Rota & Data">
-                        <div className="tv-route-cell">
-                          <strong className="tv-route-code" translate="no">
+                        <div className="tv-route-line">
+                          <span className="tv-route-code mono" translate="no">
                             {item.origin} → {item.destination}
-                          </strong>
-                          <span className="tv-route-date num">{formatShortDate(item.departDate)}</span>
+                          </span>
+                          <span className="tv-route-date mono">{formatShortDate(item.departDate)}</span>
                         </div>
                         <div className="tv-cell-sub">
-                          <span translate="no">
+                          <span className="mono" translate="no">
                             {item.flightNumbers[0] ?? item.operatingCarriers[0] ?? "Voo"}
                           </span>
+                          <span aria-hidden="true">·</span>
                           <span>
                             {item.stops === 0
                               ? "Direto"
                               : item.stops != null
-                                ? `${item.stops} parada(s)`
+                                ? `${item.stops} parada${item.stops > 1 ? "s" : ""}`
                                 : "Escalas n/d"}
                           </span>
-                          <span className="num">{formatDuration(item.durationMin)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="mono">{formatDuration(item.durationMin)}</span>
                         </div>
                       </td>
 
                       <td data-label="Cabine & Programa">
-                        <div className="tv-cabin-cell">
-                          <strong>{CABIN_LABELS[item.cabin]}</strong>
+                        <div className="tv-cabin-line">
+                          <span className="tv-cabin-name">{CABIN_LABELS[item.cabin]}</span>
                           <span className="tv-program-tag">
-                            {isAward ? item.programName ?? item.program ?? "Milhas" : "Tarifa paga"}
+                            {isAward ? item.programName ?? item.program ?? "Milhas" : "Dinheiro"}
                           </span>
                         </div>
-                        <div className="tv-cell-sub num">
-                          {item.seatsAvailable != null ? `${item.seatsAvailable} assento(s)` : "Disponibilidade em cache"}
+                        <div className="tv-cell-sub mono">
+                          {item.seatsAvailable != null
+                            ? `${item.seatsAvailable} assento${item.seatsAvailable === 1 ? "" : "s"}`
+                            : "Em cache"}
                         </div>
                       </td>
 
                       <td data-label="Milhas vs. Dinheiro">
-                        <div className="tv-compare-cell">
-                          <div className="tv-compare-numbers num">
-                            {isAward ? (
-                              <>
-                                <span className="tv-miles-main">{formatMiles(item.pricing.miles)}</span>
-                                <span className="tv-taxes-sub">
-                                  + {formatBrl(item.pricing.taxesBrl, true)} taxas
-                                </span>
-                                <span className="tv-vs-sep">vs.</span>
-                                <span className="tv-cash-ref">{formatBrl(cashVal, true)}</span>
-                              </>
-                            ) : (
-                              <span className="tv-cash-main">{formatBrl(cashVal, true)}</span>
-                            )}
+                        {isAward ? (
+                          <div className="tv-price-stack">
+                            <div className="tv-price-line mono">
+                              <strong className="tv-miles-main">{formatCompactMiles(item.pricing.miles)}</strong>
+                              <span className="tv-taxes-sub">+ {formatBrl(item.pricing.taxesBrl, true)}</span>
+                            </div>
+                            <div className="tv-cell-sub mono">
+                              Ref. dinheiro {formatBrl(cashVal, true)}
+                            </div>
                           </div>
-                          <div className="tv-compare-verdict">
-                            <span
-                              className={`tv-verdict-pill is-${verdictTone(item.cpm.verdict)}`}
-                              data-testid="verdict-badge"
-                            >
-                              {item.cpm.verdictLabelPtBr}
+                        ) : (
+                          <div className="tv-price-stack">
+                            <div className="tv-price-line mono">
+                              <strong className="tv-cash-main">{formatBrl(cashVal, true)}</strong>
+                            </div>
+                            <div className="tv-cell-sub">Tarifa paga</div>
+                          </div>
+                        )}
+                      </td>
+
+                      <td data-label="Veredito & CPM">
+                        <div className="tv-verdict-stack">
+                          <span
+                            className={`tv-verdict-pill is-${verdictTone(item.cpm.verdict)}`}
+                            data-testid="verdict-badge"
+                          >
+                            {item.cpm.verdictLabelPtBr}
+                          </span>
+                          {item.cpm.achievedBrl != null ? (
+                            <span className="tv-cpm-tag mono">
+                              {formatBrl(item.cpm.achievedBrl)}/1k
                             </span>
-                            {item.cpm.achievedBrl != null ? (
-                              <span className="tv-cpm-tag num">
-                                {formatBrl(item.cpm.achievedBrl)}/1k
-                              </span>
-                            ) : null}
-                          </div>
+                          ) : null}
                         </div>
                       </td>
 
                       <td data-label="Deal Score">
-                        <div className="tv-score-cell">
+                        <div className="tv-score-inline" title={`${item.dealScore.total}/100 · ${item.dealScore.label}`}>
                           <span
-                            className={`tv-score-num is-${scoreTone(item.dealScore.total)} num`}
+                            className={`tv-score-badge mono${isEmeraldScore ? " is-emerald" : ""}`}
                             data-testid="deal-score-value"
                           >
                             {item.dealScore.total}
                           </span>
-                          <div className="tv-score-meta">
-                            <div className="tv-score-bar" aria-hidden="true">
-                              <div
-                                className={`tv-score-bar-fill is-${scoreTone(item.dealScore.total)}`}
-                                style={{ width: `${item.dealScore.total}%` }}
-                              />
-                            </div>
-                            <span className="tv-score-label">{item.dealScore.label}</span>
-                          </div>
+                          <span className="tv-score-tier">{item.dealScore.label}</span>
                         </div>
                       </td>
 
                       <td className="tv-col-action" data-label="Simular">
                         <button
                           type="button"
-                          className="btn btn-secondary tv-inspect-btn"
+                          className="btn btn-secondary btn-sm tv-inspect-btn"
                           onClick={() => setSelectedItem(item)}
                           data-testid="open-drawer-btn"
                         >
-                          Simular CPM
+                          Simular
                         </button>
                       </td>
                     </tr>
@@ -734,7 +928,7 @@ export function ExploreMonitorClient() {
           <div className="tv-load-more">
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               disabled={loadingMore}
               onClick={() =>
                 void loadExplore({ ...filters, cursor: response.pagination.nextCursor }, true, false)
@@ -752,6 +946,51 @@ export function ExploreMonitorClient() {
         initialPointCost={filters.userCpmCostBrl}
         onClose={() => setSelectedItem(null)}
       />
+
+      {/* Badge discreto de ambiente de desenvolvimento (canto inferior direito) */}
+      {showDevCorner ? (
+        <div className="tv-dev-corner" ref={devRef}>
+          {devPopoverOpen ? (
+            <div className="tv-dev-popover" role="dialog" aria-label="Diagnóstico de desenvolvimento">
+              <div className="tv-dev-head">
+                <span className="mono">DEV · PROVIDER_MODE=mock</span>
+                <button
+                  type="button"
+                  className="tv-dev-close"
+                  onClick={() => setDevPopoverOpen(false)}
+                  aria-label="Fechar painel dev"
+                >
+                  ×
+                </button>
+              </div>
+              <p className="tv-dev-note">
+                Dados sintéticos locais para testes de interface. O modo mock é bloqueado em produção.
+              </p>
+              <button
+                type="button"
+                className={`btn btn-sm ${filters.simulateError ? "btn-primary" : "btn-secondary"}`}
+                onClick={() =>
+                  setFilters((prev) => ({ ...prev, simulateError: !prev.simulateError }))
+                }
+                data-testid="toggle-simulate-error"
+              >
+                {filters.simulateError ? "Desativar PROVIDER_ERROR" : "Simular PROVIDER_ERROR"}
+              </button>
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className={`tv-dev-trigger mono${filters.simulateError ? " is-err" : ""}`}
+            onClick={() => setDevPopoverOpen((prev) => !prev)}
+            aria-expanded={devPopoverOpen}
+            aria-haspopup="dialog"
+            title="Ambiente de demonstração (somente desenvolvimento)"
+          >
+            <span className="tv-dev-dot" aria-hidden="true" />
+            {filters.simulateError ? "Mock · Erro" : "Dev · Mock"}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

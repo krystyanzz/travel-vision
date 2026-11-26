@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { brl2, int, shortDate } from "@/components/format";
+import { SelectPopover } from "@/components/ui/SelectPopover";
 import { useWallet } from "@/components/useWallet";
 import { PROGRAMS, programName } from "@/core/miles/programs";
 import { expiringWithin, reachableMiles } from "@/core/miles/wallet";
@@ -59,13 +60,14 @@ export function WalletClient() {
       <form className="card form-grid" onSubmit={add} aria-label="Adicionar saldo">
         <div className="field">
           <label htmlFor="w-prog">Programa</label>
-          <select id="w-prog" className="select" value={programId} onChange={(e) => setProgramId(e.target.value)}>
-            {PROGRAMS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <SelectPopover
+            id="w-prog"
+            ariaLabel="Programa"
+            value={programId}
+            minWidth={170}
+            options={PROGRAMS.map((p) => ({ value: p.id, label: p.name }))}
+            onChange={setProgramId}
+          />
         </div>
         <div className="field">
           <label htmlFor="w-bal">Saldo</label>

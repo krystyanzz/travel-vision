@@ -6,49 +6,51 @@ import { RouteMapClient } from "./RouteMapClient";
 import "./explore-monitor.css";
 
 export const metadata: Metadata = {
-  title: "Explorar ofertas e destinos",
+  title: "Explorar destinos",
   description:
     "Compare passagens em milhas e dinheiro com cálculo de CPM em tempo real, Deal Score e alertas no Telegram.",
 };
 
 export default function ExplorePage() {
   return (
-    <div className="page map-page">
+    <div className="page explore-page">
       <div className="container">
-        <div className="page-head">
-          <span className="eyebrow">Monitor inteligente · Milhas + Dinheiro</span>
-          <h1>Explorar melhores oportunidades</h1>
-          <p className="muted">
-            Filtre vários aeroportos ao mesmo tempo, compare milhas + taxas contra dinheiro em tempo real com Deal
-            Score (0–100) e crie alertas instantâneos no Telegram.
-          </p>
-        </div>
-
-        <Suspense fallback={<div className="panel">Carregando monitor de ofertas…</div>}>
+        <Suspense
+          fallback={
+            <div className="tv-explore-shell">
+              <div className="page-bar">
+                <div className="page-bar-left">
+                  <h1>Explorar destinos</h1>
+                </div>
+              </div>
+              <div className="panel tv-empty-cell">Carregando monitor de ofertas…</div>
+            </div>
+          }
+        >
           <ExploreMonitorClient />
         </Suspense>
 
-        <div className="page-head" id="mapa" style={{ marginTop: "var(--space-8)" }}>
-          <span className="eyebrow">Malha aérea</span>
-          <h2>Para onde dá para voar daqui</h2>
-          <p className="muted">
-            Voos diretos de cada aeroporto, quantas vezes por semana e por qual companhia. Ative as conexões para ver
-            até onde se chega com uma escala.
-          </p>
-        </div>
-        <Suspense>
-          <RouteMapClient />
-        </Suspense>
+        <section className="explore-sub-section" id="mapa" aria-labelledby="mapa-heading">
+          <div className="explore-sub-head">
+            <h2 id="mapa-heading">Malha aérea e destinos diretos</h2>
+            <p className="muted">
+              Voos diretos e conexões de cada aeroporto, frequência semanal e companhias operadoras.
+            </p>
+          </div>
+          <Suspense>
+            <RouteMapClient />
+          </Suspense>
+        </section>
 
-        <div className="page-head" id="parceiros" style={{ marginTop: "var(--space-8)" }}>
-          <span className="eyebrow">Mapa de parceiros</span>
-          <h2>Onde suas milhas podem levar você</h2>
-          <p className="muted">
-            Escolha seu programa para ver em quais companhias dá para emitir, ou um destino para ver quais programas
-            chegam lá. Parceria de resgate não é o mesmo que aliança: mostramos só parcerias com fonte, e dizemos qual.
-          </p>
-        </div>
-        <PartnerExplorer />
+        <section className="explore-sub-section" id="parceiros" aria-labelledby="parceiros-heading">
+          <div className="explore-sub-head">
+            <h2 id="parceiros-heading">Mapa de parceiros de resgate</h2>
+            <p className="muted">
+              Consulte parcerias verificadas por programa ou destino, sempre com fonte oficial.
+            </p>
+          </div>
+          <PartnerExplorer />
+        </section>
       </div>
     </div>
   );

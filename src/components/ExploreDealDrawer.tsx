@@ -11,7 +11,6 @@ import {
   formatDuration,
   formatMiles,
   formatShortDate,
-  scoreTone,
   simulateCpmForItem,
   verdictTone,
 } from "./exploreHelpers";
@@ -121,7 +120,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
     const median = sorted[Math.floor(sorted.length / 2)];
     const span = Math.max(1, max - min);
     const width = 360;
-    const height = 104;
+    const height = 96;
     const padX = 8;
     const padY = 12;
 
@@ -140,12 +139,12 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
 
   const programBenchmark = item.program ? benchmarkForProgram(item.program) : null;
   const liveScore = simulation.dealScore;
+  const isEmeraldScore = liveScore.total >= 75;
 
   async function handleCreateTelegramAlert() {
     if (!item || !simulation) return;
     setAlertState({ status: "saving" });
 
-    // Garante cookie de sessão assinado antes das chamadas paralelas (mesmo ownerId em RLS)
     const session = await ensureOwnerSession();
     if (!session.ok && session.status === 401) {
       setAlertState({
@@ -225,17 +224,19 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="tv-drawer-head">
-          <div>
-            <span className="eyebrow">Simulador CPM &amp; Histórico</span>
+          <div className="tv-drawer-head-info">
             <h2 id={titleId} className="tv-drawer-title">
-              <span translate="no">
+              <span className="mono" translate="no">
                 {item.origin} → {item.destination}
-              </span>{" "}
-              · {formatShortDate(item.departDate)}
+              </span>
+              <span className="tv-drawer-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="mono">{formatShortDate(item.departDate)}</span>
             </h2>
             <p className="muted tv-drawer-sub">
               {CABIN_LABELS[item.cabin]}
-              {item.programName ? ` · ${item.programName}` : " · Tarifa em dinheiro"}
+              {item.programName ? ` · ${item.programName}` : " · Tarifa paga"}
               {item.stops === 0 ? " · Direto" : item.stops != null ? ` · ${item.stops} parada(s)` : ""}
               {item.durationMin ? ` · ${formatDuration(item.durationMin)}` : ""}
             </p>
@@ -243,7 +244,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
           <button
             ref={closeButtonRef}
             type="button"
-            className="btn btn-ghost tv-drawer-close"
+            className="btn btn-secondary btn-sm tv-drawer-close"
             onClick={onClose}
             aria-label="Fechar painel lateral"
           >
@@ -252,32 +253,26 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
         </div>
 
         <div className="tv-drawer-body">
-          {/* Resumo Veredito + Deal Score recalculados ao vivo */}
+          {/* Veredito + Deal Score recalculados ao vivo */}
           <div className="tv-drawer-verdict-row">
-            <div className={`tv-verdict-pill is-${verdictTone(simulation.verdict)}`} data-testid="drawer-verdict-pill">
+            <span className={`tv-verdict-pill is-${verdictTone(simulation.verdict)}`} data-testid="drawer-verdict-pill">
               {simulation.verdictLabelPtBr}
-            </div>
-            <div className={`tv-score-pill is-${scoreTone(liveScore.total)} num`} data-testid="drawer-deal-score">
-              Deal Score {liveScore.total}/100 · {liveScore.label}
-            </div>
+            </span>
+            <span
+              className={`tv-score-badge mono${isEmeraldScore ? " is-emerald" : ""}`}
+              data-testid="drawer-deal-score"
+            >
+              Score {liveScore.total}/100 · {liveScore.label}
+            </span>
           </div>
-
-          {item.isSynthetic ? (
-            <div className="notice notice-info tv-compact-notice">
-              <span>
-                Dados sintéticos de demonstração (<code>PROVIDER_MODE=mock</code>). Nenhum dado pessoal ou scraping
-                autenticado é utilizado.
-              </span>
-            </div>
-          ) : null}
 
           {/* Slider em tempo real de custo do milheiro */}
           <section className="tv-drawer-card" aria-label="Simulador de custo do milheiro">
             <div className="tv-slider-head">
               <label htmlFor={sliderId} className="tv-slider-label">
-                Seu custo do milheiro (R$/1.000 milhas)
+                Seu custo do milheiro (R$/1.000 mi)
               </label>
-              <strong className="tv-slider-value num" data-testid="drawer-point-cost">
+              <strong className="tv-slider-value mono" data-testid="drawer-point-cost">
                 {formatBrl(pointCost)}
               </strong>
             </div>
@@ -302,7 +297,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
               {programBenchmark != null ? (
                 <button
                   type="button"
-                  className={`tv-chip-mini${Math.abs(pointCost - programBenchmark) < 0.01 ? " is-active" : ""}`}
+                  className={`tv-pop-chip mono${Math.abs(pointCost - programBenchmark) < 0.01 ? " is-active" : ""}`}
                   onClick={() => setPointCost(programBenchmark)}
                 >
                   Ref. {item.programName} ({formatBrl(programBenchmark)})
@@ -312,7 +307,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                 <button
                   key={preset}
                   type="button"
-                  className={`tv-chip-mini${Math.abs(pointCost - preset) < 0.01 ? " is-active" : ""}`}
+                  className={`tv-pop-chip mono${Math.abs(pointCost - preset) < 0.01 ? " is-active" : ""}`}
                   onClick={() => setPointCost(preset)}
                 >
                   {formatBrl(preset)}
@@ -323,24 +318,24 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             <div className="tv-sim-grid">
               <div className="tv-sim-metric">
                 <span className="tv-sim-label">CPM realizado</span>
-                <strong className="num" data-testid="drawer-cpm-achieved">
+                <strong className="mono" data-testid="drawer-cpm-achieved">
                   {simulation.achievedBrl != null ? `${formatBrl(simulation.achievedBrl)}/1k` : "—"}
                 </strong>
               </div>
               <div className="tv-sim-metric">
-                <span className="tv-sim-label">Custo c/ milhas + taxas</span>
-                <strong className="num" data-testid="drawer-award-cost">
+                <span className="tv-sim-label">Milhas + taxas</span>
+                <strong className="mono" data-testid="drawer-award-cost">
                   {formatBrl(simulation.awardEffectiveCostBrl)}
                 </strong>
               </div>
               <div className="tv-sim-metric">
                 <span className="tv-sim-label">Tarifa em dinheiro</span>
-                <strong className="num">{formatBrl(simulation.cashReferenceBrl)}</strong>
+                <strong className="mono">{formatBrl(simulation.cashReferenceBrl)}</strong>
               </div>
               <div className="tv-sim-metric">
                 <span className="tv-sim-label">Economia líquida</span>
                 <strong
-                  className={`num ${
+                  className={`mono ${
                     simulation.savingsBrl != null && simulation.savingsBrl > 0
                       ? "is-pos"
                       : simulation.savingsBrl != null && simulation.savingsBrl < 0
@@ -369,11 +364,11 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             <dl className="tv-facts">
               <div>
                 <dt>Milhas necessárias</dt>
-                <dd className="num">{item.kind === "award" ? formatMiles(item.pricing.miles) : "—"}</dd>
+                <dd className="mono">{item.kind === "award" ? formatMiles(item.pricing.miles) : "—"}</dd>
               </div>
               <div>
                 <dt>Taxas convertidas (BRL)</dt>
-                <dd className="num">
+                <dd className="mono">
                   {item.pricing.taxesBrl != null ? formatBrl(item.pricing.taxesBrl) : "—"}
                   {item.pricing.taxesOriginal && item.pricing.taxesOriginal.currency !== "BRL"
                     ? ` (${item.pricing.taxesOriginal.currency} ${item.pricing.taxesOriginal.amount.toFixed(2)} · PTAX ${item.pricing.fxRateUsed?.toFixed(2) ?? "—"})`
@@ -382,7 +377,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
               </div>
               <div>
                 <dt>Voos / Operadora</dt>
-                <dd translate="no">
+                <dd className="mono" translate="no">
                   {item.flightNumbers.length > 0
                     ? item.flightNumbers.join(" + ")
                     : item.operatingCarriers.join(", ") || "—"}
@@ -390,7 +385,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
               </div>
               <div>
                 <dt>Assentos disponíveis</dt>
-                <dd className="num">{item.seatsAvailable ?? "Não informado"}</dd>
+                <dd className="mono">{item.seatsAvailable ?? "Não informado"}</dd>
               </div>
             </dl>
           </section>
@@ -399,14 +394,14 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
           <section className="tv-drawer-card" aria-label="Histórico de preço da rota">
             <div className="tv-history-head">
               <h3>Histórico recente ({item.kind === "award" ? "Milhas" : "Dinheiro"})</h3>
-              <span className="muted num">{historyChart?.points.length ?? 0} observações</span>
+              <span className="muted mono">{historyChart?.points.length ?? 0} obs.</span>
             </div>
 
             {historyChart && historyChart.points.length >= 2 ? (
               <>
                 <svg
                   className="tv-sparkline"
-                  viewBox="0 0 360 104"
+                  viewBox="0 0 360 96"
                   role="img"
                   aria-label={`Histórico de ${historyChart.points.length} amostras, mínimo ${
                     item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min)
@@ -415,7 +410,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                   <path d={historyChart.area} className="tv-spark-area" />
                   <path d={historyChart.path} className="tv-spark-line" />
                 </svg>
-                <div className="tv-history-stats num">
+                <div className="tv-history-stats mono">
                   <span>
                     Mín:{" "}
                     <strong>
@@ -445,7 +440,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             )}
           </section>
 
-          {/* Breakdown do Deal Score (recalculado ao vivo) */}
+          {/* Composição do Deal Score */}
           <section className="tv-drawer-card" aria-label="Composição do Deal Score">
             <h3>Composição do Deal Score ({liveScore.total}/100)</h3>
             <div className="tv-breakdown-list">
@@ -463,25 +458,25 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                   <span>{row.label}</span>
                   <div className="tv-bar-track" aria-hidden="true">
                     <div
-                      className="tv-bar-fill"
+                      className={`tv-bar-fill${isEmeraldScore ? " is-emerald" : ""}`}
                       style={{ width: `${Math.min(100, Math.round((row.value / row.max) * 100))}%` }}
                     />
                   </div>
-                  <span className="num">
+                  <span className="mono">
                     {row.value}/{row.max}
                   </span>
                 </div>
               ))}
               {liveScore.breakdown.penalties > 0 ? (
-                <p className="tv-penalty-note num">
-                  Penalidades aplicadas: -{liveScore.breakdown.penalties} pts (taxas elevadas ou cabine mista).
+                <p className="tv-penalty-note mono">
+                  Penalidades: -{liveScore.breakdown.penalties} pts (taxas elevadas ou cabine mista).
                 </p>
               ) : null}
             </div>
           </section>
 
-          {/* Botão Criar alerta no Telegram */}
-          <section className="tv-drawer-card tv-telegram-cta" aria-label="Alerta no Telegram">
+          {/* CTA Primário: Criar alerta no Telegram (Azul Cobalto) */}
+          <section className="tv-drawer-card" aria-label="Alerta no Telegram">
             <button
               type="button"
               className="btn btn-primary tv-telegram-btn"
@@ -503,7 +498,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                         href={alertState.deepLinkUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn btn-secondary"
+                        className="btn btn-secondary btn-sm"
                       >
                         Abrir no Telegram
                       </a>

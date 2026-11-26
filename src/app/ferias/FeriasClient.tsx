@@ -7,6 +7,7 @@ import { RoutePair } from "@/components/AirportInput";
 import { shortLabel } from "@/components/DatePicker";
 import { ago } from "@/components/FareBadges";
 import { brl } from "@/components/format";
+import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
 import type { FlexDay, FlexMonth, FlexResult, FlexWindow } from "@/core/flex/engine";
 import { airlineName } from "@/core/partners/partners";
@@ -184,26 +185,32 @@ export function FeriasClient() {
         <fieldset className="flex-field">
           <legend>Quando você pode viajar</legend>
           <div className="flex-months">
-            <label>
-              De
-              <select className="select" value={form.fromMonth} onChange={(e) => setForm({ ...form, fromMonth: e.target.value, toMonth: form.toMonth < e.target.value ? e.target.value : form.toMonth })}>
-                {months.map((m) => (
-                  <option key={m} value={m}>
-                    {monthName(m, "long")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Até
-              <select className="select" value={form.toMonth} onChange={(e) => setForm({ ...form, toMonth: e.target.value })}>
-                {months.filter((m) => m >= form.fromMonth && m <= monthAdd(form.fromMonth, 11)).map((m) => (
-                  <option key={m} value={m}>
-                    {monthName(m, "long")}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="field">
+              <label htmlFor="ferias-from-month">De</label>
+              <SelectPopover
+                id="ferias-from-month"
+                ariaLabel="Mês inicial"
+                value={form.fromMonth}
+                minWidth={154}
+                options={months.map((m) => ({ value: m, label: monthName(m, "long") }))}
+                onChange={(val) =>
+                  setForm({ ...form, fromMonth: val, toMonth: form.toMonth < val ? val : form.toMonth })
+                }
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="ferias-to-month">Até</label>
+              <SelectPopover
+                id="ferias-to-month"
+                ariaLabel="Mês final"
+                value={form.toMonth}
+                minWidth={154}
+                options={months
+                  .filter((m) => m >= form.fromMonth && m <= monthAdd(form.fromMonth, 11))
+                  .map((m) => ({ value: m, label: monthName(m, "long") }))}
+                onChange={(val) => setForm({ ...form, toMonth: val })}
+              />
+            </div>
           </div>
           <div className="chip-row">
             {[3, 6, 12].map((n) => (

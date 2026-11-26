@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { brl2, int } from "@/components/format";
+import { SelectPopover } from "@/components/ui/SelectPopover";
 import { PROGRAMS, programName, routesFrom } from "@/core/miles/programs";
 import { compareMilesVsCash, purchaseCostPerThousand, simulateTransfer } from "@/core/miles/simulator";
 import { activeTransferBonuses, SAMPLE_PROMOTIONS } from "@/core/promotions";
@@ -70,40 +71,32 @@ export function SimulatorClient() {
         <div className="form-grid">
           <div className="field">
             <label htmlFor="t-from">De</label>
-            <select
+            <SelectPopover
               id="t-from"
-              className="select"
+              ariaLabel="Programa de origem"
               value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
-                setTo(routesFrom(e.target.value)[0]?.to ?? "");
+              minWidth={160}
+              options={banks.map((p) => ({ value: p.id, label: p.name }))}
+              onChange={(val) => {
+                setFrom(val);
+                setTo(routesFrom(val)[0]?.to ?? "");
                 setBonus(null);
               }}
-            >
-              {banks.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            />
           </div>
           <div className="field">
             <label htmlFor="t-to">Para</label>
-            <select
+            <SelectPopover
               id="t-to"
-              className="select"
-              value={route?.to}
-              onChange={(e) => {
-                setTo(e.target.value);
+              ariaLabel="Programa de destino"
+              value={route?.to ?? ""}
+              minWidth={160}
+              options={destinations.map((r) => ({ value: r.to, label: programName(r.to) }))}
+              onChange={(val) => {
+                setTo(val);
                 setBonus(null);
               }}
-            >
-              {destinations.map((r) => (
-                <option key={r.to} value={r.to}>
-                  {programName(r.to)}
-                </option>
-              ))}
-            </select>
+            />
           </div>
           <NumField id="t-pts" label="Pontos" value={points} onChange={setPoints} />
           <NumField id="t-cost" label="Custo dos pontos" suffix="R$/mil" value={srcCost} onChange={setSrcCost} />
@@ -134,9 +127,7 @@ export function SimulatorClient() {
             </div>
             <div>
               <span className="label">Custo do milheiro</span>
-              <span className="stat num" style={{ color: "var(--accent)" }}>
-                {brl2(transfer.costPerThousand)}
-              </span>
+              <span className="stat num">{brl2(transfer.costPerThousand)}</span>
             </div>
           </div>
         )}
@@ -154,9 +145,7 @@ export function SimulatorClient() {
         <div className="result-row">
           <div>
             <span className="label">Custo do milheiro</span>
-            <span className="stat num" style={{ color: "var(--accent)" }}>
-              {brl2(buyCost)}
-            </span>
+            <span className="stat num">{brl2(buyCost)}</span>
           </div>
         </div>
       </section>
