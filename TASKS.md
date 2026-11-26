@@ -42,12 +42,12 @@ Acompanhamento de execução ponta a ponta do MVP v2 (`travel-vision`: Monitor D
 ---
 
 ## FASE 4 — Frontend "Explorar", Simulador de CPM e QA Real
-- [ ] Carregar skills obrigatórias (`ui-ux-pro-max`, `vercel-react-best-practices`, `vercel-composition-patterns`, `web-design-guidelines`, `flight-cpm-engine`, `agent-browser`, `verification-before-completion`)
-- [ ] Conectar `/explorar` (e cliente HTTP tipado) a `/api/explore` com tabela densa responsiva
-- [ ] Implementar filtros multi-IATA (ex.: `VIX`, `GRU`, `GIG`), filtro de Deal Score mínimo `75` (com toggle/slider), filtros de cabine/programa/veredito
-- [ ] Implementar coluna **"Milhas vs. Dinheiro"** com badge de veredito (`VALE MILHAS` / `VALE DINHEIRO` / `AGUARDAR`) e Deal Score visual
-- [ ] Implementar drawer lateral com histórico de preço da rota, slider em tempo real de custo do milheiro (recalculando CPM, economia e veredito ao vivo) e botão **"Criar alerta no Telegram"** (integrado a `/api/alerts` / deep link)
-- [ ] Implementar estados claros na UI para `PROVIDER_ERROR`, `NO_RESULTS`, dados sintéticos (`mock`) e idade do cache (`cacheAgeSec` / última atualização)
-- [ ] Subir o app localmente com `PROVIDER_MODE=mock` e validar filtros multi-IATA, filtro Deal Score ≥ 75, drawer, slider CPM e console limpo usando `agent-browser`
-- [ ] Rodar `npm run typecheck`, `npm test` e `npm run build` 100% verdes
-- [ ] Commit local: `feat(ui): upgrade explore table, CPM simulator drawer and telegram link`
+- [x] Carregar skills obrigatórias (`ui-ux-pro-max`, `vercel-react-best-practices`, `vercel-composition-patterns`, `web-design-guidelines`, `flight-cpm-engine`, `agent-browser`, `verification-before-completion`)
+- [x] Conectar `/explorar` (e cliente HTTP tipado `src/lib/exploreApi.ts`) a `/api/explore` com tabela densa responsiva
+- [x] Implementar filtros multi-IATA (ex.: `VIX`, `GRU`, `GIG` + input livre), filtro de Deal Score mínimo `75` (toggle 1 clique + seletor), filtros de cabine/programa/veredito/diretos sincronizados na URL
+- [x] Implementar coluna **"Milhas vs. Dinheiro"** com badge de veredito (`VALE MILHAS` / `VALE DINHEIRO` / `AGUARDAR`) e Deal Score visual (`0–100`)
+- [x] Implementar drawer lateral (`ExploreDealDrawer.tsx`) com histórico de preço SVG, slider em tempo real de custo do milheiro (recalculando CPM, economia e veredito ao vivo) e botão **"Criar alerta no Telegram"** (integrado a `/api/alerts` + `/api/telegram/link`)
+- [x] Implementar estados claros na UI para `PROVIDER_ERROR`, `NO_RESULTS`, dados sintéticos (`PROVIDER_MODE=mock`) e idade do cache (`cacheAgeSec`)
+- [x] Subir o app localmente com `PROVIDER_MODE=mock` e validar filtros multi-IATA, filtro Deal Score ≥ 75, drawer, slider CPM (flip `VALE MILHAS` → `VALE DINHEIRO`), criação de alerta Telegram, estado `PROVIDER_ERROR` e console limpo (`0` erros) no navegador real
+- [x] Rodar `npm run typecheck`, `npm test` (124 passed, 4 PG skipped) e `npm run build` 100% verdes
+- [x] Commit local: `feat(ui): upgrade explore table, CPM simulator drawer and telegram link`

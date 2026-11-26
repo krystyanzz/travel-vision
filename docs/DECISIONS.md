@@ -79,3 +79,12 @@ Este documento registra decisões técnicas tomadas autonomamente durante a evol
 - Rascunhos persistentes contêm somente as preferências validadas. A migração `0002` aplica RLS e exclusão em cascata. O identificador do rascunho se torna o identificador público da regra para que confirmações concorrentes criem um único alerta.
 - Os rascunhos do Telegram exibem o progresso da interpretação e o bot confirma com uma mensagem permanente. Em modo real, o parser pode enviar o pedido a um provedor de Structured Outputs. Em mock, ou na ausência de um resultado válido da IA, o parser usa as regras PT-BR.
 - A entrega reutiliza a reserva de notificações da Fase 2. Uma resposta `403` revoga o vínculo. Uma resposta `429` adia novas tentativas e `409` encerra o polling. A tabela usa blocos da Bot API 10.2, com espaçamento compacto em 10.3 e HTML como fallback. [Changelog da Bot API](https://core.telegram.org/bots/api-changelog)
+
+---
+
+## ADR-009 — UI Explorar v2, Zero Dependências Extras e QA de Navegador na Fase 4
+- **Data:** 2026-11-26
+- **Decisão:**
+  - Implementar o monitor de `/explorar` (`ExploreMonitorClient`, `ExploreDealDrawer`, `exploreHelpers`, `exploreApi`, `explore-monitor.css`) reutilizando 100% os design tokens CSS existentes (`src/app/globals.css`), `benchmarkForProgram`/`round2` de `src/core/cpm/` e SVG inline acessível para histórico de preço — **zero novas dependências de UI**.
+  - Preservar o mapa de rotas (`RouteMapClient`) e o mapa de parceiros (`PartnerExplorer`) abaixo do monitor em `/explorar`, mantendo 100% de retrocompatibilidade com a v1.
+  - Como o CLI global `agent-browser` não estava instalado na máquina, a validação real de navegador (DOM, cliques multi-IATA `VIX`/`GRU`/`GIG`, filtro `Deal Score ≥ 75`, abertura do drawer, gráfico SVG, movimento do slider de CPM de R$ 15 → R$ 95 invertendo o veredito de `VALE MILHAS` para `VALE DINHEIRO`, criação real de alerta em `POST /api/alerts`, simulação de `PROVIDER_ERROR` e console com 0 erros) foi executada diretamente no navegador integrado do T3 Code (`preview_*` sobre Chromium real).
