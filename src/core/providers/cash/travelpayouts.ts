@@ -1,0 +1,170 @@
+import { z } from "zod";
+import {
+  httpsUrlSchema,
+  iataSchema,
+  normalizedCashFareSchema,
+  type NormalizedCashFare,
+  type ProviderComplianceMeta,
+  type ProviderFetchResult,
+  type ProviderQuery,
+} from "../../contracts";
+import { BaseCashProvider, ProviderHttp, providerSuccess, type ProviderOptions } from "../base";
+
+const tpRowSchema = z.object({
+  origin: iataSchema.optional(),
+  destination: iataSchema.optional(),
+  origin_airport: iataSchema.optional(),
+  destination_airport: iataSchema.optional(),
+  price: z.number().positive(),
+  airline: z.string().min(1).optional(),
+  flight_number: z.union([z.string(), z.number()]).optional(),
+  departure_at: z.string().min(10),
+  transfers: z.number().int().nonnegative().optional(),
+  duration: z.number().int().positive().optional(),
+  duration_to: z.number().int().positive().optional(),
+  link: z.string().min(1).optional(),
+});
+
+const tpResponseSchema = z.object({
+  success: z.boolean(),
+  data: z.array(tpRowSchema).optional(),
+  error: z.string().optional(),
+  currency: z.string().optional(),
+});
+
+export interface TravelpayoutsProviderOptions extends ProviderOptions {
+  marker?: string;
+}
+
+/**
+ * Adapter oficial Travelpayouts / Aviasales Data API v3 (`prices_for_dates`).
+ * Gratuito via programa de afiliados (60–600 req/min em tarifas reais cacheadas, classe econômica).
+ * Usa X-Access-Token no header para nunca expor credenciais na URL.
+ */
+export class TravelpayoutsCashProvider extends BaseCashProvider {
+  readonly id = "travelpayouts";
+  readonly compliance: ProviderComplianceMeta = {
+    accessMethod: "partner_api",
+    complianceStatus: "licensed_api",
+    requiresUserCredentials: false,
+    termsUrl: "https://support.travelpayouts.com/hc/en-us/articles/203956163-Aviasales-Data-API",
+  };
+  private readonly http: ProviderHttp;
+  private readonly apiKey?: string;
+  private readonly marker?: string;
+
+  constructor(options: TravelpayoutsProviderOptions = {}) {
+    super();
+    this.apiKey = options.apiKey?.trim() || undefined;
+    this.marker = options.marker?.trim() || undefined;
+    this.http = new ProviderHttp(this, {
+      dailyLimit: 500,
+      requestsPerMinute: 30,
+      ...options,
+      apiKey: this.apiKey,
+    });
+  }
+
+  async fetchFares(query: ProviderQuery): Promise<ProviderFetchResult<NormalizedCashFare>> {
+    // O endpoint v3/prices_for_dates da Aviasales retorna apenas tarifas de classe econômica.
+    // Evita desperdício de cota e nunca rotula econômica como executiva/primeira.
+    if (query.cabin !== "economy") {
+      return providerSuccess(this.id, this.http.now(), [], 0, true);
+    }
+
+    const url = new URL("https://api.travelpayouts.com/aviasales/v3/prices_for_dates");
+    url.search = new URLSearchParams({
+      origin: query.origin,
+      destination: query.destination,
+      departure_at: query.departDate,
+      one_way: "true",
+      sorting: "price",
+      unique: "false",
+      limit: "30",
+      currency: "brl",
+    }).toString();
+
+    const response = await this.http.get(
+      url,
+      {
+        headers: {
+          "X-Access-Token": this.apiKey ?? "",
+          Accept: "application/json",
+        },
+      },
+      query.tier,
+    );
+    return this.handleResponse(query, response);
+  }
+
+  private handleResponse(
+    query: ProviderQuery,
+    response: Awaited<ReturnType<ProviderHttp["get"]>>,
+  ): ProviderFetchResult<NormalizedCashFare> {
+    if ("status" in response) return response;
+
+    const parsed = tpResponseSchema.safeParse(response.body);
+    if (!parsed.success || !parsed.data.success) {
+      return this.http.error("SCHEMA_MISMATCH", 1);
+    }
+
+    const rows = parsed.data.data ?? [];
+    const observedAt = this.http.now().toISOString();
+    const fares: NormalizedCashFare[] = [];
+
+    for (const row of rows) {
+      const origin = (row.origin_airport ?? row.origin ?? "").toUpperCase();
+      const destination = (row.destination_airport ?? row.destination ?? "").toUpperCase();
+      const departDate = row.departure_at.slice(0, 10);
+
+      if (origin !== query.origin || destination !== query.destination || departDate !== query.departDate) {
+        continue;
+      }
+
+      const carrier = row.airline?.trim().toUpperCase();
+      const flightNum =
+        carrier && row.flight_number != null && String(row.flight_number).trim()
+          ? `${carrier}${String(row.flight_number).trim()}`
+          : null;
+      const durationMin = row.duration_to ?? row.duration;
+      const rawLink = row.link?.startsWith("/")
+        ? `https://www.aviasales.com${row.link}${
+            this.marker ? `${row.link.includes("?") ? "&" : "?"}marker=${encodeURIComponent(this.marker)}` : ""
+          }`
+        : undefined;
+      const deepLink = rawLink && httpsUrlSchema.safeParse(rawLink).success ? rawLink : undefined;
+
+      const candidate = normalizedCashFareSchema.safeParse({
+        kind: "cash",
+        providerId: this.id,
+        sourceKey: [
+          origin,
+          destination,
+          row.departure_at,
+          carrier ?? "XX",
+          flightNum ?? "",
+          row.transfers ?? "u",
+          row.price,
+        ].join("|"),
+        origin,
+        destination,
+        departDate,
+        cabin: "economy",
+        price: { amount: row.price, currency: "BRL" },
+        flightNumbers: flightNum ? [flightNum] : [],
+        operatingCarriers: carrier ? [carrier] : [],
+        stops: row.transfers,
+        durationMin,
+        deepLink,
+        availability: "unconfirmed",
+        isSynthetic: false,
+        observedAt,
+      });
+
+      if (!candidate.success) return this.http.error("SCHEMA_MISMATCH", 1);
+      fares.push(candidate.data);
+    }
+
+    return providerSuccess(this.id, this.http.now(), fares, 1, true);
+  }
+}

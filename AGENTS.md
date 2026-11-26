@@ -148,7 +148,7 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | `SEATS_AERO_PRODUCTION_APPROVED` | Condicional | `feat/monitoring-engine` | Defina `"true"` somente com aprovação escrita da Seats.aero para uso em produção. |
 | `SEATS_AERO_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas à Partner API (padrão `200`). |
 | **Provider Adapters — Cash (Dinheiro)** | | | |
-| `CASH_PROVIDER_DRIVER` | Não | `feat/monitoring-engine` | `searchapi` \| `serpapi` \| `flightpowers` \| `mock`. |
+| `CASH_PROVIDER_DRIVER` | Não | `feat/monitoring-engine` | `travelpayouts` \| `searchapi` \| `serpapi` \| `flightpowers` \| `mock`. |
 | `SEARCHAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SearchApi (Google Flights). |
 | `SERPAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SerpApi (Google Flights — já usada na v1). |
 | `SERPAPI_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário SerpApi (padrão `8`). |

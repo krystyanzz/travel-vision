@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { SeatsAeroProvider } from "./award/seatsAero";
 import { GoogleFlightsProvider } from "./cash/googleFlights";
+import { TravelpayoutsCashProvider } from "./cash/travelpayouts";
 import { MockFlightProvider } from "./mock/mockFlightProvider";
 import { createProviders } from "./registry";
 const query = { origin: "GRU", destination: "LIS", departDate: "2027-03-10", cabin: "business" } as const;
@@ -131,4 +132,94 @@ it("accepts the known SerpApi empty message and rejects other upstream errors", 
   const provider = new GoogleFlightsProvider("serpapi", { apiKey: "test", fetcher });
   expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", complete: true });
   expect(await provider.fetchFares(query)).toMatchObject({ status: "PROVIDER_ERROR", errorCode: "SCHEMA_MISMATCH" });
+});
+
+it("normalizes Travelpayouts economy fares, appends affiliate marker and sends X-Access-Token header", async () => {
+  const economyQuery = { ...query, cabin: "economy" as const };
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    success: true,
+    currency: "brl",
+    data: [
+      {
+        origin_airport: "GRU",
+        destination_airport: "LIS",
+        price: 3420,
+        airline: "tp",
+        flight_number: 88,
+        departure_at: "2027-03-10T22:15:00-03:00",
+        transfers: 0,
+        duration_to: 585,
+        link: "/search/GRU1003LIS1",
+      },
+      {
+        // Outro dia retornado no cache: deve ser ignorado sem falhar
+        origin_airport: "GRU",
+        destination_airport: "LIS",
+        price: 3100,
+        airline: "tp",
+        departure_at: "2027-03-11T22:15:00-03:00",
+        transfers: 0,
+      },
+    ],
+  }));
+  const provider = new TravelpayoutsCashProvider({ apiKey: "tp_token_123", marker: "424242", fetcher });
+  const result = await provider.fetchFares(economyQuery);
+  expect(result).toMatchObject({
+    status: "OK",
+    providerId: "travelpayouts",
+    apiCallsUsed: 1,
+    fares: [
+      {
+        origin: "GRU",
+        destination: "LIS",
+        departDate: "2027-03-10",
+        cabin: "economy",
+        price: { amount: 3420, currency: "BRL" },
+        flightNumbers: ["TP88"],
+        operatingCarriers: ["TP"],
+        stops: 0,
+        durationMin: 585,
+        deepLink: "https://www.aviasales.com/search/GRU1003LIS1?marker=424242",
+        availability: "unconfirmed",
+        isSynthetic: false,
+      },
+    ],
+  });
+  expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({ "X-Access-Token": "tp_token_123" });
+});
+
+it("returns zero-call NO_RESULTS for non-economy Travelpayouts queries and handles empty/error payloads", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ success: true, data: [] }))
+    .mockResolvedValueOnce(Response.json({ success: false, error: "Invalid token" }))
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "90" } }));
+  const provider = new TravelpayoutsCashProvider({ apiKey: "tp_token_123", fetcher });
+
+  // Executiva não consome cota
+  expect(await provider.fetchFares(query)).toMatchObject({ status: "NO_RESULTS", apiCallsUsed: 0, complete: true });
+  expect(fetcher).not.toHaveBeenCalled();
+
+  // Econômica sem resultados => NO_RESULTS (não PROVIDER_ERROR)
+  const eco = { ...query, cabin: "economy" as const };
+  expect(await provider.fetchFares(eco)).toMatchObject({ status: "NO_RESULTS", apiCallsUsed: 1, complete: true });
+  expect(await provider.fetchFares(eco)).toMatchObject({ status: "PROVIDER_ERROR", errorCode: "SCHEMA_MISMATCH" });
+  expect(await provider.fetchFares(eco)).toMatchObject({ status: "PROVIDER_ERROR", errorCode: "RATE_LIMITED", retryAfterSec: 90 });
+});
+
+it("wires TravelpayoutsCashProvider in live registry explicitly and via TRAVELPAYOUTS_TOKEN auto-detection", () => {
+  const explicit = createProviders({
+    PROVIDER_MODE: "live",
+    AWARD_PROVIDER: "mock",
+    CASH_PROVIDER_DRIVER: "travelpayouts",
+    TRAVELPAYOUTS_TOKEN: "tp_live",
+  });
+  expect(explicit.cash.id).toBe("travelpayouts");
+  expect(explicit.award.id).toBe("award_unconfigured");
+
+  const inferred = createProviders({
+    PROVIDER_MODE: "live",
+    AWARD_PROVIDER: "mock",
+    TRAVELPAYOUTS_TOKEN: "tp_live",
+  });
+  expect(inferred.cash.id).toBe("travelpayouts");
 });
