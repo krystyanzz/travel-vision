@@ -449,9 +449,13 @@ export function parse(text: string, ctx: ParseContext): Parsed {
     (awaiting === "destino" && !!out.destination && !out.origin) ||
     ((awaiting === "data" || awaiting === "periodo") && !!(out.departDate || out.dateWindow || out.period || out.duration) && !out.origin && !out.destination);
   const shortTweak = !hits.length && gotSomething && tokens.length <= 6;
+  // disse só a volta depois da janela presumida: falta a ida (como quando a volta vem na primeira mensagem)
+  let askDeparture = false;
   if (prev && !newTopic && (followMarker || shortTweak || answeredPending)) {
     out.followUp = true;
     const newTime = !!(out.departDate || out.period || out.dateWindow);
+    const presumedWindow = prev.assumed.includes(NEXT_MONTHS_ASSUMED);
+    askDeparture = presumedWindow && !newTime && !!out.returnDate;
     const explicitOrigin = !!out.origin;
     out.origin ??= prev.origin;
     out.originFromHome = !explicitOrigin && prev.originFromHome && out.origin === prev.origin;
@@ -460,16 +464,22 @@ export function parse(text: string, ctx: ParseContext): Parsed {
       out.departDate = prev.departDate;
       out.returnDate ??= prev.returnDate;
       out.period = prev.period;
-      out.dateWindow = prev.dateWindow;
-      // a janela presumida continua presumida (e avisada) até o cliente dizer outra data
-      if (prev.assumed.includes(NEXT_MONTHS_ASSUMED)) out.assumed.push(NEXT_MONTHS_ASSUMED);
+      // a janela presumida continua presumida (e avisada) até o cliente dizer outra data; só a volta não cabe
+      // nela (as férias flexíveis descartariam a volta sem avisar), então ela sai e a ida é perguntada
+      if (!askDeparture) {
+        out.dateWindow = prev.dateWindow;
+        if (presumedWindow) out.assumed.push(NEXT_MONTHS_ASSUMED);
+      }
     }
+    // respondeu a ida que faltava: a volta que o cliente já tinha dito continua valendo
+    if (out.departDate && !out.returnDate && !prev.departDate && prev.returnDate && out.departDate <= prev.returnDate) out.returnDate = prev.returnDate;
     // trocou a época de uma busca com datas: mantém a duração da viagem anterior
     if (newTime && !out.departDate && !out.duration && prev.departDate && prev.returnDate) {
       const days = Math.round((Date.parse(prev.returnDate) - Date.parse(prev.departDate)) / 86_400_000);
       out.duration = { min: days, max: days };
     }
-    out.duration ??= prev.duration;
+    // só ida não tem tempo de estadia; e a duração da busca anterior sai junto com a janela presumida
+    if (out.tripType !== "ida" && !askDeparture) out.duration ??= prev.duration;
     out.tripType ??= out.returnDate ? "ida_e_volta" : prev.tripType;
     out.directOnly ||= prev.directOnly;
     out.maxPrice ??= prev.maxPrice;
@@ -495,7 +505,7 @@ export function parse(text: string, ctx: ParseContext): Parsed {
       out.dateWindow = { from: from < today ? today : from, to: iso(ly, lm, lastDay(ly, lm)) };
     }
   } else if (out.duration || kw.cheapest) out.intent = "ferias";
-  else if (kw.priceAsk || out.destination) out.intent = out.destination && prev?.intent && out.followUp ? prev.intent : "buscar";
+  else if (kw.priceAsk || out.destination) out.intent = out.destination && prev?.intent && out.followUp && !askDeparture ? prev.intent : "buscar";
   else if (out.followUp && prev) out.intent = prev.intent;
   else if (hits.length) out.intent = "buscar"; // só a cidade ("voos de vitória"): pergunta o resto
 
@@ -521,6 +531,9 @@ export function parse(text: string, ctx: ParseContext): Parsed {
     else {
       out.dateWindow = { from: today, to: addMonthsToDay(today, NEXT_MONTHS) };
       out.assumed.push(NEXT_MONTHS_ASSUMED);
+      // ida e volta sem data: o dia mais barato só serve a quem vai só de ida; aqui são as melhores janelas de ida e
+      // volta nesses meses (férias flexíveis, 14 a 21 dias), o mesmo caminho de "ida e volta pra lisboa em janeiro"
+      if (out.tripType === "ida_e_volta") out.intent = "ferias";
     }
   }
   if (out.intent === "ferias") {

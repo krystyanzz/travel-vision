@@ -213,4 +213,10 @@ export const CORPUS: [string, Expect, string?][] = [
   ["voo direto pra salvador", { i: "buscar", d: "SSA", dir: true, jan: "2026-11-05..2027-02-05", falta: "" }],
   ["e pra Porto?", { i: "buscar", d: "OPO", jan: "2026-11-05..2027-02-05", seg: true }, "passagem pra lisboa"],
   ["em janeiro", { i: "buscar", d: "LIS", jan: "2027-01-01..2027-01-31", seg: true }, "passagem pra lisboa"],
+  // ida e volta sem data: férias flexíveis sobre a mesma janela (14 a 21 dias), como "ida e volta pra miami em janeiro"
+  ["passagem ida e volta pra lisboa", { i: "ferias", d: "LIS", jan: "2026-11-05..2027-02-05", dur: "14-21", tipo: "ida_e_volta", falta: "" }],
+  ["milhas ida e volta pra lisboa", { i: "ferias", d: "LIS", jan: "2026-11-05..2027-02-05", dur: "14-21", falta: "" }],
+  ["e só ida?", { i: "buscar", d: "LIS", jan: "2026-11-05..2027-02-05", dur: "", tipo: "ida", seg: true }, "passagem ida e volta pra lisboa"],
+  // só a volta depois da janela presumida: pergunta a ida (a janela presumida sai), como na mensagem única
+  ["e a volta dia 30/01?", { i: "buscar", d: "LIS", volta: "2027-01-30", jan: "", dur: "", falta: "data", seg: true }, "passagem pra lisboa"],
 ];

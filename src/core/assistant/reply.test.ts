@@ -78,6 +78,46 @@ describe("assistente: respostas", () => {
     expect(dec.refresh?.url).toBe("/api/calendario?de=GRU&para=LIS&meses=2026-12&atualizar=1");
   });
 
+  it("sem data e só direto: o dia mais barato da janela é o de voo direto, nunca uma tarifa com escala", async () => {
+    const store = storeWith([
+      cashFare("VIX", "SSA", "2026-12-10", 380, { carrier: "G3", flightNumbers: "G31234+G31500", stops: 1, durationMin: 250 }),
+      cashFare("VIX", "SSA", "2026-12-12", 520, { carrier: "G3", flightNumbers: "G31236", durationMin: 110 }),
+    ]);
+    const r = await buildReply(store, parse("voo direto pra salvador", ctx), { now });
+    expect(r.summary).toContain("só direto");
+    expect(r.text).toMatch(/^O dia mais barato para ir de Vitória a Salvador em voo direto entre sex, 27\/11 e sáb, 27\/02 é sáb, 12\/12: a partir de R\$\s?520 só ida\.$/);
+    expect(r.cards.map((c) => [c.title, c.subtitle])).toEqual([["sáb, 12/12", "menor preço do dia em voo direto, só ida"]]);
+  });
+
+  it("sem data e com teto: respeita o teto; sem nenhum dia dentro dele, mostra o menor preço dizendo que passa do teto", async () => {
+    const within = await buildReply(gruLisNext3Months(), parse("passagem pra Lisboa até R$ 2.000", gru), { now });
+    expect(within.text).toMatch(/é qua, 20\/01: a partir de R\$\s?1\.992 só ida\.$/);
+    expect(within.cards.map((c) => c.title)).toEqual(["qua, 20/01"]);
+
+    const above = await buildReply(gruLisNext3Months(), parse("passagem pra Lisboa até R$ 1.500", gru), { now });
+    expect(above.text).toMatch(/^Entre sex, 27\/11 e sáb, 27\/02, não achei dia por até R\$\s?1\.500 para ir de São Paulo a Lisboa: o mais barato é qua, 20\/01, a partir de R\$\s?1\.992 só ida\.$/);
+    expect(above.cards.map((c) => c.title)).toEqual(["qua, 20/01", "ter, 15/12"]);
+  });
+
+  it("sem data e em executiva: usa só tarifas dessa cabine; sem nenhuma, diz que ainda não tem em vez de mostrar a econômica", async () => {
+    const none = await buildReply(gruLisNext3Months(), parse("executiva pra Lisboa", gru), { now });
+    expect(none.text).toBe("Ainda não tenho preço real para Lisboa na executiva entre sex, 27/11 e sáb, 27/02.");
+    expect(none.cards).toEqual([]);
+
+    const store = storeWith([cashFare("GRU", "LIS", "2026-12-15", 2348), cashFare("GRU", "LIS", "2027-01-10", 9800, { cabin: "business" })]);
+    const business = await buildReply(store, parse("executiva pra Lisboa", gru), { now });
+    expect(business.text).toMatch(/^O dia mais barato para ir de São Paulo a Lisboa na executiva entre sex, 27\/11 e sáb, 27\/02 é dom, 10\/01: a partir de R\$\s?9\.800 só ida\.$/);
+  });
+
+  it("só com a volta: pergunta o dia da ida e sugere dias antes da volta", async () => {
+    const r = await buildReply(openStore(":memory:"), parse("passagem pra lisboa voltando dia 20/12", gru), { now });
+    expect(r.text).toBe("Qual é o dia da ida? A volta fica em 20/12.");
+    expect(r.suggestions).toEqual(["dia 6/12", "dia 13/12"]);
+    // volta perto demais: nenhuma sugestão cai no passado
+    const soon = await buildReply(openStore(":memory:"), parse("passagem pra lisboa voltando dia 1/12", gru), { now });
+    expect(soon.suggestions).toEqual([]);
+  });
+
   it("milheiro: R$ 35 com 80% de bônus dá R$ 19,44", async () => {
     const t = "quanto vale meu milheiro se paguei R$ 35 com 80% de bônus?";
     const r = await buildReply(openStore(":memory:"), parse(t, ctx), { rawText: t, now });
@@ -141,6 +181,20 @@ describe("assistente: ponto de equilíbrio milhas × dinheiro", () => {
     expect(allText(r).match(/milheiro de referência/g)).toHaveLength(1);
   });
 
+  it("data só de ida: compara com as taxas de um trecho só", async () => {
+    const r = await buildReply(storeWith([cashFare("GRU", "LIS", "2026-12-15", 2348)]), parse("GRU pra Lisboa dia 15/12", gru), { now });
+    expect(r.text).toMatch(/A mais barata: R\$\s?2\.348 \(/);
+    // (R$ 2.348 − R$ 900) × 1.000 ÷ R$ 42 = 34.476 milhas
+    expect(r.milesRef).toMatch(/Com o milheiro de referência da TAP Miles&Go \(R\$\s42\) e ~R\$\s900 de taxas, o resgate só compensa abaixo de ~34 mil milhas por trecho\.$/);
+  });
+
+  it("programa citado: a faixa típica é a do programa que o cliente citou (rotulada se for de outra cabine), não a de outro", async () => {
+    const r = await buildReply(gruLisNext3Months(), parse("latam pass pra lisboa", gru), { now });
+    expect(r.text).toMatch(/^Em milhas \(executiva\), a referência é de 180\.000 a 450\.000 milhas por trecho pelo programa LATAM Pass/);
+    // faixa de executiva × preço de econômica: não há ponto de equilíbrio para mostrar
+    expect(allText(r)).not.toMatch(/TAP Miles&Go|milheiro de referência/);
+  });
+
   it("ida e volta: compara com as taxas dos dois trechos e dá o teto por trecho", async () => {
     const store = storeWith([cashFare("GRU", "LIS", "2026-12-15", 2348), cashFare("LIS", "GRU", "2027-01-10", 2100, { flightNumbers: "TP81" })]);
     const r = await buildReply(store, parse("GRU pra Lisboa de 15/12 a 10/01", gru), { now });
@@ -178,5 +232,45 @@ describe("assistente: ponto de equilíbrio milhas × dinheiro", () => {
     const fromVix = await buildReply(storeWith([cashFare("VIX", "LIS", "2026-12-15", 2600)]), parse("passagem pra Lisboa", ctx), { now });
     expect(fromVix.milesRef).toMatch(/TAP Miles&Go/);
     expect(allText(fromVix)).not.toMatch(/milheiro de referência|não compensa/);
+  });
+});
+
+describe("assistente: ida e volta sem data (hoje: sexta, 27/11/2026)", () => {
+  /** GRU ⇄ Lisboa para 14 a 21 dias. A ida mais barata (28/02, voltando 14/03) cai um dia depois dos próximos 3 meses. */
+  const gruLisRoundTrips = () =>
+    storeWith([
+      cashFare("GRU", "LIS", "2026-12-15", 2348), cashFare("GRU", "LIS", "2027-01-20", 1992), cashFare("GRU", "LIS", "2027-02-28", 1400),
+      cashFare("LIS", "GRU", "2027-01-05", 1900, { flightNumbers: "TP81" }), cashFare("LIS", "GRU", "2027-02-05", 2100, { flightNumbers: "TP81" }),
+      cashFare("LIS", "GRU", "2027-03-14", 1500, { flightNumbers: "TP81" }),
+    ]);
+
+  it("responde a melhor janela de ida e volta dos próximos 3 meses, nunca um preço só de ida", async () => {
+    const r = await buildReply(gruLisRoundTrips(), parse("passagem ida e volta pra lisboa", gru), { now });
+    expect(r.parsed.intent).toBe("ferias");
+    expect(r.question).toBeNull();
+    expect(r.summary).toBe("Entendi: São Paulo (GRU) → Lisboa (LIS) · entre 27/11 e 27/02 · ficando 14 a 21 dias");
+    expect(r.assumptions).toMatch(/próximos 3 meses, de 14 a 21 dias/);
+    expect(r.text).toMatch(/^A melhor janela que encontrei para ficar 14 a 21 dias em Lisboa é qua, 20\/01 → sex, 5\/02 \(16 dias\): R\$\s?4\.092 ida e volta, TAP Air Portugal\.$/);
+    expect(allText(r)).not.toMatch(/só ida/);
+    // a ida de 28/02, a mais barata, fica fora da janela de 27/11 a 27/02
+    expect(r.cards.map((c) => c.title)).toEqual(["qua, 20/01 → sex, 5/02", "ter, 15/12 → ter, 5/01"]);
+    // (R$ 4.092 − 2 × R$ 900) × 1.000 ÷ R$ 42 = 54.571 milhas nos dois trechos → ~27 mil por trecho
+    expect(r.milesRef).toMatch(/e ~R\$\s900 de taxas por trecho, resgatar a ida e volta só compensa abaixo de ~27 mil milhas por trecho\.$/);
+    expect(allText(r).match(/milheiro de referência/g)).toHaveLength(1);
+  });
+
+  it("quem pediu milhas lê a referência, o preço de ida e volta e o ponto de equilíbrio por trecho no texto", async () => {
+    const r = await buildReply(gruLisRoundTrips(), parse("milhas ida e volta pra lisboa", gru), { now });
+    expect(r.milesRef).toBeNull();
+    expect(r.text).toMatch(/^Em milhas, a referência é de 22\.000 a 60\.000 milhas por trecho pelo programa TAP Miles&Go/);
+    expect(r.text).toMatch(/R\$\s?4\.092 ida e volta, TAP Air Portugal\. Com o milheiro de referência da TAP Miles&Go \(R\$\s42\) e ~R\$\s900 de taxas por trecho, resgatar a ida e volta só compensa abaixo de ~27 mil milhas por trecho\.$/);
+    expect(r.text).not.toMatch(/só ida/);
+  });
+
+  it("em executiva, avisa que o preço por período é o menor de qualquer cabine", async () => {
+    const r = await buildReply(gruLisRoundTrips(), parse("executiva ida e volta pra lisboa", gru), { now });
+    expect(r.parsed.intent).toBe("ferias");
+    expect(r.text).toMatch(/R\$\s?4\.092 ida e volta, TAP Air Portugal \(menor preço em qualquer cabine, não só na executiva\)\.$/);
+    expect(allText(r)).not.toMatch(/milheiro de referência|não compensa/);
   });
 });

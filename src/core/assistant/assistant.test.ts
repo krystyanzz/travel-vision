@@ -158,11 +158,58 @@ describe("assistente: pedido sem data (hoje: sexta, 27/11/2026)", () => {
     expect(p.assumed).not.toContain("próximos 3 meses");
   });
 
-  it("só com a data de volta, não inventa a ida: pergunta", () => {
+  it("só com a data de volta, não inventa a ida: pergunta a ida e guarda a volta para a resposta", () => {
     const p = parse("passagem pra lisboa voltando dia 20/12", { today, home: "GRU" });
     expect(p.returnDate).toBe("2026-12-20");
     expect(p.dateWindow).toBeNull();
     expect(p.missing).toEqual(["data"]);
+    expect(nextQuestion(p)?.text).toBe("Qual é o dia da ida? A volta fica em 20/12.");
+    const next = parse("dia 10/12", { today, home: "GRU", previous: p });
+    expect([next.departDate, next.returnDate, next.tripType, next.missing]).toEqual(["2026-12-10", "2026-12-20", "ida_e_volta", []]);
+  });
+
+  it("ida e volta sem data: vira férias nos próximos 3 meses (14 a 21 dias), o mesmo caminho da janela dita pelo cliente", () => {
+    for (const text of ["passagem ida e volta pra lisboa", "milhas ida e volta pra lisboa"]) {
+      const p = parse(text, { today, home: "GRU" });
+      expect(p.intent).toBe("ferias");
+      expect(p.tripType).toBe("ida_e_volta");
+      expect(p.dateWindow).toEqual(next3Months);
+      expect(p.duration).toEqual({ min: 14, max: 21 });
+      expect(p.missing).toEqual([]);
+      expect(p.assumed).toEqual(["próximos 3 meses", "de 14 a 21 dias"]);
+    }
+    const p = parse("passagem ida e volta pra lisboa", { today, home: "GRU" });
+    expect(summary(p)).toBe("Entendi: São Paulo (GRU) → Lisboa (LIS) · entre 27/11 e 27/02 · ficando 14 a 21 dias");
+    expect(assumptions(p)).toBe("Considerei saindo de São Paulo (GRU), próximos 3 meses, de 14 a 21 dias. É só me dizer se quiser outra coisa.");
+    expect(parse("passagem ida e volta pra lisboa em janeiro", { today, home: "GRU" }).intent).toBe("ferias");
+  });
+
+  it("depois da ida e volta presumida, 'e só ida?' volta ao dia mais barato só de ida, sem a duração presumida", () => {
+    const t1 = parse("passagem ida e volta pra lisboa", { today, home: "GRU" });
+    const t2 = parse("e só ida?", { today, home: "GRU", previous: t1 });
+    expect(t2.intent).toBe("buscar");
+    expect(t2.tripType).toBe("ida");
+    expect(t2.duration).toBeNull();
+    expect(t2.dateWindow).toEqual(next3Months);
+    expect(summary(t2)).toBe("Entendi: São Paulo (GRU) → Lisboa (LIS) · entre 27/11 e 27/02 · só ida");
+  });
+
+  it("depois da janela presumida, quem diz só a volta recebe a pergunta da ida, e a volta não some numa busca de férias", () => {
+    for (const first of ["passagem pra lisboa", "passagem ida e volta pra lisboa"]) {
+      const t1 = parse(first, { today, home: "GRU" });
+      const t2 = parse("e a volta dia 30/01?", { today, home: "GRU", previous: t1 });
+      expect(t2.followUp).toBe(true);
+      expect(t2.intent).toBe("buscar");
+      expect(t2.returnDate).toBe("2027-01-30");
+      expect(t2.dateWindow).toBeNull();
+      expect(t2.duration).toBeNull();
+      expect(t2.missing).toEqual(["data"]);
+      expect(t2.assumed).not.toContain("próximos 3 meses");
+      expect(nextQuestion(t2)?.text).toBe("Qual é o dia da ida? A volta fica em 30/01.");
+
+      const t3 = parse("dia 20/01", { today, home: "GRU", previous: t2 });
+      expect([t3.intent, t3.departDate, t3.returnDate, t3.missing]).toEqual(["buscar", "2027-01-20", "2027-01-30", []]);
+    }
   });
 
   it("no fim do mês, a janela termina no último dia que existe (30/11 → 28/02)", () => {

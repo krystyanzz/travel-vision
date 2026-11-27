@@ -51,6 +51,8 @@ export function nextQuestion(p: Parsed): { text: string; options?: { code: strin
   if (amb) return { text: `Qual ${amb.field === "origem" ? "origem" : "destino"} você quis dizer com "${amb.text}"?`, options: amb.options };
   if (p.intent === null) return { text: "Não entendi o pedido. Experimente: \"quanto fica pra Lisboa dia 10/12\" ou \"mês mais barato pra Madri em 2027\"." };
   const m = p.missing[0];
+  // só a volta foi dita: pergunta a ida, lembrando a volta que já vale
+  if (m === "data" && p.returnDate) return { text: `Qual é o dia da ida? A volta fica em ${day(p.returnDate)}.` };
   return m ? { text: QUESTIONS[m] } : null;
 }
 
