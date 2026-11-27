@@ -8,6 +8,7 @@ import { MonitoringWorker } from "../scheduler/worker";
 import { PostgresMonitoringRepository } from "./postgresRepo";
 import { runMigrations } from "../../../scripts/migrate";
 import { evaluateAlertsForSnapshots } from "../alerts/dedupe";
+import { DealScoringEngine } from "../cpm/engine";
 
 const url = process.env.DATABASE_URL_TEST;
 describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
@@ -63,6 +64,24 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
     const [first, second] = await repo.listSnapshots(query);
     const [after] = await repo.listSnapshots({ ...query, cursor: first.scoring.dealScore.total + ":" + first.id });
     expect(after.id).toBe(second.id);
+  });
+
+  it("claims targeted routes and filters award seats with parameterized SQL", async () => {
+    const [route] = await repo.ensureRoutes([{ origin: "CWB", destination: "MAD", cabin: "first" }], now);
+    const claims = await repo.claimRoutes([route.id], "on-demand", now);
+    expect(claims.map(claim => claim.id)).toEqual([route.id]);
+    expect(await repo.claimRoutes([route.id], "again", now)).toEqual([]);
+    const engine = new DealScoringEngine(() => now);
+    const fares = [1, 3].map(seats => ({ kind: "award" as const, providerId: "seats_aero", sourceKey: "s" + seats,
+      origin: "CWB", destination: "MAD", departDate: "2027-03-20", cabin: "first" as const, program: "avios",
+      miles: 60000 + seats, operatingCarriers: [], flightNumbers: [], seatsAvailable: seats, availability: "cached" as const,
+      isSynthetic: false, observedAt: now.toISOString() }));
+    await repo.finish(claims[0], { invalidate: [], updates: {}, snapshots: fares.map(fare => ({ routeId: route.id,
+      fingerprint: "seats-" + fare.sourceKey, fare, scoring: engine.evaluate({ fare }),
+      expiresAt: new Date(now.getTime() + 3_600_000).toISOString() })) }, now);
+    const rows = await repo.listSnapshots({ today: "2027-03-10", mode: "award", synthetic: false, limit: 10,
+      origins: ["CWB"], minSeats: 2 });
+    expect(rows.map(row => row.fare.seatsAvailable)).toEqual([3]);
   });
 
   it("isolates owners and cascades a Telegram unlink", async () => {

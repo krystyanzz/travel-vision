@@ -14,8 +14,10 @@ export function useMedia(query: string) {
   return matches;
 }
 
-export function Sheet({ id, label, onClose, children, footer }: {
+export function Sheet({ id, label, onClose, children, footer, className }: {
   id?: string; label: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
+  /** Classe extra (ex.: variante centralizada no desktop); a base `.mobile-sheet` é sempre mantida. */
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -31,7 +33,7 @@ export function Sheet({ id, label, onClose, children, footer }: {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
     };
   }, []);
-  return <dialog ref={ref} id={id} className="mobile-sheet" aria-label={label}
+  return <dialog ref={ref} id={id} className={className ? "mobile-sheet " + className : "mobile-sheet"} aria-label={label}
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => {
       const rect = event.currentTarget.getBoundingClientRect();

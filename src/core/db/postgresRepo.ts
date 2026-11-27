@@ -4,7 +4,7 @@ import { alertRuleSchema, MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPa
   type ProviderStatus, type ScoringResult } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { DAY_MS } from "../cpm/engine";
-import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
+import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, expandProgramFilter, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
   type NotificationCandidate, type NotificationDelivery, type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters,
   type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
   type TelegramLinkInput } from "./repository";
@@ -330,6 +330,27 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     });
   }
 
+  async claimRoutes(ids: string[], workerId: string, now: Date): Promise<RouteClaim[]> {
+    if (!ids.length) return [];
+    return transaction(this.worker, true, async db => {
+      const { rows } = await db.query<RouteRow>(`
+        WITH targets AS (
+          SELECT id FROM routes WHERE id = ANY($2::bigint[]) AND is_active
+            AND (refresh_status = 'idle' OR locked_at <= $1::timestamptz - interval '10 minutes')
+          ORDER BY id FOR UPDATE SKIP LOCKED
+        ), claimed AS (
+          UPDATE routes r SET refresh_status = 'processing', locked_by = $3, lock_token = gen_random_uuid(), locked_at = $1
+          FROM targets WHERE r.id = targets.id RETURNING r.*
+        )
+        SELECT ${dateColumns("claimed")}, (
+          SELECT count(*)::integer FROM alert_rules a WHERE a.is_active AND a.depart_to >= ($1 AT TIME ZONE 'UTC')::date
+            AND a.origin_iatas @> ARRAY[claimed.origin_iata] AND a.destination_iatas @> ARRAY[claimed.destination_iata]
+            AND claimed.cabin = ANY(a.cabins)
+        ) AS active_alerts_count FROM claimed ORDER BY claimed.id`, [now, [...new Set(ids)], workerId]);
+      return rows.map(row => ({ ...route(row), lockToken: row.lock_token }));
+    });
+  }
+
   async finish(claim: RouteClaim, change: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null> {
     return transaction(this.worker, true, async db => {
       const { cash, award } = change.updates;
@@ -392,8 +413,9 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     sql.add(query.departFrom, p => "f.depart_date >= " + p);
     sql.add(query.departTo, p => "f.depart_date <= " + p);
     sql.add(query.mode === "both" ? undefined : query.mode, p => "f.kind = " + p);
-    sql.add(query.programs, p => "(f.kind = 'cash' OR f.program = ANY(" + p + "::text[]))");
+    sql.add(query.programs ? expandProgramFilter(query.programs) : undefined, p => "(f.kind = 'cash' OR f.program = ANY(" + p + "::text[]))");
     sql.add(query.maxMiles, p => "(f.kind = 'cash' OR f.miles <= " + p + ")");
+    sql.add(query.minSeats, p => "(f.kind = 'cash' OR f.seats_available >= " + p + ")");
     sql.add(query.minDealScore, p => "f.deal_score >= " + p);
     sql.add(query.verdict, p => "f.verdict = " + p);
     if (query.directOnly) sql.clauses.push("f.stops = 0");

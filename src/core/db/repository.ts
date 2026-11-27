@@ -133,6 +133,8 @@ export interface MonitoringRepository {
   prioritizeRoutes(ids: string[], now: Date, mode: ExploreQuery["mode"]): Promise<boolean>;
   routeStates(filters: RouteFilters): Promise<RouteState[]>;
   claim(limit: number, workerId: string, now: Date): Promise<RouteClaim[]>;
+  /** Trava somente as rotas informadas (busca sob demanda), ignorando o agendamento, e pula rotas já travadas. */
+  claimRoutes(ids: string[], workerId: string, now: Date): Promise<RouteClaim[]>;
   finish(claim: RouteClaim, update: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null>;
   routeSnapshots(routeId: string): Promise<SnapshotRecord[]>;
   listSnapshots(query: SnapshotQuery): Promise<SnapshotRecord[]>;
@@ -182,12 +184,28 @@ export function afterCursor(record: SnapshotRecord, cursor?: string): boolean {
   return record.scoring.dealScore.total < Number(score)
     || (record.scoring.dealScore.total === Number(score) && compareIds(record.id, id) > 0);
 }
+const PROGRAM_GROUP_EXPANSIONS: Record<string, readonly string[]> = {
+  avios: ["avios", "iberia", "qatar"],
+};
+
+/** Expande grupos de programa (ex.: `avios` → `avios`, `iberia`, `qatar`) preservando o emissor real para exibição. */
+export function expandProgramFilter(programs: readonly string[]): string[] {
+  const expanded = new Set<string>();
+  for (const program of programs) {
+    const group = Object.hasOwn(PROGRAM_GROUP_EXPANSIONS, program) ? PROGRAM_GROUP_EXPANSIONS[program] : [program];
+    for (const member of group) expanded.add(member);
+  }
+  return [...expanded];
+}
+
 export function matchesSnapshot(record: SnapshotRecord, query: SnapshotQuery): boolean {
-  const { fare, scoring } = record;
+  const { fare } = record;
+  const allowedPrograms = query.programs ? expandProgramFilter(query.programs) : undefined;
   return fare.isSynthetic === query.synthetic && fare.departDate >= query.today && matchesRoute(fare, { ...query, region: undefined })
     && (!query.departFrom || fare.departDate >= query.departFrom) && (!query.departTo || fare.departDate <= query.departTo)
     && (query.mode === "both" || fare.kind === query.mode)
-    && (fare.kind === "cash" || ((!query.programs || query.programs.includes(fare.program)) && (!query.maxMiles || fare.miles <= query.maxMiles)))
+    && (fare.kind === "cash" || ((!allowedPrograms || allowedPrograms.includes(fare.program)) && (!query.maxMiles || fare.miles <= query.maxMiles)
+      && (!query.minSeats || (fare.seatsAvailable ?? 0) >= query.minSeats)))
     && (!query.directOnly || fare.stops === 0) && matchesScore(record, query)
     && afterCursor(record, query.cursor);
 }

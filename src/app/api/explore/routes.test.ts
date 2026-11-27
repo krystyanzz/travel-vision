@@ -141,3 +141,16 @@ it("caps demand writes per client IP without rejecting reads", async () => {
     expect(prioritize.mock.calls.every(([ids]) => ids.length > 0 && ids.every(id => /^\d+$/.test(id)))).toBe(true);
   } finally { prioritize.mockRestore(); }
 });
+
+it("filters awards by minimum seats and exposes safe provider capabilities", async () => {
+  const body = exploreResponseSchema.parse(await (await explore(get("/explore?mode=award&minSeats=2&limit=100"))).json());
+  expect(body.items.length).toBeGreaterThan(0);
+  expect(body.items.every(item => item.kind === "award" && (item.seatsAvailable ?? 0) >= 2)).toBe(true);
+  expect(body.capabilities).toEqual({ mode: "mock", awardLive: false, premiumCashLive: false, economyCashLive: false,
+    activeAwardProvider: null, activeCashProviders: [] });
+  const capped = exploreResponseSchema.parse(await (await explore(get("/explore?mode=award&maxMiles=60000&limit=100"))).json());
+  expect(capped.items.every(item => (item.pricing.miles ?? 0) <= 60000)).toBe(true);
+  for (const invalid of ["minSeats=0", "minSeats=10", "minSeats=x"]) {
+    expect((await explore(get("/explore?" + invalid))).status).toBe(400);
+  }
+});

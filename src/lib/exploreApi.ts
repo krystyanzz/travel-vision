@@ -10,6 +10,10 @@ export interface ExploreFilters {
   verdict: Verdict | "";
   directOnly: boolean;
   userCpmCostBrl: number | null;
+  /** Assentos mínimos confirmados por resgate (1..9). */
+  minSeats?: number | null;
+  /** Teto de milhas por trecho. */
+  maxMiles?: number | null;
   limit?: number;
   cursor?: string | null;
   simulateError?: boolean;
@@ -31,6 +35,12 @@ export function buildExploreSearchParams(filters: ExploreFilters): URLSearchPara
   }
   if (filters.verdict) params.set("verdict", filters.verdict);
   if (filters.directOnly) params.set("directOnly", "1");
+  if (filters.minSeats != null && Number.isInteger(filters.minSeats) && filters.minSeats >= 1 && filters.minSeats <= 9) {
+    params.set("minSeats", String(filters.minSeats));
+  }
+  if (filters.maxMiles != null && Number.isInteger(filters.maxMiles) && filters.maxMiles > 0) {
+    params.set("maxMiles", String(filters.maxMiles));
+  }
   if (filters.userCpmCostBrl !== null && filters.userCpmCostBrl > 0) {
     params.set("userCpmCostBrl", filters.userCpmCostBrl.toFixed(2));
   }

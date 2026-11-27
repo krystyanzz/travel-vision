@@ -36,6 +36,11 @@ export class GoogleFlightsProvider extends BaseCashProvider {
     this.http = new ProviderHttp(this, options);
   }
 
+  /** `true` quando a chave da API hospedada está configurada (nunca expõe o valor). */
+  get isConfigured(): boolean {
+    return Boolean(this.options.apiKey?.trim());
+  }
+
   async fetchFares(query: ProviderQuery): Promise<ProviderFetchResult<NormalizedCashFare>> {
     if (this.driver === "flightpowers") return this.fetchFlightPowers(query);
     const searchApi = this.driver === "searchapi";

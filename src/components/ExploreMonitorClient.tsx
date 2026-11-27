@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useSearchParams } from "next/navigation";
-import type { Cabin, ExploreResponse, FareItem } from "@/core/contracts";
+import type { Cabin, ExploreResponse, FareItem, ProviderCapabilities } from "@/core/contracts";
 import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/lib/exploreApi";
 import { FilterPopover } from "./ui/FilterPopover";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
+import { SweetSpotsPanel, SWEET_SPOTS_ANCHOR } from "./SweetSpotsPanel";
+import { TelegramConnectSheet, TelegramTrigger } from "./TelegramConnect";
 import {
+  awardEquivalent,
   CABIN_LABELS,
   formatBrl,
   formatCacheAge,
@@ -209,17 +212,38 @@ const DEFAULT_FILTERS: ExploreFilters = {
   verdict: "",
   directOnly: false,
   userCpmCostBrl: null,
+  minSeats: null,
+  maxMiles: null,
   limit: 25,
   simulateError: false,
 };
 
-const CABIN_CHOICES: { value: Cabin | ""; label: string }[] = [
-  { value: "", label: "Todas as cabines" },
-  { value: "economy", label: "Econômica" },
-  { value: "premium_economy", label: "Premium Eco" },
+/** Faixa de cabines: Executiva e Primeira a 1 clique (ordem Miles-First). */
+const CABIN_STRIP: { value: Cabin | ""; label: string }[] = [
+  { value: "", label: "Todas" },
   { value: "business", label: "Executiva" },
   { value: "first", label: "Primeira" },
+  { value: "premium_economy", label: "Premium" },
+  { value: "economy", label: "Econômica" },
 ];
+
+const SEAT_CHOICES: { value: number | null; label: string }[] = [
+  { value: null, label: "Qualquer" },
+  { value: 1, label: "1+" },
+  { value: 2, label: "2+" },
+  { value: 4, label: "4+" },
+];
+
+const MILES_CAPS: (number | null)[] = [null, 30_000, 60_000, 100_000, 150_000, 250_000];
+const CPM_PRESETS = [15, 17.5, 20, 25];
+
+function formatMilesCap(value: number): string {
+  return value % 1000 === 0 ? `${value / 1000}k milhas` : `${compactIntFormat(value)} milhas`;
+}
+
+function compactIntFormat(value: number) {
+  return new Intl.NumberFormat("pt-BR").format(value);
+}
 
 const MODE_CHOICES: { value: ExploreFilters["mode"]; label: string }[] = [
   { value: "both", label: "Milhas + Dinheiro" },
@@ -252,6 +276,10 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
     cpmRaw !== null && /^\d+(?:\.\d+)?$/.test(cpmRaw) && Number(cpmRaw) > 0
       ? Number(cpmRaw)
       : null;
+  const seatsRaw = Number(params.get("minSeats"));
+  const seatsParsed = Number.isInteger(seatsRaw) && seatsRaw >= 1 && seatsRaw <= 9 ? seatsRaw : null;
+  const milesRaw = Number(params.get("maxMiles"));
+  const milesParsed = Number.isInteger(milesRaw) && milesRaw > 0 ? milesRaw : null;
   const programs = (params.get("programs") ?? "")
     .split(",")
     .map((p) => p.trim().toLowerCase())
@@ -266,6 +294,8 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
     programs,
     directOnly: params.get("directOnly") === "1",
     userCpmCostBrl: cpmParsed,
+    minSeats: seatsParsed,
+    maxMiles: milesParsed,
     simulateError: params.get("simulateError") === "1",
   };
 }
@@ -282,7 +312,9 @@ export function ExploreMonitorClient() {
   };
   const [originDraft, setOriginDraft] = useState("");
   const [destDraft, setDestDraft] = useState("");
+  const [cpmDraft, setCpmDraft] = useState(() => (filters.userCpmCostBrl != null ? String(filters.userCpmCostBrl) : ""));
   const [devPopoverOpen, setDevPopoverOpen] = useState(false);
+  const [telegramOpen, setTelegramOpen] = useState(() => searchParams.get("telegram") === "1");
 
   const [response, setResponse] = useState<ExploreResponse | null>(null);
   const [items, setItems] = useState<FareItem[]>([]);
@@ -295,6 +327,7 @@ export function ExploreMonitorClient() {
   const missRetryKeyRef = useRef<string | null>(null);
   const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const devRef = useRef<HTMLDivElement>(null);
+  const cabinStripRef = useRef<HTMLDivElement>(null);
 
   const loadExplore = useCallback(async (nextFilters: ExploreFilters, append = false, allowMissRetry = true) => {
     abortRef.current?.abort();
@@ -422,18 +455,67 @@ export function ExploreMonitorClient() {
     }));
   }
 
+  function setPointCost(value: number | null) {
+    setCpmDraft(value != null ? String(value) : "");
+    setFilters((prev) => ({ ...prev, userCpmCostBrl: value }));
+  }
+
+  function commitCpmDraft() {
+    const normalized = cpmDraft.trim().replace(",", ".");
+    if (!normalized) {
+      setPointCost(null);
+      return;
+    }
+    const parsed = Number(normalized);
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 500) setPointCost(Math.round(parsed * 100) / 100);
+  }
+
+  function selectCabin(value: Cabin | "") {
+    setFilters((prev) => ({ ...prev, cabin: value }));
+  }
+
+  function onCabinStripKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = CABIN_STRIP.findIndex((choice) => choice.value === filters.cabin);
+    const last = CABIN_STRIP.length - 1;
+    const next =
+      event.key === "Home" ? 0 : event.key === "End" ? last
+        : event.key === "ArrowRight" ? (index >= last ? 0 : index + 1) : (index <= 0 ? last : index - 1);
+    selectCabin(CABIN_STRIP[next].value);
+    cabinStripRef.current?.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
+  }
+
   function resetFilters() {
     setOriginDraft("");
     setDestDraft("");
+    setCpmDraft("");
     setFilters((prev) => ({ ...DEFAULT_FILTERS, simulateError: prev.simulateError }));
   }
 
+  function showReferenceTables() {
+    document.getElementById(SWEET_SPOTS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   const cache = response?.cache;
+  const capabilities = response?.capabilities;
   const isValidationError = httpError?.code === "VALIDATION_ERROR";
   const isUnauthorizedError = httpError?.code === "UNAUTHORIZED";
   const isProviderError =
     (httpError !== null && !isValidationError && !isUnauthorizedError) ||
     cache?.providerStatus === "PROVIDER_ERROR";
+  const liveWithoutMiles = capabilities?.mode === "live" && !capabilities.awardLive;
+  const wantsMiles =
+    appliedFilters.mode === "award" ||
+    appliedFilters.programs.length > 0 ||
+    appliedFilters.minSeats != null ||
+    appliedFilters.maxMiles != null;
+  const wantsPremiumCabin = appliedFilters.cabin !== "" && appliedFilters.cabin !== "economy";
+  const missingLiveSource =
+    liveWithoutMiles && (wantsMiles || (wantsPremiumCabin && !capabilities?.premiumCashLive));
+  const emptyForMissingSource = missingLiveSource && !loading && items.length === 0;
+  const pointCost = appliedFilters.userCpmCostBrl;
+
   // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
     ...filters.origins.map((code) => ({
@@ -455,13 +537,7 @@ export function ExploreMonitorClient() {
       };
     }),
     ...(filters.cabin
-      ? [
-          {
-            key: `cabin-${filters.cabin}`,
-            label: CABIN_LABELS[filters.cabin],
-            onRemove: () => setFilters((prev) => ({ ...prev, cabin: "" })),
-          },
-        ]
+      ? [{ key: `cabin-${filters.cabin}`, label: CABIN_LABELS[filters.cabin], onRemove: () => selectCabin("") }]
       : []),
     ...(filters.mode !== "both"
       ? [
@@ -469,6 +545,33 @@ export function ExploreMonitorClient() {
             key: `mode-${filters.mode}`,
             label: MODE_LABELS[filters.mode],
             onRemove: () => setFilters((prev) => ({ ...prev, mode: "both" })),
+          },
+        ]
+      : []),
+    ...(filters.minSeats != null
+      ? [
+          {
+            key: "min-seats",
+            label: `${filters.minSeats}+ assento${filters.minSeats === 1 ? "" : "s"}`,
+            onRemove: () => setFilters((prev) => ({ ...prev, minSeats: null })),
+          },
+        ]
+      : []),
+    ...(filters.maxMiles != null
+      ? [
+          {
+            key: "max-miles",
+            label: `Até ${formatMilesCap(filters.maxMiles)}`,
+            onRemove: () => setFilters((prev) => ({ ...prev, maxMiles: null })),
+          },
+        ]
+      : []),
+    ...(filters.userCpmCostBrl != null
+      ? [
+          {
+            key: "cpm",
+            label: `Milheiro ${formatBrl(filters.userCpmCostBrl)}`,
+            onRemove: () => setPointCost(null),
           },
         ]
       : []),
@@ -485,10 +588,15 @@ export function ExploreMonitorClient() {
 
   const showDevCorner =
     process.env.NODE_ENV !== "production" && Boolean(cache?.isSynthetic || filters.simulateError);
+  const moreCount =
+    (filters.mode !== "both" ? 1 : 0) +
+    (filters.directOnly ? 1 : 0) +
+    (filters.minSeats != null ? 1 : 0) +
+    (filters.maxMiles != null ? 1 : 0);
 
   return (
-    <section className="tv-explore-shell" aria-label="Monitor de ofertas em milhas e dinheiro">
-      {/* Cabeçalho compacto de 1 linha (altura <= 48px) */}
+    <section className="tv-explore-shell" aria-label="Radar de resgates em milhas e tarifas em dinheiro">
+      {/* Cabeçalho compacto de 1 linha */}
       <div className="page-bar">
         <div className="page-bar-left">
           <h1>Explorar destinos</h1>
@@ -530,13 +638,24 @@ export function ExploreMonitorClient() {
             <span className="num" data-testid="results-count">
               {loading ? "Consultando…" : `${items.length} oferta${items.length === 1 ? "" : "s"}`}
             </span>
+            {capabilities?.awardLive ? (
+              <>
+                <span className="tv-meta-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="tv-live-miles" data-testid="award-live-chip">
+                  Milhas ao vivo
+                </span>
+              </>
+            ) : null}
           </span>
         </div>
 
         <div className="page-bar-right">
+          <TelegramTrigger expanded={telegramOpen} onClick={() => setTelegramOpen(true)} />
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-sm tv-refresh-btn"
             onClick={() => void loadExplore({ ...filters, cursor: null }, false, false)}
             disabled={loading}
           >
@@ -554,7 +673,37 @@ export function ExploreMonitorClient() {
         </div>
       </div>
 
-      {/* Filter Bar Horizontal de 1 Linha com Popovers (shadcn/ui style) */}
+      {/* Faixa de cabines: Executiva / Primeira a 1 clique */}
+      <div
+        className="tv-cabin-strip"
+        role="radiogroup"
+        aria-label="Cabine"
+        ref={cabinStripRef}
+        onKeyDown={onCabinStripKey}
+        data-testid="cabin-strip"
+      >
+        {CABIN_STRIP.map((choice) => {
+          const selected = filters.cabin === choice.value;
+          return (
+            <button
+              key={choice.value || "all"}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              tabIndex={selected ? 0 : -1}
+              className={`tv-cabin-pill${selected ? " is-active" : ""}${
+                choice.value === "business" || choice.value === "first" ? " is-premium" : ""
+              }`}
+              onClick={() => selectCabin(choice.value)}
+              data-testid={`cabin-pill-${choice.value || "all"}`}
+            >
+              {choice.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Barra de filtros Miles-First (popovers no desktop, <dialog> Sheet no mobile) */}
       <div className="tv-filter-bar" role="toolbar" aria-label="Filtros de ofertas">
         {/* Origens */}
         <FilterPopover {...sheetEvents} label="Origens" onClear={() => setFilters(prev => ({ ...prev, origins: [] }))} activeCount={filters.origins.length} testId="popover-origins">
@@ -612,54 +761,72 @@ export function ExploreMonitorClient() {
           )}
         </FilterPopover>
 
-        {/* Cabine */}
+        {/* Seu milheiro */}
         <FilterPopover {...sheetEvents}
-          label="Cabine" onClear={() => setFilters(prev => ({ ...prev, cabin: "" }))}
-          activeSummary={filters.cabin ? CABIN_LABELS[filters.cabin] : null}
-          testId="popover-cabin"
+          label="Milheiro"
+          onClear={() => setPointCost(null)}
+          activeSummary={filters.userCpmCostBrl != null ? formatBrl(filters.userCpmCostBrl) : null}
+          testId="popover-cpm"
         >
-          {(close) => (
-            <div className="tv-pop-body">
-              <span className="tv-pop-title">Classe da cabine</span>
-              <div className="tv-pop-list" role="radiogroup" aria-label="Cabine">
-                {CABIN_CHOICES.map((opt) => {
-                  const selected = filters.cabin === opt.value;
+          {() => (
+            <div className="tv-pop-body tv-pop-cpm">
+              <span className="tv-pop-title">Seu milheiro (R$ por 1.000 milhas)</span>
+              <div className="tv-pop-chips" role="radiogroup" aria-label="Custo do milheiro">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={filters.userCpmCostBrl == null}
+                  className={`tv-pop-chip${filters.userCpmCostBrl == null ? " is-active" : ""}`}
+                  onClick={() => setPointCost(null)}
+                >
+                  Ref. do programa
+                </button>
+                {CPM_PRESETS.map((preset) => {
+                  const active = filters.userCpmCostBrl != null && Math.abs(filters.userCpmCostBrl - preset) < 0.001;
                   return (
                     <button
-                      key={opt.value || "all"}
+                      key={preset}
                       type="button"
                       role="radio"
-                      aria-checked={selected}
-                      className={`tv-pop-option${selected ? " is-selected" : ""}`}
-                      onClick={() => {
-                        setFilters((prev) => ({ ...prev, cabin: opt.value }));
-                        close();
-                      }}
+                      aria-checked={active}
+                      className={`tv-pop-chip mono${active ? " is-active" : ""}`}
+                      onClick={() => setPointCost(preset)}
                     >
-                      <span>{opt.label}</span>
-                      {selected ? (
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                          <path
-                            d="M3.5 8.5 6.5 11.5 12.5 5"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      ) : null}
+                      {formatBrl(preset)}
                     </button>
                   );
                 })}
               </div>
+              <label className="tv-pop-field" htmlFor="cpm-custom-input">
+                <span>Outro valor (R$)</span>
+                <input
+                  id="cpm-custom-input"
+                  className="input mono tv-pop-input"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="Ex.: 18,50"
+                  value={cpmDraft}
+                  onChange={(event) => setCpmDraft(event.target.value)}
+                  onBlur={commitCpmDraft}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitCpmDraft();
+                    }
+                  }}
+                />
+              </label>
+              <p className="tv-pop-hint">Recalcula o custo equivalente em reais dos resgates na tabela e no detalhe.</p>
             </div>
           )}
         </FilterPopover>
 
         {/* Mais filtros */}
         <FilterPopover {...sheetEvents}
-          label="Mais filtros" onClear={() => setFilters(prev => ({ ...prev, mode: "both", directOnly: false }))}
-          activeCount={(filters.mode !== "both" ? 1 : 0) + (filters.directOnly ? 1 : 0)}
+          label="Mais filtros"
+          onClear={() => setFilters(prev => ({ ...prev, mode: "both", directOnly: false, minSeats: null, maxMiles: null }))}
+          activeCount={moreCount}
           align="end"
           testId="popover-more"
         >
@@ -683,6 +850,45 @@ export function ExploreMonitorClient() {
                 </div>
               </div>
 
+              <div className="tv-pop-group">
+                <span className="tv-pop-title">Assentos mínimos no resgate</span>
+                <div className="tv-pop-seg tv-pop-seg-4" role="radiogroup" aria-label="Assentos mínimos no resgate">
+                  {SEAT_CHOICES.map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={filters.minSeats === opt.value}
+                      className={filters.minSeats === opt.value ? "is-active" : ""}
+                      onClick={() => setFilters((prev) => ({ ...prev, minSeats: opt.value }))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tv-pop-group">
+                <span className="tv-pop-title">Teto de milhas</span>
+                <div className="tv-pop-chips" role="radiogroup" aria-label="Teto de milhas">
+                  {MILES_CAPS.map((cap) => {
+                    const active = filters.maxMiles === cap;
+                    return (
+                      <button
+                        key={cap ?? "none"}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`tv-pop-chip${active ? " is-active" : ""}`}
+                        onClick={() => setFilters((prev) => ({ ...prev, maxMiles: cap }))}
+                      >
+                        {cap == null ? "Sem limite" : `até ${formatMilesCap(cap)}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <label className="tv-pop-check tv-pop-divider">
                 <input
                   type="checkbox"
@@ -691,7 +897,7 @@ export function ExploreMonitorClient() {
                     setFilters((prev) => ({ ...prev, directOnly: event.target.checked }))
                   }
                 />
-                <span>Somente voos diretos</span>
+                <span>Só voo direto</span>
               </label>
             </div>
           )}
@@ -722,6 +928,11 @@ export function ExploreMonitorClient() {
             </button>
           ))}
         </div>
+      ) : null}
+
+      {/* Status honesto das fontes ao vivo (só quando a Seats.aero não está conectada) */}
+      {liveWithoutMiles && capabilities ? (
+        <LiveSourcesBanner capabilities={capabilities} onShowReference={showReferenceTables} />
       ) : null}
 
       {/* Banner de Validação / Sessão */}
@@ -760,15 +971,16 @@ export function ExploreMonitorClient() {
         </div>
       ) : null}
 
-      {/* Tabela Densa Profissional (Kiwi Orbit + Geist Mono) */}
+      {/* Tabela Miles-First (cards no mobile) */}
       <div className="tv-table-shell">
         <div className="table-wrap">
           <table className="table tv-explore-table" data-testid="explore-table">
             <thead>
               <tr>
-                <th>Rota &amp; Data</th>
+                <th>Rota &amp; Voo</th>
                 <th>Cabine &amp; Programa</th>
-                <th>Milhas vs. Dinheiro</th>
+                <th>Resgate (milhas)</th>
+                <th>Ref. dinheiro</th>
                 <th className="tv-col-action">
                   <span className="visually-hidden">Ação</span>
                 </th>
@@ -777,13 +989,33 @@ export function ExploreMonitorClient() {
             <tbody>
               {loading && items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="tv-empty-cell">
+                  <td colSpan={5} className="tv-empty-cell">
                     Carregando ofertas em cache…
+                  </td>
+                </tr>
+              ) : emptyForMissingSource ? (
+                <tr>
+                  <td colSpan={5} className="tv-empty-cell tv-empty-explain" data-testid="missing-source-empty">
+                    <strong>Sem resgates ao vivo para este filtro.</strong>
+                    <span>
+                      {wantsPremiumCabin
+                        ? "Executiva e Primeira em milhas dependem da Seats.aero, que ainda não está conectada. "
+                        : "Resgates em milhas dependem da Seats.aero, que ainda não está conectada. "}
+                      Não inventamos disponibilidade: abaixo estão as tabelas oficiais de referência para essa busca.
+                    </span>
+                    <span className="tv-empty-actions">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={showReferenceTables}>
+                        Ver tabelas de referência
+                      </button>
+                      <button type="button" className="tv-link-btn" onClick={resetFilters}>
+                        Limpar filtros
+                      </button>
+                    </span>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="tv-empty-cell">
+                  <td colSpan={5} className="tv-empty-cell">
                     Nenhuma oferta encontrada para os filtros atuais.{" "}
                     <button type="button" className="tv-link-btn" onClick={resetFilters}>
                       Limpar filtros
@@ -791,87 +1023,14 @@ export function ExploreMonitorClient() {
                   </td>
                 </tr>
               ) : (
-                items.map((item) => {
-                  const isAward = item.kind === "award";
-                  const cashVal = isAward ? item.pricing.cashReferenceBrl : item.pricing.cashBrl;
-                  return (
-                    <tr
-                      key={`${item.id}-${item.providerId}`}
-                      className="tv-offer-row"
-                      data-testid="explore-offer-row"
-                    >
-                      <td className="tv-cell-route" data-label="Rota & Data">
-                        <div className="tv-route-line">
-                          <span className="tv-route-code mono" translate="no">
-                            {item.origin} → {item.destination}
-                          </span>
-                          <span className="tv-route-date mono">{formatShortDate(item.departDate)}</span>
-                        </div>
-                        <div className="tv-cell-sub">
-                          <span className="mono" translate="no">
-                            {item.flightNumbers[0] ?? item.operatingCarriers[0] ?? "Voo"}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {item.stops === 0
-                              ? "Direto"
-                              : item.stops != null
-                                ? `${item.stops} parada${item.stops > 1 ? "s" : ""}`
-                                : "Escalas n/d"}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span className="mono">{formatDuration(item.durationMin)}</span>
-                        </div>
-                      </td>
-
-                      <td className="tv-cell-meta" data-label="Cabine & Programa">
-                        <div className="tv-cabin-line">
-                          <span className="tv-cabin-name">{CABIN_LABELS[item.cabin]}</span>
-                          <span className="tv-program-tag">
-                            {isAward ? item.programName ?? item.program ?? "Milhas" : "Dinheiro"}
-                          </span>
-                        </div>
-                        <div className="tv-cell-sub mono">
-                          {item.seatsAvailable != null
-                            ? `${item.seatsAvailable} assento${item.seatsAvailable === 1 ? "" : "s"}`
-                            : "Em cache"}
-                        </div>
-                      </td>
-
-                      <td className="tv-cell-price" data-label="Milhas vs. Dinheiro">
-                        {isAward ? (
-                          <div className="tv-price-stack">
-                            <div className="tv-price-line mono">
-                              <strong className="tv-miles-main">{formatCompactMiles(item.pricing.miles)}</strong>
-                              <span className="tv-taxes-sub">+ {formatBrl(item.pricing.taxesBrl, true)}</span>
-                            </div>
-                            <div className="tv-cell-sub mono">
-                              Ref. dinheiro {formatBrl(cashVal, true)}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="tv-price-stack">
-                            <div className="tv-price-line mono">
-                              <strong className="tv-cash-main">{formatBrl(cashVal, true)}</strong>
-                            </div>
-                            <div className="tv-cell-sub">Tarifa paga</div>
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="tv-col-action" data-label="Detalhes">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm tv-inspect-btn"
-                          onClick={() => setSelectedItem(item)}
-                          data-testid="open-drawer-btn"
-                        >
-                          Ver detalhes
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
+                items.map((item) => (
+                  <OfferRow
+                    key={`${item.id}-${item.providerId}`}
+                    item={item}
+                    pointCost={pointCost}
+                    onOpen={() => setSelectedItem(item)}
+                  />
+                ))
               )}
             </tbody>
           </table>
@@ -893,12 +1052,26 @@ export function ExploreMonitorClient() {
         ) : null}
       </div>
 
-      {/* Drawer Lateral com Histórico + Slider CPM + Alerta Telegram */}
+      {/* Tabelas oficiais de referência & sweet spots (nunca misturadas às ofertas ao vivo) */}
+      <SweetSpotsPanel
+        origins={appliedFilters.origins}
+        destinations={appliedFilters.destinations}
+        cabin={appliedFilters.cabin}
+        programs={appliedFilters.programs}
+        maxMiles={appliedFilters.maxMiles ?? null}
+        userCpmCostBrl={pointCost}
+        emphasis={emptyForMissingSource}
+        onCreateAlert={() => setTelegramOpen(true)}
+      />
+
+      {/* Drawer Lateral com Histórico + Slider do milheiro + Alerta Telegram */}
       <ExploreDealDrawer
         item={selectedItem}
         initialPointCost={filters.userCpmCostBrl}
         onClose={() => setSelectedItem(null)}
       />
+
+      {telegramOpen ? <TelegramConnectSheet onClose={() => setTelegramOpen(false)} /> : null}
 
       {/* Badge discreto de ambiente de desenvolvimento (canto inferior direito) */}
       {showDevCorner ? (
@@ -945,5 +1118,189 @@ export function ExploreMonitorClient() {
         </div>
       ) : null}
     </section>
+  );
+}
+
+function stopsLabel(stops: number | undefined): string {
+  if (stops === 0) return "Direto";
+  if (stops != null) return `${stops} parada${stops > 1 ? "s" : ""}`;
+  return "Escalas n/d";
+}
+
+/** Linha da tabela (vira card no mobile): rota, cabine/programa, resgate em milhas, referência em dinheiro e ação. */
+function OfferRow({ item, pointCost, onOpen }: { item: FareItem; pointCost: number | null; onOpen: () => void }) {
+  const isAward = item.kind === "award";
+  const equivalent = awardEquivalent(item, pointCost);
+  const cashRef = isAward ? item.pricing.cashReferenceBrl : item.pricing.cashBrl;
+  const taxes =
+    item.pricing.taxesBrl != null
+      ? formatBrl(item.pricing.taxesBrl, true)
+      : item.pricing.taxesOriginal
+        ? `${item.pricing.taxesOriginal.currency} ${compactInt.format(Math.round(item.pricing.taxesOriginal.amount))}`
+        : null;
+  const duration = formatDuration(item.durationMin);
+  const carrier = item.flightNumbers[0] ?? (item.operatingCarriers.length ? item.operatingCarriers.join("/") : "Voo");
+  const premium = item.cabin === "business" || item.cabin === "first";
+
+  return (
+    <tr className={`tv-offer-row${isAward ? " is-award" : " is-cash"}`} data-testid="explore-offer-row">
+      <td className="tv-cell-route" data-label="Rota & Voo">
+        <div className="tv-route-line">
+          <span className="tv-route-code mono" translate="no">
+            {item.origin} → {item.destination}
+          </span>
+          <span className="tv-route-date mono">{formatShortDate(item.departDate)}</span>
+        </div>
+        <div className="tv-cell-sub">
+          <span className="mono" translate="no">
+            {carrier}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{stopsLabel(item.stops)}</span>
+          {duration !== "—" ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="mono">{duration}</span>
+            </>
+          ) : null}
+        </div>
+      </td>
+
+      <td className="tv-cell-meta" data-label="Cabine & Programa">
+        <div className="tv-cabin-line">
+          <span className={`tv-cabin-badge is-${item.cabin}${premium ? " is-premium" : ""}`}>{CABIN_LABELS[item.cabin]}</span>
+          <span className={`tv-program-tag${isAward ? " is-award" : ""}`}>
+            {isAward ? item.programName ?? item.program ?? "Milhas" : "Dinheiro"}
+          </span>
+        </div>
+        <div className="tv-cell-sub">
+          {isAward ? (
+            item.seatsAvailable != null ? (
+              <span className="tv-seat-badge" data-testid="seat-badge">
+                {item.seatsAvailable} assento{item.seatsAvailable === 1 ? "" : "s"}
+              </span>
+            ) : (
+              <span>Assentos n/d</span>
+            )
+          ) : (
+            <span>Tarifa em cache</span>
+          )}
+        </div>
+      </td>
+
+      <td className="tv-cell-award" data-label="Resgate (milhas)">
+        {isAward && equivalent ? (
+          <div className="tv-price-stack">
+            <div className="tv-price-line mono">
+              <strong className="tv-miles-main">{formatCompactMiles(item.pricing.miles)}</strong>
+              {equivalent.taxesKnown && taxes ? (
+                <span className="tv-taxes-sub">+ {taxes} taxas</span>
+              ) : (
+                <span className="tv-taxes-sub">+ taxas a confirmar</span>
+              )}
+            </div>
+            <div className="tv-cell-sub mono tv-equiv" data-testid="award-equivalent">
+              {equivalent.totalBrl != null ? (
+                <>
+                  ≈ {formatBrl(equivalent.totalBrl, true)} a {formatBrl(equivalent.cpmBrl)}/milheiro
+                  {equivalent.basis === "benchmark" ? " (ref.)" : ""}
+                </>
+              ) : (
+                <>Taxas a confirmar ({formatBrl(equivalent.cpmBrl)}/milheiro)</>
+              )}
+            </div>
+          </div>
+        ) : (
+          <span className="tv-no-award">Sem emissão em milhas</span>
+        )}
+      </td>
+
+      <td className="tv-cell-cash" data-label="Ref. dinheiro">
+        {cashRef != null ? (
+          <div className="tv-price-stack">
+            <div className="tv-price-line mono">
+              <strong className="tv-cash-main">{formatBrl(cashRef, true)}</strong>
+            </div>
+            {isAward && equivalent?.savingsBrl != null ? (
+              equivalent.savingsBrl > 0 ? (
+                <div className="tv-cell-sub tv-savings">Economiza {formatBrl(equivalent.savingsBrl, true)}</div>
+              ) : (
+                <div className="tv-cell-sub">Milhas custam {formatBrl(-equivalent.savingsBrl, true)} a mais</div>
+              )
+            ) : (
+              <div className="tv-cell-sub">{isAward ? "Referência · comparação pendente" : "Tarifa paga · ref."}</div>
+            )}
+          </div>
+        ) : (
+          <span className="tv-no-award">Sem referência</span>
+        )}
+      </td>
+
+      <td className="tv-col-action" data-label="Detalhes">
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm tv-inspect-btn"
+          onClick={onOpen}
+          data-testid="open-drawer-btn"
+        >
+          Ver detalhes
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+const SOURCE_STEPS = [
+  "Assine o plano Pro da Seats.aero e gere a chave da Partner API nas configurações da sua conta.",
+  "No arquivo .env.local do servidor, preencha SEATS_AERO_API_KEY (opcional: SERPAPI_API_KEY ou SEARCHAPI_API_KEY para Executiva/Primeira em dinheiro).",
+  "Reinicie o servidor e filtre por Executiva: os resgates aparecem com o selo Milhas ao vivo.",
+];
+
+/** Callout honesto e compacto sobre as fontes ao vivo ativas (sem chaves, URLs ou segredos). */
+function LiveSourcesBanner({ capabilities, onShowReference }: {
+  capabilities: ProviderCapabilities; onShowReference: () => void;
+}) {
+  const sources = [
+    { key: "economy", on: capabilities.economyCashLive, label: "Econômica em dinheiro", detail: "Travelpayouts" },
+    { key: "premium", on: capabilities.premiumCashLive, label: "Executiva/Primeira em dinheiro", detail: "SerpApi ou SearchApi" },
+    { key: "award", on: capabilities.awardLive, label: "Milhas em todas as cabines", detail: "Seats.aero" },
+  ];
+  return (
+    <aside className="tv-live-banner" aria-label="Fontes de dados ao vivo" data-testid="live-source-banner">
+      <div className="tv-live-banner-main">
+        <ul className="tv-source-pills">
+          {sources.map((source) => (
+            <li key={source.key} className={`tv-source-pill${source.on ? " is-on" : " is-off"}`}>
+              <span className="tv-source-mark" aria-hidden="true">
+                {source.on ? "✓" : "○"}
+              </span>
+              <span>
+                {source.label} <span className="tv-source-detail">· {source.detail}</span>
+              </span>
+              <span className="visually-hidden">{source.on ? "ativa ao vivo" : "não conectada"}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="tv-live-copy">
+          Para ver <strong>milhas e Executiva/Primeira ao vivo</strong>, conecte a Seats.aero. Sem essa fonte não exibimos
+          disponibilidade inventada: só{" "}
+          <button type="button" className="tv-link-btn" onClick={onShowReference}>
+            tabelas oficiais de referência
+          </button>
+          .
+        </p>
+      </div>
+      {process.env.NODE_ENV !== "production" ? (
+        <details className="tv-live-guide">
+          <summary>Conectar em 3 passos</summary>
+          <ol>
+            {SOURCE_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <p className="muted">Guia completo: docs/SEATS_AERO_SETUP.md</p>
+        </details>
+      ) : null}
+    </aside>
   );
 }

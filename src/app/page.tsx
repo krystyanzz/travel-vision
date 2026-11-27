@@ -3,6 +3,7 @@ import { HomeMotion } from "@/components/HomeMotion";
 import { Assistant } from "@/components/Assistant";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { QuickSearch } from "@/components/QuickSearch";
+import { TelegramIcon } from "@/components/TelegramIcon";
 
 const FEATURES = [
   {
@@ -74,6 +75,20 @@ export default function Home() {
                 </span>
               </Link>
             ))}
+            <Link href="/explorar?telegram=1" className="card feature feature-wide feature-telegram">
+              <span className="badge">
+                <TelegramIcon size={13} />
+                Telegram
+              </span>
+              <h3>Alertas no Telegram</h3>
+              <p className="muted">
+                Peça em português, como “Executiva pra Europa até 90k milhas”, e receba na hora quando surgir resgate ou
+                tarifa no seu teto, com o custo do milheiro já calculado.
+              </p>
+              <span className="feature-cta" aria-hidden="true">
+                Conectar o bot →
+              </span>
+            </Link>
           </div>
         </div>
       </section>

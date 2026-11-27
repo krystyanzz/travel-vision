@@ -111,12 +111,20 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return [...this.routes.values()]
       .filter(route => (this.locks.get(route.id)?.until ?? 0) <= now.getTime() && due(route) <= timestamp(now))
       .sort((a, b) => b.priority - a.priority || this.demand(b.id, now) - this.demand(a.id, now) || due(a).localeCompare(due(b)) || compareIds(a.id, b.id))
-      .slice(0, limit).map(route => {
-        const lockToken = randomUUID();
-        this.locks.set(route.id, { token: lockToken, until: now.getTime() + 600_000 });
-        const activeAlerts = [...this.alerts.values()].filter(alert => matchesAlertRoute(alert, route, civil(now))).length;
-        return { ...clone(route), activeAlerts, lockToken };
-      });
+      .slice(0, limit).map(route => this.lock(route, now));
+  }
+
+  async claimRoutes(ids: string[], _workerId: string, now: Date): Promise<RouteClaim[]> {
+    return [...new Set(ids)].map(id => this.routes.get(id))
+      .filter((route): route is RouteState => !!route && (this.locks.get(route.id)?.until ?? 0) <= now.getTime())
+      .sort((a, b) => compareIds(a.id, b.id)).map(route => this.lock(route, now));
+  }
+
+  private lock(route: RouteState, now: Date): RouteClaim {
+    const lockToken = randomUUID();
+    this.locks.set(route.id, { token: lockToken, until: now.getTime() + 600_000 });
+    const activeAlerts = [...this.alerts.values()].filter(alert => matchesAlertRoute(alert, route, civil(now))).length;
+    return { ...clone(route), activeAlerts, lockToken };
   }
 
   async finish(claim: RouteClaim, change: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null> {

@@ -642,7 +642,7 @@ A migração `0003_audit_hardening.sql` adiciona `routes.search_hits_since` e os
 
 Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`**, **`/api/deals`** e **`/api/alerts`** (além de **`/api/telegram/link`** e **`/api/telegram/webhook`**), mantendo compatibilidade com o namespace `/api/v2/*` e preservando integralmente as rotas legadas v1 (`/api/voos`, `/api/ferias`, `/api/calendario`, etc.). O serviço do Bot Telegram reside em **`services/telegram-bot/`** e reutiliza o domínio puro em `src/core/`.
 
-- **`GET /api/explore`**: Busca multi-IATA Cache-First com filtros (`origins`, `destinations`, `cabin`, `mode`, `programs`, `maxMiles`, `minDealScore`, `userCpmCostBrl`, `directOnly`, `cursor`, `limit`), retornando itens ranqueados por `dealScore`, `cpm` (`MILES`/`CASH`/`HOLD`), `cacheAgeSec`, `providerStatus` (`OK`/`NO_RESULTS`/`PROVIDER_ERROR`) e histórico resumido para o drawer.
+- **`GET /api/explore`**: Busca multi-IATA Cache-First com filtros (`origins`, `destinations`, `cabin`, `mode`, `programs`, `maxMiles`, `minSeats`, `minDealScore`, `userCpmCostBrl`, `directOnly`, `cursor`, `limit`), retornando itens ranqueados por `dealScore`, `cpm` (`MILES`/`CASH`/`HOLD`), `cacheAgeSec`, `providerStatus` (`OK`/`NO_RESULTS`/`PROVIDER_ERROR`) e histórico resumido para o drawer.
 - **`GET /api/deals`**: Feed ranqueado dos melhores achados (`dealScore >= 70` por padrão) com filtro por origem/região/programa/veredito e ordenação por Deal Score.
 - **`GET/POST/PATCH/DELETE /api/alerts`**: CRUD de regras de alerta + `POST /api/alerts/parse-nl` (Structured Output + fallback PT-BR), integrado ao fluxo de criação a partir do drawer da UI e do bot em `services/telegram-bot/`.
 - **`POST /api/telegram/link` & `POST /api/telegram/webhook`**: Geração de token de pareamento (`/start <token>`) e recebimento de updates validando `X-Telegram-Bot-Api-Secret-Token`.
@@ -663,9 +663,13 @@ Os endpoints públicos do MVP v2 são servidos diretamente sob **`/api/explore`*
 ### 8.2 Busca Multi-IATA Cache-First + CPM + Deal Score — `GET /api/explore`
 
 **Query params:**
-`origins=VIX,GRU,GIG&destinations=LIS,MAD,MIA&departFrom=2027-03-01&departTo=2027-03-31&cabin=business&mode=both&programs=smiles,avios&maxMiles=120000&minDealScore=75&verdict=MILES&userCpmCostBrl=20.00&directOnly=false&limit=25&cursor=91:94821`
+`origins=VIX,GRU,GIG&destinations=LIS,MAD,MIA&departFrom=2027-03-01&departTo=2027-03-31&cabin=business&mode=both&programs=smiles,avios&maxMiles=120000&minSeats=2&minDealScore=75&verdict=MILES&userCpmCostBrl=20.00&directOnly=false&limit=25&cursor=91:94821`
 
 Os códigos de origem e destino precisam existir na base de aeroportos. As datas aceitam até o dia UTC de hoje mais 330 dias. Filtros inválidos retornam `400 VALIDATION_ERROR`. A busca registra demanda para até 20 rotas existentes, com até 10 registros de busca por minuto por IP em cada processo. O proxy deve fornecer um endereço confiável no último valor de `X-Forwarded-For`. As datas da busca são filtros de leitura. As janelas persistidas vêm do menor início e do maior fim dos alertas ativos da rota, com fallback para o horizonte rolante quando a janela está ausente ou passada.
+
+`minSeats` (`1..9`) mantém apenas resgates com pelo menos esse número de assentos confirmados (assentos desconhecidos não passam); assim como `programs` e `maxMiles`, não remove as referências em dinheiro. No PostgreSQL o filtro é `(f.kind = 'cash' OR f.seats_available >= $n)`, sempre parametrizado.
+
+**Busca ao vivo sob demanda (híbrida, Miles-First):** quando a consulta pede milhas, cabines premium ou programas e o cache ainda não tem resgates, o handler aciona `ensureLiveSearch(origins, destinations, { cabin, mode, departFrom, departTo })` (`src/core/db/liveSearch.ts`). Ele chama a Seats.aero (`fetchExploreAwards`, uma chamada cobre várias rotas/datas/cabines, cooldown de 15 min), o Google Flights hospedado (SerpApi/SearchApi) só para Executiva/Premium/Primeira com destino concreto (cache de 6 h, até 4 consultas) e o Travelpayouts para econômica (cooldown de 15 min). As rotas são travadas com `claimRoutes(ids)` (alvo exato, `FOR UPDATE SKIP LOCKED`), sem bloquear rotas não relacionadas. `NO_RESULTS` nunca incrementa falhas e `PROVIDER_ERROR` aplica backoff sem invalidar snapshots.
 
 O custo pessoal recalcula o CPM, o veredito e o score em até três páginas de 100 candidatos por consulta. Passe os mesmos filtros ao avançar o cursor. O histórico no item contém até 30 observações diárias resumidas por rota, cabine, modalidade e, para milhas, programa. Em modo mock, `simulateError=1` sinaliza `PROVIDER_ERROR` mantendo as tarifas disponíveis em cache.
 
@@ -766,9 +770,19 @@ O custo pessoal recalcula o CPM, o veredito e o score em até três páginas de 
     "nextCursor": "91:94821",
     "hasMore": true
   },
-  "generatedAt": "2026-11-25T18:15:02Z"
+  "generatedAt": "2026-11-25T18:15:02Z",
+  "capabilities": {
+    "mode": "live",
+    "awardLive": true,
+    "premiumCashLive": true,
+    "economyCashLive": true,
+    "activeAwardProvider": "seats_aero",
+    "activeCashProviders": ["travelpayouts", "google_flights_serpapi"]
+  }
 }
 ```
+
+`capabilities` (sempre presente nas respostas da API; opcional no schema para retrocompatibilidade) descreve apenas quais fontes estão ativas — **nunca** chaves, URLs ou segredos. A UI usa esse campo para explicar resultados vazios (ex.: Executiva sem Seats.aero) e exibir as tabelas oficiais de referência (`src/core/miles/sweetSpots.ts`), que nunca são gravadas em `fare_snapshots`. Em `PROVIDER_MODE=mock` todos os campos `*Live` são `false`.
 
 ### 8.3 Feed de Melhores Achados — `GET /api/deals`
 

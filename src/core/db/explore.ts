@@ -1,4 +1,4 @@
-import type { ExploreQuery, ExploreResponse, FareKind, FxRates, ProviderStatus } from "../contracts";
+import type { ExploreQuery, ExploreResponse, FareKind, FxRates, ProviderCapabilities, ProviderStatus } from "../contracts";
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
 import { priceHistory } from "../scheduler/history";
 import { afterCursor, compareRank, matchesScore, type HistorySample, type MonitoringRepository,
@@ -9,7 +9,16 @@ const maxDate = (dates: (string | null)[]) => dates.reduce<string | null>((max, 
 const minDate = (dates: string[]) => dates.reduce<string | null>((min, date) => !min || date < min ? date : min, null);
 const labels: Record<string, string> = { smiles: "Smiles", latam_pass: "LATAM Pass", azul_fidelidade: "Azul Fidelidade",
   aeroplan: "Aeroplan", avios: "Avios", tap: "TAP Miles&Go", flyingblue: "Flying Blue",
-  aadvantage: "AAdvantage", united: "United MileagePlus", lifemiles: "LifeMiles" };
+  aadvantage: "AAdvantage", united: "United MileagePlus", lifemiles: "LifeMiles", iberia: "Iberia Plus (Avios)",
+  qatar: "Qatar Privilege Club (Avios)", virginatlantic: "Virgin Atlantic Flying Club", alaska: "Alaska Mileage Plan",
+  delta: "Delta SkyMiles", emirates: "Emirates Skywards", etihad: "Etihad Guest", qantas: "Qantas Frequent Flyer",
+  turkish: "Turkish Miles&Smiles", singapore: "Singapore KrisFlyer", velocity: "Velocity Frequent Flyer",
+  aeromexico: "Aeroméxico Rewards", connectmiles: "Copa ConnectMiles", eurobonus: "SAS EuroBonus",
+  jetblue: "JetBlue TrueBlue", ethiopian: "Ethiopian ShebaMiles", saudia: "Saudia Alfursan", finnair: "Finnair Plus" };
+
+/** Capacidades padrão quando o chamador não informa (dados sintéticos ou modo desconhecido). */
+export const SYNTHETIC_CAPABILITIES: ProviderCapabilities = { mode: "mock", awardLive: false, premiumCashLive: false,
+  economyCashLive: false, activeAwardProvider: null, activeCashProviders: [] };
 
 async function rescoredPage(repo: MonitoringRepository, query: SnapshotQuery, fx: FxRates, now: Date) {
   const engine = new DealScoringEngine(() => now);
@@ -65,7 +74,7 @@ function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
 }
 
 export async function exploreCached(repo: MonitoringRepository, synthetic: boolean, query: ExploreQuery,
-  now = new Date(), trackDemand = false): Promise<ExploreResponse> {
+  now = new Date(), trackDemand = false, capabilities: ProviderCapabilities = SYNTHETIC_CAPABILITIES): Promise<ExploreResponse> {
   const today = now.toISOString().slice(0, 10);
   const request = { ...query, synthetic, today };
   const fx = await repo.latestFx(now, synthetic);
@@ -116,5 +125,6 @@ export async function exploreCached(repo: MonitoringRepository, synthetic: boole
     },
     pagination: { limit: query.limit, hasMore, nextCursor: hasMore ? cursorFor(records[records.length - 1]) : null },
     generatedAt: now.toISOString(),
+    capabilities,
   };
 }

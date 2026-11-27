@@ -321,6 +321,28 @@
 .features {
   margin-top: var(--space-6);
 }
+/* 5 ferramentas equilibradas: 3+2 (Telegram em 2 colunas) no desktop, 2+2+1 no tablet, 1 coluna no mobile */
+@media (min-width: 700px) {
+  .grid.features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .feature-wide {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 1024px) {
+  .grid.features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .feature-wide {
+    grid-column: span 2;
+  }
+}
+.feature-telegram .badge {
+  gap: 6px;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+}
 .feature {
   position: relative;
   display: flex;
@@ -2923,7 +2945,7 @@ input.place-input { padding-right: 48px; font-size: var(--input-font); }
   .assistant .assistant-input { width: 100%; height: 52px; font-size: var(--input-font); padding: 0 18px; background: var(--search-glass); border: 1px solid var(--border-strong); border-radius: 26px; }
   .assistant-input:focus-visible { outline: 2px solid var(--focus-ring); }
   .assistant .assistant-bar .btn { width: 100%; min-height: 48px; }
-  .assistant-examples .chip { min-height: 38px; }
+  .assistant-examples .chip { min-height: 44px; }
   .assistant-examples .chip:nth-child(n+4) { display: none; }
   .route-pair,.quick-search .route-pair { grid-template-columns: minmax(0,1fr); }
   .route-swap { justify-self: center; }

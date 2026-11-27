@@ -25,6 +25,7 @@ export const exploreQuerySchema = z.object({
   region: z.string().regex(/^[a-z_]{1,32}$/).optional(),
   minDealScore: unsignedInt.pipe(dealScoreValueSchema).optional(),
   maxMiles: unsignedInt.pipe(milesSchema).optional(), directOnly: boolQuery.optional(),
+  minSeats: unsignedInt.pipe(z.number().int().min(1).max(9)).optional(),
   userCpmCostBrl: positiveDecimal.pipe(z.number().positive().max(99_999_999.99)).optional(),
   limit: unsignedInt.pipe(z.number().int().min(1).max(100)).prefault("25"),
   cursor: scoreCursorSchema.optional(), simulateError: boolQuery.optional(),
@@ -52,15 +53,23 @@ export const cacheInfoSchema = z.object({
   nextRefreshAt: timestampSchema.nullable(), refreshQueued: z.boolean(),
   providerStates: z.object({ cash: providerState, award: providerState }),
 });
+/** Metadados públicos das fontes ativas (nunca contém chaves, URLs ou segredos). */
+export const providerCapabilitiesSchema = z.object({
+  mode: z.enum(["mock", "live"]),
+  awardLive: z.boolean(), premiumCashLive: z.boolean(), economyCashLive: z.boolean(),
+  activeAwardProvider: z.string().nullable(), activeCashProviders: z.array(z.string()),
+});
 export const paginationSchema = z.object({ limit: z.number().int().positive(), nextCursor: z.string().nullable(), hasMore: z.boolean() });
 export const exploreResponseSchema = z.object({
   query: z.record(z.string(), z.unknown()), items: z.array(fareItemSchema), cache: cacheInfoSchema,
   fx: fxRatesSchema, pagination: paginationSchema, generatedAt: timestampSchema,
+  capabilities: providerCapabilitiesSchema.optional(),
 });
 export const errorResponseSchema = z.object({ error: z.object({
   code: z.enum(["VALIDATION_ERROR", "NOT_FOUND", "UNAUTHORIZED", "QUOTA_EXCEEDED", "RATE_LIMITED", "PROVIDER_ERROR", "INTERNAL_ERROR"]),
   message: z.string(), retryAfterSec: z.number().int().optional(), details: z.unknown().optional(),
 }) });
+export type ProviderCapabilities = z.infer<typeof providerCapabilitiesSchema>;
 export type ExploreQuery = z.infer<typeof exploreQuerySchema>;
 export type ExploreResponse = z.infer<typeof exploreResponseSchema>;
 export type FareItem = z.infer<typeof fareItemSchema>;

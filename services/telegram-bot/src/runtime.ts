@@ -1,11 +1,10 @@
 import { createHmac } from "node:crypto";
 import { monitoringRuntime } from "../../../src/core/db/runtime";
-import { MemoryMonitoringRepository } from "../../../src/core/db/memoryRepo";
 import { exploreCached } from "../../../src/core/db/explore";
 import { createBot } from "./bot";
 import { TelegramClient } from "./client";
 import { PostgresBotStore } from "./postgres-store";
-import { MemoryBotStore } from "./store";
+import { isMemoryBotRepository, MemoryBotStore } from "./store";
 import { TelegramNotificationDispatcher } from "./notifications";
 import { explorePage } from "./config";
 import { httpsUrl } from "./messages";
@@ -13,8 +12,9 @@ import { httpsUrl } from "./messages";
 async function initialize() {
   const env = process.env;
   const { repo, synthetic, wake, subscribeSnapshots } = await monitoringRuntime();
+  const memoryRepo = isMemoryBotRepository(repo) ? repo : null;
   const store = env.DATABASE_URL ? new PostgresBotStore(env)
-    : repo instanceof MemoryMonitoringRepository ? new MemoryBotStore(repo) : null;
+    : memoryRepo ? new MemoryBotStore(memoryRepo) : null;
   if (store instanceof PostgresBotStore) await store.verifyWorkerRole().catch(async error => { await store.close(); throw error; });
   if (!store) throw new Error("Armazenamento Telegram indisponível.");
   const token = env.TELEGRAM_BOT_TOKEN;
@@ -23,7 +23,7 @@ async function initialize() {
   if (client) {
     const dispatcher = new TelegramNotificationDispatcher(repo, store, client, httpsUrl(explorePage(env)));
     subscribeSnapshots(snapshots => dispatcher.onSnapshotsUpserted(snapshots));
-    if (repo instanceof MemoryMonitoringRepository) {
+    if (memoryRepo) {
       retries = setInterval(() => void dispatcher.retryPending()
         .catch(() => console.error("Falha ao consultar retentativas do Telegram.")), 30_000);
       retries.unref();

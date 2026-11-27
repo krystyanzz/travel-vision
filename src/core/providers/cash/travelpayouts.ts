@@ -65,6 +65,11 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
     });
   }
 
+  /** `true` quando o token do programa de afiliados está configurado (nunca expõe o valor). */
+  get isConfigured(): boolean {
+    return Boolean(this.apiKey);
+  }
+
   async fetchFares(query: ProviderQuery): Promise<ProviderFetchResult<NormalizedCashFare>> {
     // O endpoint v3/prices_for_dates da Aviasales retorna apenas tarifas de classe econômica.
     // Evita desperdício de cota e nunca rotula econômica como executiva/primeira.

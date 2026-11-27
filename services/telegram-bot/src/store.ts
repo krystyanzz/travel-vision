@@ -1,7 +1,18 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ParsedAlertDraft } from "../../../src/core/contracts";
-import type { TelegramLink } from "../../../src/core/db/repository";
+import type { MonitoringRepository, TelegramLink } from "../../../src/core/db/repository";
 import type { MemoryMonitoringRepository } from "../../../src/core/db/memoryRepo";
+
+export type MemoryBotRepository = Pick<
+  MemoryMonitoringRepository,
+  "getTelegramLink" | "linkTelegram" | "unlinkTelegram" | "findTelegramChat" | "revokeTelegram"
+>;
+
+/** Identifica estruturalmente o repositório em memória (resiste a múltiplas cargas de módulo / HMR). */
+export function isMemoryBotRepository(repo: MonitoringRepository): repo is MonitoringRepository & MemoryBotRepository {
+  const candidate = repo as Partial<MemoryBotRepository>;
+  return typeof candidate.findTelegramChat === "function" && typeof candidate.revokeTelegram === "function";
+}
 
 export const consentWindow = 15 * 60_000;
 export const startTokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -28,7 +39,7 @@ export class MemoryBotStore implements BotStore {
   private readonly pending = new Map<string, { hash: string; expiresAt: Date }>();
   private readonly drafts = new Map<string, { draft: ParsedAlertDraft; link: ChatLink; expiresAt: number }>();
 
-  constructor(private readonly repo: MemoryMonitoringRepository) {}
+  constructor(private readonly repo: MemoryBotRepository) {}
 
   async issue(ownerId: string, hash: string, expiresAt: Date) {
     for (const [id, entry] of this.pending) {

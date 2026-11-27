@@ -36,9 +36,85 @@ export const PROGRAM_OPTIONS = [
   { id: "smiles", label: "Smiles" },
   { id: "latam_pass", label: "LATAM Pass" },
   { id: "azul_fidelidade", label: "Azul Fidelidade" },
+  { id: "avios", label: "Avios (Iberia/Qatar)" },
+  { id: "tap", label: "TAP Miles&Go" },
   { id: "aeroplan", label: "Aeroplan" },
-  { id: "avios", label: "Avios" },
+  { id: "flyingblue", label: "Flying Blue" },
+  { id: "aadvantage", label: "AAdvantage" },
+  { id: "united", label: "United MileagePlus" },
+  { id: "lifemiles", label: "LifeMiles" },
+  { id: "virginatlantic", label: "Virgin Atlantic" },
+  { id: "qantas", label: "Qantas" },
 ] as const;
+
+export interface AwardEquivalent {
+  /** Milheiro usado no cálculo (R$ por 1.000 milhas). */
+  cpmBrl: number;
+  basis: "user" | "benchmark";
+  /** Custo efetivo oficial (milhas × milheiro + taxas); `null` se taxas ou câmbio não estiverem confirmados. */
+  totalBrl: number | null;
+  taxesKnown: boolean;
+  /** Economia oficial retornada pelo motor de CPM (`null` quando comparação é inconclusiva/suspensa). */
+  savingsBrl: number | null;
+}
+
+/** Custo equivalente e economia oficiais de um resgate no milheiro aplicado, sem estimar taxas ausentes como zero. */
+export function awardEquivalent(item: FareItem, userCpmCostBrl: number | null): AwardEquivalent | null {
+  const miles = item.pricing.miles;
+  if (item.kind !== "award" || miles == null || miles <= 0) return null;
+  const user = userCpmCostBrl != null && userCpmCostBrl > 0;
+  const cpmBrl = user ? userCpmCostBrl : (item.cpm?.referenceCostBrl ?? benchmarkForProgram(item.program ?? ""));
+  const warnings = item.warnings ?? [];
+  const hasBlockingWarning =
+    warnings.includes("MISSING_OR_STALE_FX_RATE") || warnings.includes("STALE_COMPARISON_PAIR");
+
+  // Quando usa o mesmo custo de referência já avaliado pelo motor no servidor, usa os números oficiais diretamente.
+  const sameAsServer =
+    item.cpm != null &&
+    Math.abs((item.cpm.referenceCostBrl ?? benchmarkForProgram(item.program ?? "")) - cpmBrl) < 0.005;
+
+  if (sameAsServer) {
+    const taxesKnown = item.pricing.taxesBrl != null && !warnings.includes("MISSING_OR_STALE_FX_RATE");
+    return {
+      cpmBrl: round2(cpmBrl),
+      basis: user ? "user" : "benchmark",
+      totalBrl: taxesKnown ? item.cpm.awardEffectiveCostBrl : null,
+      taxesKnown,
+      savingsBrl: taxesKnown && !hasBlockingWarning ? item.cpm.savingsBrl : null,
+    };
+  }
+
+  const simulated = simulateCpmForItem(
+    {
+      ...item,
+      warnings,
+      dealScore: item.dealScore ?? {
+        total: 0,
+        tier: "COMMON",
+        labelPtBr: "Preço comum",
+        breakdown: { cpm: 0, history: 0, availability: 0, quality: 0 },
+      },
+      cpm: item.cpm ?? {
+        achievedBrl: null,
+        referenceCostBrl: cpmBrl,
+        awardEffectiveCostBrl: null,
+        savingsBrl: null,
+        savingsPct: null,
+        verdict: "HOLD",
+        verdictLabelPtBr: "AGUARDAR",
+      },
+    },
+    cpmBrl,
+  );
+  const taxesKnown = simulated.taxesBrl !== null && !warnings.includes("MISSING_OR_STALE_FX_RATE");
+  return {
+    cpmBrl: round2(cpmBrl),
+    basis: user ? "user" : "benchmark",
+    totalBrl: taxesKnown ? simulated.awardEffectiveCostBrl : null,
+    taxesKnown,
+    savingsBrl: taxesKnown && !hasBlockingWarning ? simulated.savingsBrl : null,
+  };
+}
 
 export const QUICK_ORIGINS = ["VIX", "GRU", "GIG"] as const;
 export const QUICK_DESTINATIONS = ["LIS", "MIA", "MAD", "GRU"] as const;
