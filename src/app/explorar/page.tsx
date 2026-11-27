@@ -8,7 +8,7 @@ import "./explore-monitor.css";
 export const metadata: Metadata = {
   title: "Explorar destinos",
   description:
-    "Compare passagens em milhas e dinheiro com cálculo de CPM em tempo real, Deal Score e alertas no Telegram.",
+    "Compare passagens em milhas e dinheiro com cálculo de CPM em tempo real e alertas no Telegram.",
 };
 
 export default function ExplorePage() {

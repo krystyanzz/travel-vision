@@ -12,7 +12,6 @@ import {
   formatMiles,
   formatShortDate,
   simulateCpmForItem,
-  verdictTone,
 } from "./exploreHelpers";
 
 interface Props {
@@ -139,7 +138,6 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
 
   const programBenchmark = item.program ? benchmarkForProgram(item.program) : null;
   const liveScore = simulation.dealScore;
-  const isEmeraldScore = liveScore.total >= 75;
 
   async function handleCreateTelegramAlert() {
     if (!item || !simulation) return;
@@ -253,20 +251,6 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
         </div>
 
         <div className="tv-drawer-body">
-          {/* Veredito + Deal Score recalculados ao vivo */}
-          <div className="tv-drawer-verdict-row">
-            <span className={`tv-verdict-pill is-${verdictTone(simulation.verdict)}`} data-testid="drawer-verdict-pill">
-              {simulation.verdictLabelPtBr}
-            </span>
-            <span
-              className={`tv-score-badge mono${isEmeraldScore ? " is-emerald" : ""}`}
-              data-testid="drawer-deal-score"
-            >
-              Score {liveScore.total}/100 · {liveScore.label}
-            </span>
-          </div>
-
-          {/* Slider em tempo real de custo do milheiro */}
           <section className="tv-drawer-card" aria-label="Simulador de custo do milheiro">
             <div className="tv-slider-head">
               <label htmlFor={sliderId} className="tv-slider-label">
@@ -354,7 +338,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             </div>
 
             <p className="tv-sim-explain" aria-live="polite" data-testid="drawer-verdict-explain">
-              <strong>{simulation.verdictLabelPtBr}:</strong> {simulation.explanation}
+              O custo estimado do resgate considera o valor do milheiro escolhido e as taxas da emissão.
             </p>
           </section>
 
@@ -440,40 +424,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             )}
           </section>
 
-          {/* Composição do Deal Score */}
-          <section className="tv-drawer-card" aria-label="Composição do Deal Score">
-            <h3>Composição do Deal Score ({liveScore.total}/100)</h3>
-            <div className="tv-breakdown-list">
-              {[
-                { label: "Eficiência CPM", value: Math.round(liveScore.breakdown.cpm * 10) / 10, max: 45 },
-                {
-                  label: "Desconto histórico",
-                  value: Math.round(liveScore.breakdown.historical * 10) / 10,
-                  max: item.kind === "cash" ? 70 : 25,
-                },
-                { label: "Qualidade do voo", value: liveScore.breakdown.quality, max: 20 },
-                { label: "Disponibilidade", value: liveScore.breakdown.availability, max: 10 },
-              ].map((row) => (
-                <div key={row.label} className="tv-breakdown-row">
-                  <span>{row.label}</span>
-                  <div className="tv-bar-track" aria-hidden="true">
-                    <div
-                      className={`tv-bar-fill${isEmeraldScore ? " is-emerald" : ""}`}
-                      style={{ width: `${Math.min(100, Math.round((row.value / row.max) * 100))}%` }}
-                    />
-                  </div>
-                  <span className="mono">
-                    {row.value}/{row.max}
-                  </span>
-                </div>
-              ))}
-              {liveScore.breakdown.penalties > 0 ? (
-                <p className="tv-penalty-note mono">
-                  Penalidades: -{liveScore.breakdown.penalties} pts (taxas elevadas ou cabine mista).
-                </p>
-              ) : null}
-            </div>
-          </section>
+
 
           {/* CTA Primário: Criar alerta no Telegram (Azul Cobalto) */}
           <section className="tv-drawer-card" aria-label="Alerta no Telegram">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HomeMotion } from "@/components/HomeMotion";
 import { Assistant } from "@/components/Assistant";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { QuickSearch } from "@/components/QuickSearch";
@@ -42,6 +43,7 @@ export default function Home() {
     <>
       <section className="hero" aria-labelledby="hero-title">
         <HeroAircraft />
+        <HomeMotion />
         <div className="container hero-inner">
           <div className="hero-copy">
             <h1 id="hero-title">

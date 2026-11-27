@@ -31,7 +31,10 @@ export function useHomeAirport(enabled: boolean, onFound: (code: string) => void
       const last = lastOrigin();
       if (alive && last) onFound(last);
     };
-    if (!("geolocation" in navigator)) return fallback();
+    const { featurePolicy } = document as Document & {
+      featurePolicy?: { allowsFeature: (feature: string) => boolean };
+    };
+    if (featurePolicy?.allowsFeature("geolocation") === false || !("geolocation" in navigator)) return fallback();
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const lat = Math.round(pos.coords.latitude * 10) / 10;

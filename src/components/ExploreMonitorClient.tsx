@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import type { Cabin, ExploreResponse, FareItem, Verdict } from "@/core/contracts";
+import type { Cabin, ExploreResponse, FareItem } from "@/core/contracts";
 import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/lib/exploreApi";
 import { FilterPopover } from "./ui/FilterPopover";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
@@ -17,7 +17,6 @@ import {
   PROGRAM_OPTIONS,
   QUICK_DESTINATIONS,
   QUICK_ORIGINS,
-  verdictTone,
 } from "./exploreHelpers";
 
 const DEFAULT_EXPLORE_AIRPORTS: { code: string; name: string }[] = [
@@ -228,30 +227,10 @@ const MODE_CHOICES: { value: ExploreFilters["mode"]; label: string }[] = [
   { value: "cash", label: "Só Dinheiro" },
 ];
 
-const VERDICT_CHOICES: { value: Verdict | ""; label: string }[] = [
-  { value: "", label: "Todos" },
-  { value: "MILES", label: "VALE MILHAS" },
-  { value: "CASH", label: "VALE DINHEIRO" },
-  { value: "HOLD", label: "AGUARDAR" },
-];
-
-const SCORE_CHOICES: { value: number | null; label: string }[] = [
-  { value: null, label: "Qualquer" },
-  { value: 50, label: "≥ 50" },
-  { value: 75, label: "≥ 75" },
-  { value: 85, label: "≥ 85" },
-];
-
 const MODE_LABELS: Record<ExploreFilters["mode"], string> = {
   both: "Milhas + Dinheiro",
   award: "Só Milhas",
   cash: "Só Dinheiro",
-};
-
-const VERDICT_LABELS: Record<Verdict, string> = {
-  MILES: "VALE MILHAS",
-  CASH: "VALE DINHEIRO",
-  HOLD: "AGUARDAR",
 };
 
 const compactInt = new Intl.NumberFormat("pt-BR");
@@ -268,10 +247,6 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
   const cabin = (["economy", "premium_economy", "business", "first"].includes(rawCabin) ? rawCabin : "") as Cabin | "";
   const rawMode = params.get("mode") ?? "both";
   const mode = (rawMode === "award" || rawMode === "cash" ? rawMode : "both") as ExploreFilters["mode"];
-  const rawVerdict = params.get("verdict") ?? "";
-  const verdict = (["MILES", "CASH", "HOLD"].includes(rawVerdict) ? rawVerdict : "") as Verdict | "";
-  const minRaw = params.get("minDealScore");
-  const minParsed = minRaw !== null && /^\d+$/.test(minRaw) ? Math.min(100, Number(minRaw)) : null;
   const cpmRaw = params.get("userCpmCostBrl");
   const cpmParsed =
     cpmRaw !== null && /^\d+(?:\.\d+)?$/.test(cpmRaw) && Number(cpmRaw) > 0
@@ -289,8 +264,6 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
     cabin,
     mode,
     programs,
-    minDealScore: minParsed,
-    verdict,
     directOnly: params.get("directOnly") === "1",
     userCpmCostBrl: cpmParsed,
     simulateError: params.get("simulateError") === "1",
@@ -300,6 +273,13 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
 export function ExploreMonitorClient() {
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState<ExploreFilters>(() => readInitialFilters(searchParams));
+  const [original, setOriginal] = useState<ExploreFilters | null>(null);
+  const appliedFilters = original ?? filters;
+  const sheetEvents = {
+    onBegin: () => setOriginal(filters),
+    onCancel: () => { if (original) setFilters(original); setOriginal(null); },
+    onApply: () => setOriginal(null),
+  };
   const [originDraft, setOriginDraft] = useState("");
   const [destDraft, setDestDraft] = useState("");
   const [devPopoverOpen, setDevPopoverOpen] = useState(false);
@@ -368,16 +348,16 @@ export function ExploreMonitorClient() {
   }, []);
 
   useEffect(() => {
-    const qs = buildExploreSearchParams({ ...filters, cursor: null, limit: undefined }).toString();
+    const qs = buildExploreSearchParams({ ...appliedFilters, cursor: null, limit: undefined }).toString();
     const nextUrl = qs ? `/explorar?${qs}` : "/explorar";
     window.history.replaceState(null, "", nextUrl);
     missRetryKeyRef.current = null;
-    void loadExplore({ ...filters, cursor: null }, false, true);
+    void loadExplore({ ...appliedFilters, cursor: null }, false, true);
     return () => {
       abortRef.current?.abort();
       if (missTimerRef.current) clearTimeout(missTimerRef.current);
     };
-  }, [filters, loadExplore]);
+  }, [appliedFilters, loadExplore]);
 
   useEffect(() => {
     if (!devPopoverOpen) return;
@@ -454,14 +434,6 @@ export function ExploreMonitorClient() {
   const isProviderError =
     (httpError !== null && !isValidationError && !isUnauthorizedError) ||
     cache?.providerStatus === "PROVIDER_ERROR";
-  const isScore75Active = (filters.minDealScore ?? 0) >= 75;
-
-  const moreFiltersCount =
-    (filters.mode !== "both" ? 1 : 0) +
-    (filters.verdict ? 1 : 0) +
-    (filters.directOnly ? 1 : 0) +
-    (filters.minDealScore !== null && filters.minDealScore !== 75 ? 1 : 0);
-
   // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
     ...filters.origins.map((code) => ({
@@ -497,24 +469,6 @@ export function ExploreMonitorClient() {
             key: `mode-${filters.mode}`,
             label: MODE_LABELS[filters.mode],
             onRemove: () => setFilters((prev) => ({ ...prev, mode: "both" })),
-          },
-        ]
-      : []),
-    ...(filters.verdict
-      ? [
-          {
-            key: `verdict-${filters.verdict}`,
-            label: VERDICT_LABELS[filters.verdict],
-            onRemove: () => setFilters((prev) => ({ ...prev, verdict: "" })),
-          },
-        ]
-      : []),
-    ...(filters.minDealScore !== null
-      ? [
-          {
-            key: `score-${filters.minDealScore}`,
-            label: `Score ≥ ${filters.minDealScore}`,
-            onRemove: () => setFilters((prev) => ({ ...prev, minDealScore: null })),
           },
         ]
       : []),
@@ -603,7 +557,7 @@ export function ExploreMonitorClient() {
       {/* Filter Bar Horizontal de 1 Linha com Popovers (shadcn/ui style) */}
       <div className="tv-filter-bar" role="toolbar" aria-label="Filtros de ofertas">
         {/* Origens */}
-        <FilterPopover label="Origens" activeCount={filters.origins.length} testId="popover-origins">
+        <FilterPopover {...sheetEvents} label="Origens" onClear={() => setFilters(prev => ({ ...prev, origins: [] }))} activeCount={filters.origins.length} testId="popover-origins">
           {() => (
             <AirportMultiDropdown
               id="origin-iata-input"
@@ -619,7 +573,7 @@ export function ExploreMonitorClient() {
         </FilterPopover>
 
         {/* Destinos */}
-        <FilterPopover label="Destinos" activeCount={filters.destinations.length} testId="popover-destinations">
+        <FilterPopover {...sheetEvents} label="Destinos" onClear={() => setFilters(prev => ({ ...prev, destinations: [] }))} activeCount={filters.destinations.length} testId="popover-destinations">
           {() => (
             <AirportMultiDropdown
               id="dest-iata-input"
@@ -635,7 +589,7 @@ export function ExploreMonitorClient() {
         </FilterPopover>
 
         {/* Programas */}
-        <FilterPopover label="Programas" activeCount={filters.programs.length} testId="popover-programs">
+        <FilterPopover {...sheetEvents} label="Programas" onClear={() => setFilters(prev => ({ ...prev, programs: [] }))} activeCount={filters.programs.length} testId="popover-programs">
           {() => (
             <div className="tv-pop-body">
               <span className="tv-pop-title">Programas de fidelidade</span>
@@ -659,8 +613,8 @@ export function ExploreMonitorClient() {
         </FilterPopover>
 
         {/* Cabine */}
-        <FilterPopover
-          label="Cabine"
+        <FilterPopover {...sheetEvents}
+          label="Cabine" onClear={() => setFilters(prev => ({ ...prev, cabin: "" }))}
           activeSummary={filters.cabin ? CABIN_LABELS[filters.cabin] : null}
           testId="popover-cabin"
         >
@@ -703,8 +657,8 @@ export function ExploreMonitorClient() {
         </FilterPopover>
 
         {/* Mais filtros */}
-        <FilterPopover
-          label="Mais filtros"
+        <FilterPopover {...sheetEvents}
+          label="Mais filtros" onClear={() => setFilters(prev => ({ ...prev, mode: "both", directOnly: false }))}
           activeCount={(filters.mode !== "both" ? 1 : 0) + (filters.directOnly ? 1 : 0)}
           align="end"
           testId="popover-more"
@@ -846,7 +800,7 @@ export function ExploreMonitorClient() {
                       className="tv-offer-row"
                       data-testid="explore-offer-row"
                     >
-                      <td data-label="Rota & Data">
+                      <td className="tv-cell-route" data-label="Rota & Data">
                         <div className="tv-route-line">
                           <span className="tv-route-code mono" translate="no">
                             {item.origin} → {item.destination}
@@ -870,7 +824,7 @@ export function ExploreMonitorClient() {
                         </div>
                       </td>
 
-                      <td data-label="Cabine & Programa">
+                      <td className="tv-cell-meta" data-label="Cabine & Programa">
                         <div className="tv-cabin-line">
                           <span className="tv-cabin-name">{CABIN_LABELS[item.cabin]}</span>
                           <span className="tv-program-tag">
@@ -884,7 +838,7 @@ export function ExploreMonitorClient() {
                         </div>
                       </td>
 
-                      <td data-label="Milhas vs. Dinheiro">
+                      <td className="tv-cell-price" data-label="Milhas vs. Dinheiro">
                         {isAward ? (
                           <div className="tv-price-stack">
                             <div className="tv-price-line mono">
@@ -905,14 +859,14 @@ export function ExploreMonitorClient() {
                         )}
                       </td>
 
-                      <td className="tv-col-action" data-label="Simular">
+                      <td className="tv-col-action" data-label="Detalhes">
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm tv-inspect-btn"
                           onClick={() => setSelectedItem(item)}
                           data-testid="open-drawer-btn"
                         >
-                          Simular
+                          Ver detalhes
                         </button>
                       </td>
                     </tr>

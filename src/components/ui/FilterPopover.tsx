@@ -2,7 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { Sheet, useMedia, useAnchorClamp } from "./Sheet";
+
 interface FilterPopoverProps {
+  onClear: () => void;
+  onBegin: () => void;
+  onCancel: () => void;
+  onApply: () => void;
   label: string;
   activeCount?: number;
   activeSummary?: string | null;
@@ -13,6 +19,7 @@ interface FilterPopoverProps {
 
 export function FilterPopover({
   label,
+  onClear, onBegin, onCancel, onApply,
   activeCount = 0,
   activeSummary = null,
   align = "start",
@@ -22,10 +29,17 @@ export function FilterPopover({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const mobile = useMedia("(max-width: 640px)");
+  const [sheet, setSheet] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useAnchorClamp(panel, triggerRef, open && !sheet);
+  useEffect(() => {
+    if (open && sheet !== mobile) { if (sheet) onCancel(); setOpen(false); }
+  }, [mobile, open, sheet, onCancel]);
   const panelId = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || sheet) return;
     const onPointerDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) {
         setOpen(false);
@@ -44,7 +58,7 @@ export function FilterPopover({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, sheet]);
 
   const hasValue = activeCount > 0 || Boolean(activeSummary);
 
@@ -57,7 +71,7 @@ export function FilterPopover({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => { if (mobile && !open) onBegin(); setSheet(mobile); setOpen(!open); }}
         data-testid={testId}
       >
         <span>{activeSummary ? `${label}: ${activeSummary}` : label}</span>
@@ -73,8 +87,12 @@ export function FilterPopover({
         </svg>
       </button>
 
-      {open ? (
+      {open && sheet ? <Sheet id={panelId} label={label} onClose={() => { onCancel(); setOpen(false); }} footer={<>
+        <button type="button" className="btn btn-ghost" onClick={onClear}>Limpar</button>
+        <button type="button" className="btn btn-primary" onClick={() => { onApply(); setOpen(false); }}>Aplicar</button>
+      </>}>{children(() => {})}</Sheet> : open ? (
         <div
+          ref={panel}
           id={panelId}
           role="dialog"
           aria-label={label}

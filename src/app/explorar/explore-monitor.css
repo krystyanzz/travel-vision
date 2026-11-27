@@ -49,45 +49,10 @@
   gap: 8px;
 }
 
-.tv-score-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--glass-veil);
-  box-shadow: var(--glass-highlight);
-  color: var(--text);
-  font: 500 0.8125rem var(--font-body);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
-}
 
-.tv-score-toggle:hover {
-  background: var(--surface-subtle);
-  border-color: var(--border-strong);
-}
 
-.tv-score-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-subtle);
-}
 
-.tv-score-toggle.is-active {
-  background: var(--success-bg);
-  border-color: var(--success-border);
-  color: var(--success);
-  font-weight: 600;
-}
 
-.tv-score-toggle.is-active .tv-score-dot {
-  background: var(--success);
-}
 
 .tv-clear-link {
   border: 0;
@@ -490,45 +455,11 @@
   color: var(--text-muted);
 }
 
-.tv-verdict-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  white-space: nowrap;
-}
 
 /* Semântica rígida: Esmeralda SOMENTE para VALE MILHAS */
-.tv-verdict-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: var(--radius-pill);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
 
-.tv-verdict-pill.is-miles {
-  background: var(--success-bg);
-  color: var(--success);
-  border: 1px solid var(--success-border);
-}
 
-.tv-verdict-pill.is-cash {
-  background: var(--glass-veil);
-  color: var(--text);
-  border: 1px solid var(--border);
-}
 
-.tv-verdict-pill.is-hold {
-  background: var(--warning-bg);
-  color: var(--warning);
-  border: 1px solid var(--warning-border);
-}
 
 .tv-cpm-tag {
   font-size: 0.75rem;
@@ -537,41 +468,9 @@
 }
 
 /* Deal Score Redesigned: limpo, tabular, sem barras gigantes */
-.tv-score-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
 
-.tv-score-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  font-family: var(--font-display);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  background: var(--glass-veil);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-}
 
-.tv-score-badge.is-emerald {
-  background: var(--success-bg);
-  color: var(--success);
-  border-color: var(--success-border);
-}
 
-.tv-score-tier {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
 
 .tv-col-action {
   text-align: right;
@@ -783,12 +682,6 @@
   overscroll-behavior: contain;
 }
 
-.tv-drawer-verdict-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
 
 .tv-drawer-card {
   box-shadow: var(--glass-highlight);
@@ -941,47 +834,12 @@
   color: var(--text-muted);
 }
 
-.tv-breakdown-list {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
 
-.tv-breakdown-row {
-  display: grid;
-  grid-template-columns: 118px 1fr 48px;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
-}
 
-.tv-breakdown-row > span:last-child {
-  text-align: right;
-  color: var(--text-muted);
-}
 
-.tv-bar-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--border);
-  overflow: hidden;
-}
 
-.tv-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--text-muted);
-}
 
-.tv-bar-fill.is-emerald {
-  background: var(--success);
-}
 
-.tv-penalty-note {
-  margin: 4px 0 0;
-  font-size: 0.75rem;
-  color: var(--warning);
-}
 
 .tv-telegram-btn {
   width: 100%;
@@ -1052,8 +910,9 @@
   }
   .tv-explore-table tr.tv-offer-row {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 8px 12px;
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "route" "price" "metadata" "action";
+    gap: 10px;
     padding: 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-m);
@@ -1063,36 +922,13 @@
     padding: 0;
     border: 0;
   }
-  .tv-explore-table tr.tv-offer-row td:nth-child(1) {
-    grid-column: 1;
-  }
-  .tv-explore-table tr.tv-offer-row td:nth-child(5) {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-  .tv-explore-table tr.tv-offer-row td:nth-child(5) .tv-score-tier {
-    display: none;
-  }
-  .tv-explore-table tr.tv-offer-row td:nth-child(2),
-  .tv-explore-table tr.tv-offer-row td:nth-child(3),
-  .tv-explore-table tr.tv-offer-row td:nth-child(4) {
-    grid-column: 1 / -1;
-  }
-  .tv-explore-table tr.tv-offer-row td:nth-child(4) .tv-verdict-stack {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-  }
-  .tv-explore-table tr.tv-offer-row td.tv-col-action {
-    grid-column: 1 / -1;
-    text-align: left;
-    padding-top: 6px;
-    border-top: 1px solid var(--border);
-  }
+  .tv-offer-row .tv-cell-route { grid-area: route; }
+  .tv-offer-row .tv-cell-meta { grid-area: metadata; }
+  .tv-offer-row .tv-cell-price { grid-area: price; }
+  .tv-offer-row .tv-col-action { grid-area: action; }
   .tv-inspect-btn {
     width: 100%;
-    min-height: 34px;
+    min-height: var(--control-h);
   }
   .ui-popover-panel.align-end {
     left: 0;

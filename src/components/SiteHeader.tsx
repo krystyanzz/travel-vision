@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { Sheet, useMedia } from "./ui/Sheet";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Logo } from "./Logo";
@@ -16,24 +18,39 @@ const LINKS = [
 
 export function SiteHeader() {
   const path = usePathname();
+  const [menu, setMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const desktop = useMedia("(min-width: 1024px)");
+  useEffect(() => { setMenu(false); }, [path, desktop]);
+  useEffect(() => {
+    const sync = () => setScrolled(window.scrollY >= 8);
+    sync();
+    window.addEventListener("scroll", sync, { passive: true });
+    return () => window.removeEventListener("scroll", sync);
+  }, []);
+  const links = LINKS.map(link => (
+    <Link key={link.href} href={link.href} onClick={() => setMenu(false)} aria-current={path.startsWith(link.href) ? "page" : undefined}>{link.label}</Link>
+  ));
   return (
-    <header className="site-header">
+    <header className={`site-header${path === "/" && !scrolled ? " at-home-top" : ""}`}>
       <div className="container site-header-inner">
         <Link href="/" className="brand" aria-label="Travel Vision, página inicial">
-          <Logo size={26} />
+          <Logo size={36} />
           <span className="brand-name" translate="no">
             Travel Vision
           </span>
         </Link>
         <nav className="nav" aria-label="Principal">
-          {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} aria-current={path.startsWith(l.href) ? "page" : undefined}>
-              {l.label}
-            </Link>
-          ))}
+          {links}
         </nav>
         <div className="site-header-actions">
           <ThemeToggle />
+          <button className="menu-trigger" type="button" aria-expanded={menu} aria-controls="mobile-navigation" onClick={() => setMenu(true)}>
+            <span aria-hidden="true">☰</span> Menu
+          </button>
+          {menu && !desktop && <Sheet id="mobile-navigation" label="Menu" onClose={() => setMenu(false)}>
+            <nav className="menu-links" aria-label="Principal">{links}</nav>
+          </Sheet>}
         </div>
       </div>
     </header>

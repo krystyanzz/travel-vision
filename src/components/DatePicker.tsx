@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Sheet, useMedia, useAnchorClamp } from "./ui/Sheet";
+
 // Escolha de datas por clique: ida e, se houver, volta, num calendário de dois
 // meses (um no celular), com o menor preço real de cada dia quando já coletado.
 
@@ -44,20 +46,11 @@ const monthLabel = (month: string) => {
 };
 const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(".", ",")} mil` : String(Math.round(n)));
 
-function useIsNarrow() {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const mq = matchMedia("(max-width: 719px)");
-    const set = () => setNarrow(mq.matches);
-    set();
-    mq.addEventListener("change", set);
-    return () => mq.removeEventListener("change", set);
-  }, []);
-  return narrow;
-}
-
-export function DateRangeField(p: Props) {
+export function DateRangeField(props: Props) {
   const [open, setOpen] = useState<null | "ida" | "volta">(null);
+  const narrow = useMedia("(max-width: 640px)");
+  const [draft, setDraft] = useState({ departDate: "", returnDate: "" });
+  const p = narrow && open ? { ...props, ...draft, onChange: setDraft } : props;
   const [hover, setHover] = useState<string | null>(null);
   const [view, setView] = useState((p.departDate || todayIso()).slice(0, 7));
   const [prices, setPrices] = useState<{ ida: Record<string, number>; volta: Record<string, number> }>({ ida: {}, volta: {} });
@@ -66,7 +59,7 @@ export function DateRangeField(p: Props) {
   const voltaRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const focusDay = useRef<string | null>(null);
-  const narrow = useIsNarrow();
+  useAnchorClamp(popRef, ref, Boolean(open) && !narrow);
   const months = narrow ? [view] : [view, shiftMonth(view, 1)];
   const today = todayIso();
   const minMonth = today.slice(0, 7);
@@ -144,6 +137,7 @@ export function DateRangeField(p: Props) {
   }, [dayMap]);
 
   function openAt(which: "ida" | "volta") {
+    setDraft({ departDate: props.departDate, returnDate: props.returnDate });
     const day = (which === "volta" && p.returnDate) || p.departDate || "";
     setView((day || today).slice(0, 7));
     focusDay.current = day || null;
@@ -196,7 +190,7 @@ export function DateRangeField(p: Props) {
       if (p.roundTrip) {
         focusDay.current = day;
         setOpen("volta");
-      } else close("ida");
+      } else if (!narrow) close("ida");
       return;
     }
     if (day < p.departDate) {
@@ -204,7 +198,7 @@ export function DateRangeField(p: Props) {
       return;
     }
     p.onChange({ departDate: p.departDate, returnDate: day });
-    close("volta");
+    if (!narrow) close("volta");
   }
 
   // um único dia entra na ordem do Tab (o selecionado ou o primeiro disponível)
@@ -214,27 +208,8 @@ export function DateRangeField(p: Props) {
 
   const rangeEnd = open === "volta" && hover && hover >= p.departDate ? hover : p.returnDate;
 
-  return (
-    <div className={`date-field ${p.roundTrip ? "" : "is-oneway"}`} ref={ref}>
-      <div className="date-buttons">
-        <DateButton buttonRef={idaRef} label="Ida" value={p.departDate} active={open === "ida"} onClick={() => openAt("ida")} onStep={(n) => {
-          if (!p.departDate) return;
-          const d = addDaysIso(p.departDate, n);
-          if (d < today) return;
-          p.onChange({ departDate: d, returnDate: p.returnDate && p.returnDate < d ? "" : p.returnDate });
-        }} />
-        {p.roundTrip && (
-          <DateButton buttonRef={voltaRef} label="Volta" value={p.returnDate} active={open === "volta"} onClick={() => openAt(p.departDate ? "volta" : "ida")} onStep={(n) => {
-            if (!p.returnDate) return;
-            const d = addDaysIso(p.returnDate, n);
-            if (d < p.departDate) return;
-            p.onChange({ departDate: p.departDate, returnDate: d });
-          }} />
-        )}
-      </div>
-
-      {open && (
-        <div className="date-pop" ref={popRef} role="dialog" aria-label={open === "ida" ? "Escolha a data de ida" : "Escolha a data de volta"}>
+  const calendar = (
+        <div className={narrow ? "date-sheet-calendar" : "date-pop"} ref={popRef} role={narrow ? undefined : "dialog"} aria-label={open === "ida" ? "Escolha a data de ida" : "Escolha a data de volta"}>
           <div className="date-pop-head">
             <button type="button" className="date-nav" aria-label="Mês anterior" disabled={view <= minMonth} onClick={() => setView(shiftMonth(view, -1))}>
               ‹
@@ -275,11 +250,36 @@ export function DateRangeField(p: Props) {
                 "Nenhum preço encontrado nestes meses"
               )}
             </span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => close()}>
+            {!narrow && <button type="button" className="btn btn-ghost btn-sm" onClick={() => close()}>
               Fechar
-            </button>
+            </button>}
           </div>
         </div>
+  );
+  return (
+    <div className={`date-field ${p.roundTrip ? "" : "is-oneway"}`} ref={ref}>
+      <div className="date-buttons">
+        <DateButton buttonRef={idaRef} label="Ida" value={p.departDate} active={open === "ida"} onClick={() => openAt("ida")} onStep={(n) => {
+          if (!p.departDate) return;
+          const d = addDaysIso(p.departDate, n);
+          if (d < today) return;
+          p.onChange({ departDate: d, returnDate: p.returnDate && p.returnDate < d ? "" : p.returnDate });
+        }} />
+        {p.roundTrip && (
+          <DateButton buttonRef={voltaRef} label="Volta" value={p.returnDate} active={open === "volta"} onClick={() => openAt(p.departDate ? "volta" : "ida")} onStep={(n) => {
+            if (!p.returnDate) return;
+            const d = addDaysIso(p.returnDate, n);
+            if (d < p.departDate) return;
+            p.onChange({ departDate: p.departDate, returnDate: d });
+          }} />
+        )}
+      </div>
+
+      {open && (
+        narrow ? <Sheet label={open === "ida" ? "Ida" : "Volta"} onClose={() => close()} footer={<>
+          <button type="button" className="btn btn-ghost" onClick={() => { setDraft({ departDate: "", returnDate: "" }); setOpen("ida"); }}>Limpar</button>
+          <button type="button" className="btn btn-primary" onClick={() => { props.onChange(draft); close(); }}>Aplicar</button>
+        </>}>{calendar}</Sheet> : calendar
       )}
     </div>
   );
