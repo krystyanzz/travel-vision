@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { brl2, int } from "@/components/format";
+import Link from "next/link";
+import { brl2, int, toDecimalInput } from "@/components/format";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { PROGRAMS, programName, routesFrom } from "@/core/miles/programs";
 import { compareMilesVsCash, purchaseCostPerThousand, simulateTransfer } from "@/core/miles/simulator";
-import { activeTransferBonuses, SAMPLE_PROMOTIONS } from "@/core/promotions";
+import { activeTransferBonuses, CURATED_PROMOTIONS } from "@/core/promotions";
 
 function num(s: string): number {
   const n = Number(s.replace(",", "."));
@@ -31,7 +32,7 @@ const VERDICT = {
 } as const;
 
 export function SimulatorClient() {
-  const bonuses = useMemo(() => activeTransferBonuses(SAMPLE_PROMOTIONS), []);
+  const bonuses = useMemo(() => activeTransferBonuses(CURATED_PROMOTIONS), []);
   const banks = PROGRAMS.filter((p) => p.kind === "banco");
 
   // Transferência
@@ -59,7 +60,7 @@ export function SimulatorClient() {
   const [miles, setMiles] = useState("70000");
   const [taxes, setTaxes] = useState("280");
   const [myCost, setMyCost] = useState<string | null>(null);
-  const myCostValue = myCost ?? String(transfer?.costPerThousand ?? 20);
+  const myCostValue = myCost ?? toDecimalInput(transfer?.costPerThousand ?? 20);
   const cmp = compareMilesVsCash({ cashPrice: num(cash), miles: num(miles), taxes: num(taxes), myCostPerThousand: num(myCostValue) });
 
   return (
@@ -104,12 +105,12 @@ export function SimulatorClient() {
         </div>
         {promoBonus > 0 && bonus === null && (
           <p className="muted" style={{ marginTop: "var(--space-3)", fontSize: "0.85rem" }}>
-            Bônus de {promoBonus}% preenchido a partir do radar de promoções.
+            Bônus de {promoBonus}% preenchido com a <Link href="/radar">promoção oficial vigente</Link>.
           </p>
         )}
         {route && !route.verified && (
           <p className="muted" style={{ fontSize: "0.85rem" }}>
-            Paridade {route.ratio}:1 ainda não verificada na fonte oficial do programa.
+            Antes de transferir, confira na página oficial se a conversão é de {route.ratio} para 1.
           </p>
         )}
         {transfer && (

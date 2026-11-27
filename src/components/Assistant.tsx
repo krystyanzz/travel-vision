@@ -204,6 +204,7 @@ function Reply({ reply, updating, onSend, onPick }: { reply: AssistantReply; upd
           })}
         </ul>
       )}
+      {!searchingFresh && reply.milesRef && <p className="reply-miles">{reply.milesRef}</p>}
       {updating && !searchingFresh && (
         <p className="muted reply-updating">
           <span className="live-dot" aria-hidden /> Estou buscando os preços mais atualizados…

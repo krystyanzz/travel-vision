@@ -6,7 +6,7 @@ import { SelectPopover } from "@/components/ui/SelectPopover";
 import { useWallet } from "@/components/useWallet";
 import { PROGRAMS, programName } from "@/core/miles/programs";
 import { expiringWithin, reachableMiles } from "@/core/miles/wallet";
-import { activeTransferBonuses, SAMPLE_PROMOTIONS } from "@/core/promotions";
+import { activeTransferBonuses, CURATED_PROMOTIONS } from "@/core/promotions";
 
 export function WalletClient() {
   const { entries, setEntries, consent, setConsent, eraseAll, loaded } = useWallet();
@@ -15,37 +15,18 @@ export function WalletClient() {
   const [expiresAt, setExpiresAt] = useState("");
   const [cost, setCost] = useState("");
 
-  const bonuses = useMemo(() => activeTransferBonuses(SAMPLE_PROMOTIONS), []);
+  const bonuses = useMemo(() => activeTransferBonuses(CURATED_PROMOTIONS), []);
   const expiring = useMemo(() => expiringWithin(entries, 60), [entries]);
   const airlines = PROGRAMS.filter((p) => p.kind === "aereo");
 
   if (!loaded) return null;
 
-  if (!consent) {
-    return (
-      <div className="card" style={{ maxWidth: 680 }}>
-        <h3>Antes de começar</h3>
-        <p className="muted">
-          Para lembrar sua carteira, vamos guardar programas, saldos, validades e custos <strong>apenas neste
-          navegador</strong>. Esses dados servem só para calcular o que você consegue emitir e não são enviados aos
-          nossos servidores. Você pode apagar tudo a qualquer momento.
-        </p>
-        <div className="row-actions">
-          <button className="btn btn-primary" type="button" onClick={() => setConsent(true)}>
-            Concordo e quero usar a carteira
-          </button>
-          <a className="btn btn-ghost" href="/privacidade">
-            Ler a política
-          </a>
-        </div>
-      </div>
-    );
-  }
-
   function add(e: React.FormEvent) {
     e.preventDefault();
     const b = Number(balance);
     if (!Number.isFinite(b) || b <= 0) return;
+    // o aviso fica ao lado do botão: salvar o primeiro saldo é o consentimento explícito para guardar neste navegador
+    if (!consent) setConsent(true);
     setEntries([
       ...entries,
       { programId, balance: Math.floor(b), expiresAt: expiresAt || undefined, costPerThousand: cost ? Number(cost) : undefined },
@@ -81,9 +62,16 @@ export function WalletClient() {
           <label htmlFor="w-cost">Custo do milheiro (R$)</label>
           <input id="w-cost" className="input" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value.replace(",", "."))} placeholder="opcional" />
         </div>
-        <button className="btn btn-primary" type="submit">
-          Adicionar
+        <button className={`btn btn-primary${consent ? "" : " wallet-add-first"}`} type="submit">
+          {consent ? "Adicionar" : "Adicionar e guardar neste navegador"}
         </button>
+        {!consent && (
+          <p className="muted wallet-consent-note">
+            Seus saldos ficam <strong>só neste navegador</strong> e servem apenas para calcular o que você consegue emitir;
+            nada vai para os nossos servidores. Ao adicionar o primeiro saldo, você concorda em guardá-los aqui e pode apagar
+            tudo quando quiser. <a href="/privacidade">Ler a política</a>
+          </p>
+        )}
       </form>
 
       {expiring.length > 0 && (
@@ -136,8 +124,8 @@ export function WalletClient() {
       <div>
         <h2>O que você consegue reunir em cada companhia</h2>
         <p className="muted">
-          Saldo direto + transferências dos programas de banco, já com os bônus vigentes do radar. Ao integrar o
-          primeiro fornecedor de disponibilidade com milhas (Fase 2), esta seção lista os voos que você consegue emitir.
+          Saldo direto + o que dá para transferir dos programas de banco, já com o bônus quando houver promoção oficial
+          vigente. Confira a disponibilidade de assentos no site do programa antes de transferir.
         </p>
         <div className="grid grid-3">
           {airlines.map((p) => {
@@ -163,13 +151,15 @@ export function WalletClient() {
         </div>
       </div>
 
-      <div className="card">
-        <h3>Seus dados</h3>
-        <p className="muted">Apaga todos os saldos e retira o consentimento neste navegador.</p>
-        <button className="btn btn-ghost" type="button" onClick={eraseAll}>
-          Apagar minha carteira
-        </button>
-      </div>
+      {consent && (
+        <div className="card">
+          <h3>Seus dados</h3>
+          <p className="muted">Apaga todos os saldos e retira o consentimento neste navegador.</p>
+          <button className="btn btn-ghost" type="button" onClick={eraseAll}>
+            Apagar minha carteira
+          </button>
+        </div>
+      )}
     </div>
   );
 }

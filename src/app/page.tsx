@@ -4,6 +4,21 @@ import { Assistant } from "@/components/Assistant";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { QuickSearch } from "@/components/QuickSearch";
 import { TelegramIcon } from "@/components/TelegramIcon";
+import { CURATED_PROMOTIONS } from "@/core/promotions";
+
+const PROMOTIONS_CARD = {
+  tag: "Promoções",
+  title: "Radar de bônus",
+  text: "Bônus de transferência, compras bonificadas e compra de pontos, sempre com a fonte oficial.",
+  href: "/radar",
+};
+
+const EXPLORE_CARD = {
+  tag: "Ofertas",
+  title: "Explorar destinos no mapa",
+  text: "Veja os destinos com preço real no mapa e filtre por origem, cabine e programa de milhas.",
+  href: "/explorar",
+};
 
 const FEATURES = [
   {
@@ -24,12 +39,8 @@ const FEATURES = [
     text: "Transferências com bônus, compra de pontos e milhas x dinheiro: saiba quanto vale cada resgate.",
     href: "/simulador",
   },
-  {
-    tag: "Promoções",
-    title: "Radar de bônus",
-    text: "Bônus de transferência, compras bonificadas e compra de pontos, sempre com a fonte oficial.",
-    href: "/radar",
-  },
+  // sem campanha oficial cadastrada, o espaço vai para algo que já entrega valor
+  CURATED_PROMOTIONS.length > 0 ? PROMOTIONS_CARD : EXPLORE_CARD,
 ];
 
 const HUBS = [
@@ -106,8 +117,11 @@ export default function Home() {
           <ul className="hub-list">
             {HUBS.map((h) => (
               <li key={h.code}>
-                <span className="hub-code">{h.code}</span>
-                <span className="muted">{h.name}</span>
+                <Link href={`/explorar?de=${h.code}#mapa`} className="hub-link">
+                  <span className="hub-code">{h.code}</span>
+                  <span className="muted">{h.name}</span>
+                  <span className="hub-cta">Ver destinos diretos →</span>
+                </Link>
               </li>
             ))}
           </ul>

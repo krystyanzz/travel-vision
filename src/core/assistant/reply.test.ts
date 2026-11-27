@@ -42,15 +42,51 @@ describe("assistente: respostas", () => {
     expect(r.text).toMatch(/19,44/);
   });
 
-  it("enriquece cartões de dinheiro com referência honesta de faixa em milhas quando a rota tem sweet spot", async () => {
+  const gruLis = (D: string) => {
     const store = openStore(":memory:");
-    const D = inDays(25);
+    const fare = { kind: "cash" as const, origin: "GRU", destination: "LIS", departDate: D, returnDate: null, cabin: "economy" as const, program: null, cashCurrency: "BRL",
+      miles: null, taxesAmount: null, taxesCurrency: null, seats: null, availability: "nao_confirmada" as const, deepLink: null, observedAt: new Date().toISOString(), stops: 0 };
     store.upsertFares("travelpayouts", "g", [
-      { kind: "cash", origin: "GRU", destination: "LIS", departDate: D, returnDate: null, cabin: "economy", program: null, cashCurrency: "BRL",
-        miles: null, taxesAmount: null, taxesCurrency: null, seats: null, availability: "nao_confirmada", deepLink: null, observedAt: new Date().toISOString(),
-        departAt: `${D}T22:00:00`, carrier: "TP", flightNumbers: "TP82", stops: 0, durationMin: 590, cashAmount: 2348 },
+      { ...fare, departAt: `${D}T22:00:00`, carrier: "TP", flightNumbers: "TP82", durationMin: 590, cashAmount: 2348 },
+      { ...fare, departAt: `${D}T16:20:00`, carrier: "TP", flightNumbers: "TP88", durationMin: 595, cashAmount: 2511 },
     ]);
-    const r = await buildReply(store, parse(`GRU pra Lisboa dia ${Number(D.slice(8))}/${D.slice(5, 7)}`, { today, home: "GRU" }));
-    expect(r.cards[0]?.note).toMatch(/Ref\. milhas:.*TAP Miles&Go/);
+    return store;
+  };
+  const dayOf = (D: string) => `${Number(D.slice(8))}/${D.slice(5, 7)}`;
+
+  it("mostra a referência de milhas uma vez por resposta, sem repetir a mesma faixa em cada cartão", async () => {
+    const D = inDays(25);
+    const r = await buildReply(gruLis(D), parse(`GRU pra Lisboa dia ${dayOf(D)}`, { today, home: "GRU" }));
+    expect(r.cards).toHaveLength(2);
+    expect(r.milesRef).toMatch(/TAP Miles&Go/);
+    expect(r.cards.some((c) => /TAP Miles&Go/.test(c.note ?? ""))).toBe(false);
+  });
+
+  it("quando o cliente pede milhas, a resposta começa pelas milhas e ainda mostra o dinheiro", async () => {
+    const D = inDays(25);
+    const r = await buildReply(gruLis(D), parse(`milhas pra Lisboa dia ${dayOf(D)}`, { today, home: "GRU" }));
+    expect(r.text).toMatch(/^Em milhas/);
+    expect(r.text).toMatch(/TAP Miles&Go/);
+    expect(r.text).toMatch(/R\$\s?2\.348/);
+  });
+
+  it("enquanto pergunta a origem, já adianta a referência em milhas do destino", async () => {
+    const r = await buildReply(openStore(":memory:"), parse("milhas pra Lisboa", { today, home: null }));
+    expect(r.text).toMatch(/De onde você sai/);
+    expect(r.milesRef).toMatch(/TAP Miles&Go/);
+  });
+
+  it("quando o cliente pede milhas e a rota não tem referência, diz isso em vez de inventar", async () => {
+    const D = inDays(25);
+    const store = openStore(":memory:");
+    store.upsertFares("travelpayouts", "g", [
+      { kind: "cash", origin: "VIX", destination: "SSA", departDate: D, returnDate: null, cabin: "economy", program: null, cashCurrency: "BRL",
+        miles: null, taxesAmount: null, taxesCurrency: null, seats: null, availability: "nao_confirmada", deepLink: null, observedAt: new Date().toISOString(),
+        departAt: `${D}T09:00:00`, carrier: "G3", flightNumbers: "G31234", stops: 0, durationMin: 110, cashAmount: 640 },
+    ]);
+    const r = await buildReply(store, parse(`milhas pra Salvador dia ${dayOf(D)}`, ctx));
+    expect(r.milesRef).toBeNull();
+    expect(r.text).toMatch(/Ainda não tenho referência em milhas/);
+    expect(r.text).toMatch(/R\$\s?640/);
   });
 });

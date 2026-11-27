@@ -31,6 +31,8 @@ export interface Parsed {
   maxPrice: number | null;
   cabin: Cabin | null;
   program: string | null;
+  /** O cliente falou em milhas/pontos (ou citou um programa): a resposta começa pelas milhas. */
+  prefersMiles: boolean;
   followUp: boolean;
   missing: Missing[];
   ambiguous: { field: "origem" | "destino"; text: string; options: PlaceRef[] }[];
@@ -140,8 +142,8 @@ export function parse(text: string, ctx: ParseContext): Parsed {
 
   const out: Parsed = {
     intent: null, origin: null, originFromHome: false, destination: null, departDate: null, returnDate: null, dateWindow: null,
-    period: null, duration: null, tripType: null, directOnly: false, maxPrice: null, cabin: null, program: null, followUp: false,
-    missing: [], ambiguous: [], assumed: [],
+    period: null, duration: null, tripType: null, directOnly: false, maxPrice: null, cabin: null, program: null, prefersMiles: false,
+    followUp: false, missing: [], ambiguous: [], assumed: [],
   };
 
   // quando o mês não tem ano: a próxima ocorrência
@@ -158,6 +160,7 @@ export function parse(text: string, ctx: ParseContext): Parsed {
     priceAsk: has(/quanto (fica|custa|esta|sai|ta|e)|preco|passagem|valor/),
   };
   const followMarker = has(/^\s*(e|mas|agora|entao|e se|e pra|e de|e com|e no|e na|e em)\b/);
+  const mentionsMiles = has(/\bmilhas?\b|\bpontos\b/);
 
   // ---- preço máximo ----
   take(/\b(?:ate|no maximo|maximo de|abaixo de|menos de|por menos de|teto de|gastando ate|pagando ate|orcamento de)\s*(?:r\$\s*)?(\d+(?:[.,]\d+)?)\s*(mil|k)?\s*(reais|r\$)?(?!\s*\/)/, (m) => {
@@ -179,6 +182,7 @@ export function parse(text: string, ctx: ParseContext): Parsed {
       out.program ??= id;
     });
   }
+  out.prefersMiles = mentionsMiles || !!out.program;
   take(/\b(classe )?executiva\b|\bbusiness\b/, () => void (out.cabin = "business"));
   take(/\bprimeira classe\b|\bfirst class\b/, () => void (out.cabin = "first"));
   take(/\bpremium( economy)?\b/, () => void (out.cabin = "premium_economy"));
@@ -461,6 +465,7 @@ export function parse(text: string, ctx: ParseContext): Parsed {
     out.maxPrice ??= prev.maxPrice;
     out.cabin ??= prev.cabin;
     out.program ??= prev.program;
+    out.prefersMiles ||= prev.prefersMiles === true;
   }
 
   // ---- intenção ----

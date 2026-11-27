@@ -92,6 +92,27 @@ describe("assistente: regras", () => {
     expect(t2.missing).toEqual([]);
   });
 
+  it("resumo sem origem não mostra '?' para o cliente", () => {
+    const noHome = { today: ctx.today, home: null };
+    expect(summary(parse("passagem pra Lisboa dia 10/12", noHome))).toBe("Entendi: para Lisboa (LIS) · 10/12 · só ida");
+    expect(summary(parse("voos de vitória", noHome))).toBe("Entendi: saindo de Vitória (VIX) · só ida");
+  });
+
+  it("entende que o cliente quer milhas quando fala em milhas ou pontos", () => {
+    const noHome = { today: ctx.today, home: null };
+    expect(parse("milhas pra Lisboa", noHome).prefersMiles).toBe(true);
+    expect(parse("quantos pontos pra Madri em março?", noHome).prefersMiles).toBe(true);
+    expect(parse("passagem pra Lisboa", noHome).prefersMiles).toBe(false);
+    expect(summary(parse("milhas pra Lisboa", noHome))).toBe("Entendi: para Lisboa (LIS) · só ida · em milhas");
+  });
+
+  it("a preferência por milhas continua na resposta seguinte da conversa", () => {
+    const noHome = { today: ctx.today, home: null };
+    const t1 = parse("milhas pra Lisboa", noHome);
+    const t2 = parse("guarulhos", { ...noHome, previous: t1 });
+    expect(t2.prefersMiles).toBe(true);
+  });
+
   it("nunca chuta: pergunta o que falta e mostra o que entendeu", () => {
     const p = run("passagem pra lisboa");
     expect(nextQuestion(p)?.text).toMatch(/Para quando/);

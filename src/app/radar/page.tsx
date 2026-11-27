@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { PROGRAMS } from "@/core/miles/programs";
+import { shortDate } from "@/components/format";
+import { PROGRAMS, programName } from "@/core/miles/programs";
+import { activePromotions, CURATED_PROMOTIONS, PROMOTION_TYPE_LABEL } from "@/core/promotions";
 
 export const metadata: Metadata = { title: "Radar de promoções" };
 
@@ -14,23 +16,45 @@ const OFFICIAL_PROMO_LINKS: { id: string; label: string; url: string; note: stri
 ];
 
 export default function RadarPage() {
+  const active = activePromotions(CURATED_PROMOTIONS);
   return (
     <div className="page">
       <div className="container">
         <div className="page-bar">
           <div className="page-bar-left">
             <h1>Radar de promoções</h1>
-            <p className="page-bar-sub">Apenas promoções reais verificadas em fontes oficiais — zero exemplos fictícios.</p>
+            <p className="page-bar-sub">Só promoções reais, cada uma com o link da fonte oficial.</p>
           </div>
         </div>
 
-        <div className="card" style={{ marginBottom: "var(--space-4)" }}>
-          <h3 style={{ marginBottom: 6 }}>Nenhuma promoção cadastrada ainda</h3>
-          <p className="muted" style={{ margin: 0 }}>
-            Não exibimos promoções simuladas. Enquanto a curadoria automatizada de campanhas não está conectada, acesse
-            diretamente as páginas oficiais dos programas abaixo:
-          </p>
-        </div>
+        {active.length > 0 ? (
+          <div className="grid grid-3" style={{ marginBottom: "var(--space-6)" }}>
+            {active.map((p) => (
+              <article key={p.id} className="card">
+                <span className="badge">{PROMOTION_TYPE_LABEL[p.type]}</span>
+                <h3 style={{ marginTop: "var(--space-3)" }}>{p.title}</h3>
+                <p className="muted" style={{ fontSize: "0.84rem" }}>
+                  {p.fromProgramId ? `${programName(p.fromProgramId)} → ` : ""}
+                  {programName(p.toProgramId)} · até {shortDate(p.endsAt)}
+                </p>
+                <p className="muted" style={{ fontSize: "0.84rem", marginBottom: "var(--space-3)" }}>
+                  {p.conditions}
+                </p>
+                <a href={p.sourceUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                  Ver regulamento oficial →
+                </a>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="card" style={{ marginBottom: "var(--space-4)" }}>
+            <h3 style={{ marginBottom: 6 }}>Nenhuma promoção vigente no momento</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              Quando um programa anunciar bônus de transferência ou compra bonificada, ela aparece aqui com a fonte. Enquanto
+              isso, veja as campanhas direto nas páginas oficiais:
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-3">
           {OFFICIAL_PROMO_LINKS.map((item) => {

@@ -4,15 +4,17 @@ import { useEffect, useState } from "react";
 import { Sheet, useMedia } from "./ui/Sheet";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CURATED_PROMOTIONS } from "@/core/promotions";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 
+// "Promoções" só entra no menu quando há campanha oficial cadastrada: item de menu nunca leva a uma tela vazia.
 const LINKS = [
   { href: "/busca", label: "Buscar voos" },
   { href: "/explorar", label: "Explorar" },
   { href: "/carteira", label: "Carteira" },
   { href: "/simulador", label: "Simulador" },
-  { href: "/radar", label: "Promoções" },
+  ...(CURATED_PROMOTIONS.length > 0 ? [{ href: "/radar", label: "Promoções" }] : []),
   { href: "/ferias", label: "Férias flexíveis" },
 ];
 

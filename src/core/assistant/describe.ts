@@ -7,12 +7,23 @@ const day = (d: string) => `${Number(d.slice(8))}/${d.slice(5, 7)}`;
 const month = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]}/${m.slice(0, 4)}`;
 const range = (a: number, b: number) => (a === b ? `${a} dias` : `${a} a ${b} dias`);
 
+/** Trecho do resumo sem "?": o que falta é perguntado logo abaixo, não exibido como lacuna. */
+function routeText(p: Parsed): string | null {
+  if (p.intent === "parceiros") return p.destination ? `programas que levam a ${p.destination.label}` : "programas de milhas";
+  const to = p.destination?.label ?? (p.intent === "explorar" ? "qualquer destino" : null);
+  const from = p.origin?.label ?? null;
+  if (from && to) return `${from} → ${to}`;
+  if (to) return `para ${to}`;
+  if (from) return `saindo de ${from}`;
+  return null;
+}
+
 export function summary(p: Parsed): string {
   const parts: string[] = [];
   if (p.intent === "simulador") return "Entendi: cálculo do custo do milheiro.";
   if (p.intent === "ajuda") return "";
-  const route = `${p.origin?.label ?? "?"} → ${p.destination?.label ?? (p.intent === "explorar" ? "qualquer destino" : "?")}`;
-  parts.push(p.intent === "parceiros" ? `programas que levam a ${p.destination?.label ?? "?"}` : route);
+  const route = routeText(p);
+  if (route) parts.push(route);
   if (p.departDate) parts.push(p.returnDate ? `${day(p.departDate)} a ${day(p.returnDate)}` : day(p.departDate));
   else if (p.dateWindow) parts.push(`entre ${day(p.dateWindow.from)} e ${day(p.dateWindow.to)}`);
   else if (p.period) parts.push(p.period.fromMonth === p.period.toMonth ? month(p.period.fromMonth) : `${month(p.period.fromMonth)} a ${month(p.period.toMonth)}`);
@@ -23,6 +34,7 @@ export function summary(p: Parsed): string {
   if (p.maxPrice) parts.push(`até R$ ${p.maxPrice.toLocaleString("pt-BR")}`);
   if (p.cabin && p.cabin !== "economy") parts.push(p.cabin === "business" ? "executiva" : p.cabin === "first" ? "primeira classe" : "premium");
   if (p.program) parts.push(`com milhas (${p.program})`);
+  else if (p.prefersMiles && p.intent !== "parceiros") parts.push("em milhas");
   return `Entendi: ${parts.join(" · ")}`;
 }
 

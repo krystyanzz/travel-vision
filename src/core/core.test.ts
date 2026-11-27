@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compareMilesVsCash, purchaseCostPerThousand, simulateTransfer } from "./miles/simulator";
 import { expiringWithin, reachableMiles, whatCanIIssue, type WalletEntry } from "./miles/wallet";
 import { priceLevel } from "./pricing";
-import { activeTransferBonuses, SAMPLE_PROMOTIONS } from "./promotions";
+import { activeTransferBonuses, CURATED_PROMOTIONS, SAMPLE_PROMOTIONS } from "./promotions";
 import { QuotaExceededError, SlidingWindowQuota, TtlCache } from "./providers/quota";
 import type { AwardAvailability } from "./providers/types";
 
@@ -98,10 +98,23 @@ describe("carteira", () => {
 });
 
 describe("promoções", () => {
+  const official = SAMPLE_PROMOTIONS.map((p) => ({ ...p, sourceUrl: `https://programa.example/promo/${p.id}` }));
+
   it("extrai bônus vigentes por rota", () => {
-    const b = activeTransferBonuses(SAMPLE_PROMOTIONS, new Date("2026-10-30"));
+    const b = activeTransferBonuses(official, new Date("2026-10-30"));
     expect(b["livelo>smiles"]).toBe(80);
     expect(b["esfera>latam_pass"]).toBe(50);
+  });
+
+  it("promoção sem fonte oficial não vira bônus no simulador nem na carteira", () => {
+    expect(activeTransferBonuses(SAMPLE_PROMOTIONS, new Date("2026-10-30"))).toEqual({});
+  });
+
+  it("promoções curadas para o cliente nunca são exemplos e sempre têm fonte oficial", () => {
+    for (const p of CURATED_PROMOTIONS) {
+      expect(p.sourceUrl).toMatch(/^https:\/\//);
+      expect(p.conditions.toLowerCase()).not.toContain("fictício");
+    }
   });
 });
 

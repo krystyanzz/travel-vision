@@ -23,9 +23,12 @@ export const PROMOTION_TYPE_LABEL: Record<PromotionType, string> = {
   compra_pontos: "Compra de pontos",
 };
 
+/** Sem fonte oficial (https), a promoção não chega ao cliente: nada de bônus fictício no simulador ou na carteira. */
+const hasOfficialSource = (p: Promotion) => /^https:\/\//.test(p.sourceUrl);
+
 export function activePromotions(list: Promotion[], today = new Date()): Promotion[] {
   const t = today.toISOString().slice(0, 10);
-  return list.filter((p) => p.startsAt <= t && p.endsAt >= t).sort((a, b) => a.endsAt.localeCompare(b.endsAt));
+  return list.filter((p) => hasOfficialSource(p) && p.startsAt <= t && p.endsAt >= t).sort((a, b) => a.endsAt.localeCompare(b.endsAt));
 }
 
 /** Mapa "origem>destino" → bônus % das promoções ativas, usado pelo simulador e pela carteira. */
@@ -39,7 +42,13 @@ export function activeTransferBonuses(list: Promotion[], today = new Date()): Re
   return out;
 }
 
-// Exemplos fictícios para desenvolver a interface. Substituir por dados da curadoria.
+/**
+ * Promoções reais, cadastradas a partir de comunicação oficial do programa (com `sourceUrl` https).
+ * É a única lista que chega ao cliente: Radar, Simulador, Carteira e o item "Promoções" do menu.
+ */
+export const CURATED_PROMOTIONS: Promotion[] = [];
+
+// Exemplos fictícios só para testes e desenvolvimento. Nunca exibir ao cliente (sem fonte, são ignorados).
 export const SAMPLE_PROMOTIONS: Promotion[] = [
   {
     id: "exemplo-1",

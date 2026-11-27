@@ -1,6 +1,7 @@
 "use client";
 
 import type { CalendarDay, PriceLevel } from "@/core/types";
+import { brl, int } from "./format";
 
 const DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
@@ -10,8 +11,14 @@ function shiftMonth(month: string, delta: number): string {
   return d.toISOString().slice(0, 7);
 }
 
-function compact(n: number): string {
-  return n >= 1000 ? `R$ ${(n / 1000).toFixed(1).replace(".", ",")} mil` : `R$ ${n}`;
+// Valor exato na célula: "2,0 mil" escondia a diferença entre R$ 1.992 e R$ 2.023.
+function CellPrice({ amount }: { amount: number }) {
+  return (
+    <>
+      <span className="cal-currency">R$ </span>
+      {int(Math.round(amount))}
+    </>
+  );
 }
 
 export function PriceCalendar(props: {
@@ -36,7 +43,7 @@ export function PriceCalendar(props: {
         <div>
           <h3 style={{ margin: 0 }}>{label}</h3>
           <span className="muted" style={{ fontSize: "0.85rem" }}>
-            Menor preço só de ida por adulto{min !== null ? ` · a partir de ${compact(min)}` : ""}
+            Menor preço só de ida por adulto{min !== null ? ` · a partir de ${brl(min)}` : ""}
           </span>
         </div>
         <div className="row-actions">
@@ -71,7 +78,7 @@ export function PriceCalendar(props: {
               aria-label={`${d.date}: ${d.lowestAmount !== null ? `R$ ${d.lowestAmount}, preço ${lvl ?? "normal"}` : "sem dados"}`}
             >
               <span className="cal-num">{Number(d.date.slice(8))}</span>
-              <span className="cal-price">{d.lowestAmount !== null && !past ? compact(d.lowestAmount) : "—"}</span>
+              <span className="cal-price">{d.lowestAmount !== null && !past ? <CellPrice amount={d.lowestAmount} /> : "—"}</span>
             </button>
           );
         })}

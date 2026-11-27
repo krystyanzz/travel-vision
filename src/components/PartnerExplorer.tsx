@@ -23,8 +23,8 @@ export function UnreviewedNote({ list }: { list: Unreviewed[] }) {
   if (!list.length) return null;
   return (
     <p className="muted partner-note">
-      Ainda não conferimos as parceiras de {list.map((p) => p.name).join(", ")}. Estar na mesma aliança não garante
-      resgate, por isso esses programas não aparecem nas respostas até a validação.
+      Também podem servir, mas ainda sem parceria confirmada por nós: {list.map((p) => p.name).join(", ")}. Estar na
+      mesma aliança nem sempre permite emitir; confira no site do programa antes de transferir pontos.
     </p>
   );
 }
@@ -141,13 +141,13 @@ function ByDestination() {
         <p className="muted">Carregando…</p>
       ) : data.status === "sem_malha" ? (
         <div className="partner-empty">
-          <p className="muted">Ainda não temos a malha aérea de {dest}. Consultar agora usa a cota diária da fonte de rotas.</p>
+          <p className="muted">Ainda não mapeamos quais companhias voam para {dest}.</p>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => load(true)}>
             Consultar companhias que operam em {dest}
           </button>
         </div>
       ) : data.status === "limite" ? (
-        <p className="muted">O limite diário de consultas de rotas foi atingido. Tente amanhã.</p>
+        <p className="muted">A consulta de rotas não está disponível hoje. Tente de novo amanhã.</p>
       ) : data.status === "erro" ? (
         <p className="muted">Não foi possível consultar agora.</p>
       ) : (

@@ -1,4 +1,5 @@
 import data from "../data/airports.json";
+import { CITY_PT_BY_IATA } from "./cityNamesPt";
 
 // Base de aeroportos do OurAirports (domínio público), gerada por
 // scripts/build-airports.mjs.
@@ -18,7 +19,7 @@ type Row = [string, string, string, string, number, number, number];
 const index = new Map<string, AirportInfo>(
   (data.airports as Row[]).map(([iata, name, city, country, lat, lon, size]) => [
     iata,
-    { iata, name, city, country, lat, lon, size: size as 1 | 2 | 3 },
+    { iata, name, city: CITY_PT_BY_IATA[iata] ?? city, country, lat, lon, size: size as 1 | 2 | 3 },
   ]),
 );
 

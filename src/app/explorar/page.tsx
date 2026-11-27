@@ -11,7 +11,10 @@ export const metadata: Metadata = {
     "Compare passagens em milhas e dinheiro com cálculo de CPM em tempo real e alertas no Telegram.",
 };
 
-export default function ExplorePage() {
+export default async function ExplorePage({ searchParams }: { searchParams: Promise<{ de?: string | string[] }> }) {
+  // ?de=GRU (hubs da Home, "ver conexões" da busca) abre direto a malha aérea daquele aeroporto
+  const { de } = await searchParams;
+  const openRouteMap = typeof de === "string" && /^[A-Za-z]{3}$/.test(de);
   return (
     <div className="page explore-page">
       <div className="container">
@@ -30,7 +33,7 @@ export default function ExplorePage() {
           <ExploreMonitorClient />
         </Suspense>
 
-        <details className="explore-sub-section" id="mapa" aria-labelledby="mapa-heading">
+        <details className="explore-sub-section" id="mapa" aria-labelledby="mapa-heading" open={openRouteMap}>
           <summary className="explore-sub-head">
             <h2 id="mapa-heading">Malha aérea e destinos diretos</h2>
             <p className="muted">

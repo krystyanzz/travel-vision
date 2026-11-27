@@ -11,6 +11,7 @@ import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
 import { PriceCalendar } from "@/components/PriceCalendar";
 import { RouteLoader } from "@/components/RouteLoader";
+import { shouldShowSortTabs } from "@/components/searchHelpers";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
 import type { ProgramMatch } from "@/core/partners/partners";
@@ -42,7 +43,7 @@ const DAY_PARTS: { id: DayPart; label: string; from: number; to: number }[] = [
 const STATUS_LABEL: Record<Modality["status"], string> = {
   com_resultados: "Com resultados",
   sem_resultados: "Sem preços para esta busca",
-  sem_fonte: "Sem fonte conectada",
+  sem_fonte: "Ainda sem preço ao vivo",
   indisponivel: "Fonte temporariamente indisponível",
 };
 const STATUS_CLASS: Record<Modality["status"], string> = { com_resultados: "is-ok", sem_resultados: "is-empty", sem_fonte: "is-off", indisponivel: "is-down" };
@@ -428,7 +429,7 @@ export function SearchClient() {
             </aside>
 
             <div className="stack">
-              {filtered.length > 0 && (
+              {filtered.length > 0 && shouldShowSortTabs([sorted.melhor[0], sorted.barato[0], sorted.rapido[0], ...(hasAward ? [sorted.milhas[0]] : [])]) && (
                 <div className="sort-tabs" role="tablist" aria-label="Ordenar">
                   {(
                     [
@@ -529,13 +530,13 @@ function ModalitySummary({ modalities }: { modalities: Modality[] }) {
         {off.length > 0 && (
           <li className="modality is-off">
             <span className="modality-name">Milhas</span>
-            <span className="modality-status">{off.length} programas ainda sem fonte conectada</span>
+            <span className="modality-status">Preço ao vivo ainda não disponível ({off.length} programas)</span>
           </li>
         )}
       </ul>
       {off.length > 0 && (
         <details className="modality-details">
-          <summary>Quais programas e por quê</summary>
+          <summary>Por que ainda não aparecem preços em milhas?</summary>
           <ul>
             {off.map((m) => (
               <li key={m.id}>
@@ -603,7 +604,10 @@ function EmptyTrips(p: {
       {p.calendarHasData ? (
         <DateChips title="Idas com preço real perto dessa data:" days={closest(p.departOptions, p.departDate)} onPick={p.onDepart} />
       ) : (
-        <p className="muted">Não exibimos preços inventados. Quando uma fonte conectada encontrar esta rota, os preços aparecem aqui.</p>
+        <p className="muted">
+          Só mostramos preço real, e ainda não encontramos um para esta rota.{" "}
+          <Link href="/explorar?telegram=1">Crie um alerta no Telegram</Link> para saber quando aparecer.
+        </p>
       )}
     </div>
   );
@@ -650,7 +654,7 @@ function LegRow({ leg, label }: { leg: TripLeg; label?: string }) {
           ) : (
             <>
               <div className="leg-time">{leg.destination}</div>
-              <div className="muted">chegada local não informada</div>
+              <div className="muted">chegada: ver no parceiro</div>
             </>
           )}
         </div>
@@ -761,7 +765,7 @@ function RoutePartners({ origin, destination }: { origin: string; destination: s
         <p className="muted">Carregando…</p>
       ) : data.status === "sem_malha" ? (
         <div className="partner-empty">
-          <p className="muted">Ainda não temos a malha aérea de {origin}. Consultar agora usa a cota diária da fonte de rotas.</p>
+          <p className="muted">Ainda não mapeamos quais companhias voam direto saindo de {origin}.</p>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => load(true)}>
             Descobrir quem voa direto nesta rota
           </button>
@@ -769,10 +773,10 @@ function RoutePartners({ origin, destination }: { origin: string; destination: s
       ) : data.status === "sem_voo_direto" ? (
         <p className="muted">
           Nenhum voo direto {origin} → {destination} na malha consultada{data.partial ? " (malha parcial: pode faltar alguma companhia)" : ""}. Veja as
-          conexões em <Link href={`/explorar?de=${origin}`}>Explorar destinos</Link>.
+          conexões em <Link href={`/explorar?de=${origin}#mapa`}>Explorar destinos</Link>.
         </p>
       ) : data.status === "limite" ? (
-        <p className="muted">Limite diário de consultas de rotas atingido. Tente amanhã.</p>
+        <p className="muted">A consulta de rotas não está disponível hoje. Tente de novo amanhã.</p>
       ) : data.status === "erro" ? (
         <p className="muted">Não foi possível consultar agora.</p>
       ) : (

@@ -1129,7 +1129,8 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen }: {
     })}
     {g.bestCash && <div className="xp-fare"><small>Em dinheiro</small><strong>{formatBrl(g.bestCash.pricing.cashBrl,true)}</strong>
       <span>{[g.bestCash.flightNumbers[0],formatDuration(g.bestCash.durationMin),...(g.bestAward ? [g.bestCash.origin,CABIN_LABELS[g.bestCash.cabin],formatShortDate(g.bestCash.departDate)] : [])].filter(t => t && t !== "—").join(" · ")}</span></div>}
-    {ref && !g.bestAward && <p className="xp-ref">Ref. {CABIN_LABELS[ref.cabin]} · {ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi · {ref.programName}</p>}
+    {/* cabine diferente da tarifa vira dica explícita ("Executiva em milhas"), não comparação direta */}
+    {ref && !g.bestAward && <p className="xp-ref">{ref.cabin === g.bestItem.cabin ? "Em milhas" : `${CABIN_LABELS[ref.cabin]} em milhas`}: {ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi · {ref.programName} · faixa típica</p>}
     <footer><span>{g.datesCount} {g.datesCount === 1 ? "data disponível" : "datas disponíveis"}</span>
       <button onClick={() => onOpen(item)}>Explorar oferta →</button></footer>
   </article>;
