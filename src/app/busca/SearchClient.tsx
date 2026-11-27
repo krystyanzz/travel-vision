@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RoutePair } from "@/components/AirportInput";
+import { createQueryGate, type AppliedQuery } from "@/components/appliedQuery";
+import { cashBreakEvenNote, parseUserCpm, type CashBreakEvenNote } from "@/components/cashBreakEven";
 import { DateRangeField, shortLabel } from "@/components/DatePicker";
 import { ago, AvailabilityBadge, dateTime, FreshBadge, money, OpportunityBadge } from "@/components/FareBadges";
-import { brl, duration, int } from "@/components/format";
+import { brl, brl2, duration, int } from "@/components/format";
 import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
 import { PriceCalendar } from "@/components/PriceCalendar";
@@ -14,6 +16,7 @@ import { RouteLoader } from "@/components/RouteLoader";
 import { shouldShowSortTabs } from "@/components/searchHelpers";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
+import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
 import type { Modality, SearchResponse, Trip, TripLeg } from "@/core/search/flights";
@@ -73,11 +76,36 @@ const localHour = (iso: string | null) => {
   return m ? Number(m[1]) : null;
 };
 
-/** Custo efetivo em R$: dinheiro, ou milhas pelo seu custo do milheiro + taxas. */
-function effectiveCost(t: Trip, milheiro: number): number | null {
+/** Milheiro de um resgate: o que o cliente informou ou, sem isso, o de referência do programa. */
+const milheiroFor = (t: Trip, userCpm: number | null) => userCpm ?? benchmarkForProgram(t.program ?? "");
+
+/** Custo efetivo em R$: dinheiro, ou milhas pelo milheiro (do cliente ou de referência) + taxas. */
+function effectiveCost(t: Trip, userCpm: number | null): number | null {
   if (t.kind === "cash") return t.totalBrl;
   if (t.totalMiles == null) return null;
-  return (t.totalMiles / 1000) * milheiro + (t.taxesBrl ?? 0);
+  return (t.totalMiles / 1000) * milheiroFor(t, userCpm) + (t.taxesBrl ?? 0);
+}
+
+/** Lê do banco o resultado da busca `qs` (não consulta fornecedores). */
+async function fetchSearch(qs: string): Promise<SearchResponse> {
+  const res = await fetch(`/api/voos?${qs}`);
+  const body = (await res.json()) as SearchResponse & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? "Falha na busca");
+  return body;
+}
+
+/** Pede às fontes preços novos de `qs` e, se vieram, relê o resultado. Não toca a tela. */
+async function collectAndReload(qs: string): Promise<{ message: string | null; data: SearchResponse | null }> {
+  const res = await fetch(`/api/voos/atualizar?${qs}`, { method: "POST" });
+  const body = (await res.json()) as { refreshed?: boolean; message?: string; error?: string };
+  if (!res.ok) throw new Error(body.error ?? "Não foi possível atualizar agora.");
+  return { message: body.message ?? null, data: body.refreshed ? await fetchSearch(qs) : null };
+}
+
+/** Resultado na tela, sempre junto da consulta aplicada a que pertence. */
+interface ShownResult {
+  query: AppliedQuery<Form>;
+  data: SearchResponse;
 }
 
 const maxStops = (t: Trip) => Math.max(t.out.stops ?? 0, t.back?.stops ?? 0);
@@ -98,11 +126,15 @@ function formFromParams(p: URLSearchParams): Form {
 export function SearchClient() {
   const params = useSearchParams();
   const router = useRouter();
+  // `form` é o que o cliente está editando; `result.query` é a consulta aplicada que a tela mostra
   const [form, setForm] = useState<Form>(() => formFromParams(params));
-  const [data, setData] = useState<SearchResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [gate] = useState(() => createQueryGate<Form>());
+  const [result, setResult] = useState<ShownResult | null>(null);
+  const data = result?.data ?? null;
+  const [pending, setPending] = useState<AppliedQuery<Form> | null>(null); // consulta aplicada ainda carregando
+  const loading = pending !== null;
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState<{ running: boolean; message: string } | null>(null);
   const [month, setMonth] = useState(form.departDate.slice(0, 7));
 
   const [kinds, setKinds] = useState<Set<"cash" | "award">>(new Set());
@@ -113,7 +145,9 @@ export function SearchClient() {
   const [singleTicket, setSingleTicket] = useState(false);
   const [confirmedOnly, setConfirmedOnly] = useState(false);
   const [sort, setSort] = useState<Sort>("melhor");
-  const [milheiro, setMilheiro] = useState(20);
+  // vazio = cliente não informou: as contas usam o milheiro de referência de cada programa
+  const [milheiroText, setMilheiroText] = useState("");
+  const userCpm = parseUserCpm(milheiroText);
 
   const queryString = useCallback((f: Form) => {
     const q = new URLSearchParams({ de: f.origin, para: f.destination, ida: f.departDate });
@@ -128,40 +162,43 @@ export function SearchClient() {
   // buscas já completadas nas fontes nesta visita (não repete a consulta)
   const autoTried = useRef(new Set<string>());
 
+  // coleta em segundo plano da consulta aplicada; se outra for aplicada no meio, a resposta é descartada
+  const collectInBackground = useCallback(
+    async (query: AppliedQuery<Form>) => {
+      setRefreshing({ running: true, message: "Procurando mais preços para esta viagem…" });
+      const out = await gate.settle(query, collectAndReload(query.qs));
+      if (out.status === "stale") return;
+      if (out.status === "current" && out.value.data) setResult({ query, data: out.value.data });
+      setRefreshing(null);
+    },
+    [gate],
+  );
+
   const run = useCallback(
     async (f: Form) => {
-      setLoading(true);
+      const query = gate.apply(f, queryString(f));
+      setPending(query);
       setError(null);
       setRefreshing(null);
-      try {
-        const qs = queryString(f);
-        const res = await fetch(`/api/voos?${qs}`);
-        const body = (await res.json()) as SearchResponse & { error?: string };
-        if (!res.ok) throw new Error(body.error ?? "Falha na busca");
-        // mostra já o que está no banco e consulta as fontes ao vivo em segundo plano (uma vez por busca)
-        setData(body);
-        if (body.onDemand && !autoTried.current.has(qs)) {
-          autoTried.current.add(qs);
-          setRefreshing("Buscando mais preços nas fontes conectadas…");
-          void fetch(`/api/voos/atualizar?${qs}`, { method: "POST" })
-            .then((r) => r.json())
-            .then(async (up) => {
-              if (up?.refreshed) setData(await fetch(`/api/voos?${qs}`).then((r) => r.json()));
-              setRefreshing(null);
-            })
-            .catch(() => setRefreshing(null));
-        }
-        setMonth(f.departDate.slice(0, 7));
-        setCarriers(new Set());
-        setPrograms(new Set());
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Falha na busca");
-        setData(null);
-      } finally {
-        setLoading(false);
+      const out = await gate.settle(query, fetchSearch(query.qs));
+      if (out.status === "stale") return; // outra consulta foi aplicada depois: esta resposta não mexe na tela
+      setPending(null);
+      if (out.status === "failed") {
+        setError(out.error instanceof Error ? out.error.message : "Falha na busca");
+        setResult(null);
+        return;
+      }
+      // mostra já o que está no banco e consulta as fontes ao vivo em segundo plano (uma vez por busca)
+      setResult({ query, data: out.value });
+      setMonth(f.departDate.slice(0, 7));
+      setCarriers(new Set());
+      setPrograms(new Set());
+      if (out.value.onDemand && !autoTried.current.has(query.qs)) {
+        autoTried.current.add(query.qs);
+        void collectInBackground(query);
       }
     },
-    [queryString],
+    [gate, queryString, collectInBackground],
   );
 
   useEffect(() => {
@@ -194,17 +231,19 @@ export function SearchClient() {
     go(form);
   }
 
+  /** Atualiza a busca exibida, nunca o formulário em edição; os filtros escolhidos continuam valendo. */
   async function refreshNow() {
-    if (!data) return;
-    setRefreshing("Consultando as fontes…");
-    try {
-      const res = await fetch(`/api/voos/atualizar?${queryString(form)}`, { method: "POST" });
-      const body = await res.json();
-      setRefreshing(body.message ?? null);
-      if (body.refreshed) await run(form);
-    } catch {
-      setRefreshing("Não foi possível atualizar agora.");
+    const query = result?.query;
+    if (!query || !gate.isCurrent(query)) return; // outra consulta já está carregando
+    setRefreshing({ running: true, message: "Atualizando os preços desta busca…" });
+    const out = await gate.settle(query, collectAndReload(query.qs));
+    if (out.status === "stale") return;
+    if (out.status === "failed") {
+      setRefreshing({ running: false, message: "Não foi possível atualizar agora." });
+      return;
     }
+    if (out.value.data) setResult({ query, data: out.value.data });
+    setRefreshing(out.value.message ? { running: false, message: out.value.message } : null);
   }
 
   const trips = data?.trips ?? [];
@@ -241,7 +280,7 @@ export function SearchClient() {
 
   // as quatro ordenações, com o melhor valor de cada uma para mostrar na aba
   const sorted = useMemo(() => {
-    const cost = (t: Trip) => effectiveCost(t, milheiro) ?? Infinity;
+    const cost = (t: Trip) => effectiveCost(t, userCpm) ?? Infinity;
     const dur = (t: Trip) => t.totalDurationMin ?? Infinity;
     const minCost = Math.min(...filtered.map(cost));
     const minDur = Math.min(...filtered.map(dur));
@@ -254,9 +293,14 @@ export function SearchClient() {
       rapido: by(dur),
       milhas: by((t) => (t.kind === "award" ? (t.totalMiles ?? Infinity) : Infinity)),
     };
-  }, [filtered, milheiro]);
+  }, [filtered, userCpm]);
   const list = sorted[sort];
   const hasAward = trips.some((t) => t.kind === "award");
+  // ponto de equilíbrio de cada cartão em dinheiro cuja rota tem faixa típica de referência
+  const breakEvens = useMemo(() => new Map(trips.map((t) => [t.id, cashBreakEvenNote(t, userCpm)])), [trips, userCpm]);
+  const hasReference = [...breakEvens.values()].some((note) => note !== null);
+  // ações dentro dos resultados (datas, calendário) partem da busca exibida, não do formulário em edição
+  const shownForm = result?.query.params ?? form;
 
   const calendar = ida ? { days: ida.calendar.days, levels: calendarLevels(ida.calendar.days) } : null;
   const calendarHasData = !!calendar?.days.some((d) => d.lowestAmount !== null);
@@ -310,7 +354,7 @@ export function SearchClient() {
         </div>
       )}
 
-      {loading && !data && <RouteLoader from={form.origin} to={form.destination} />}
+      {pending && !data && <RouteLoader from={pending.params.origin} to={pending.params.destination} />}
 
       {data && ida && (
         <>
@@ -330,14 +374,14 @@ export function SearchClient() {
                 </p>
               </div>
               {data.onDemand && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={refreshNow} disabled={!!refreshing && refreshing.endsWith("…")}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={refreshNow} disabled={loading || !!refreshing?.running}>
                   Atualizar agora
                 </button>
               )}
             </div>
             {refreshing && (
               <p className="muted refresh-status" role="status">
-                {refreshing.endsWith("…") && <span className="live-dot" aria-hidden />} {refreshing}
+                {refreshing.running && <span className="live-dot" aria-hidden />} {refreshing.message}
               </p>
             )}
             <ModalitySummary modalities={data.modalities} />
@@ -345,13 +389,31 @@ export function SearchClient() {
 
           <div className="search-layout">
             <aside className="card filters" aria-label="Filtros">
-              {sort === "melhor" && hasAward && (
+              {(hasAward || hasReference) && (
                 <fieldset>
                   <legend>Seu custo do milheiro</legend>
                   <label className="milheiro">
                     R$ por 1.000 milhas (para comparar com dinheiro)
-                    <input className="input" type="number" min={1} max={200} value={milheiro} onChange={(e) => setMilheiro(Math.max(1, Number(e.target.value) || 1))} />
+                    <input
+                      className="input"
+                      type="text"
+                      name="milheiro"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Ex.: 20"
+                      aria-describedby="milheiro-hint"
+                      value={milheiroText}
+                      onChange={(e) => setMilheiroText(e.target.value)}
+                    />
                   </label>
+                  <p id="milheiro-hint" className="muted price-note" style={{ margin: "var(--space-1) 0 0" }}>
+                    {userCpm !== null
+                      ? "Usado nas contas de milhas desta página."
+                      : milheiroText.trim()
+                        ? "Digite só o valor em reais, por exemplo 20 ou 18,50."
+                        : "Vazio: usamos o milheiro de referência de cada programa."}
+                  </p>
                 </fieldset>
               )}
               <fieldset>
@@ -454,7 +516,7 @@ export function SearchClient() {
 
               <section aria-label="Resultados" aria-busy={loading}>
                 {list.length > 0 ? (
-                  list.map((t) => <TripCard key={t.id} t={t} milheiro={hasAward ? milheiro : null} />)
+                  list.map((t) => <TripCard key={t.id} t={t} userCpm={userCpm} breakEven={breakEvens.get(t.id) ?? null} />)
                 ) : trips.length > 0 ? (
                   <div className="card empty-state">
                     <p>Nenhuma opção com esses filtros.</p>
@@ -470,9 +532,9 @@ export function SearchClient() {
                     departDate={data.query.departDate}
                     returnOptions={(volta?.calendar.days ?? []).filter((d) => d.lowestAmount !== null && d.date >= data.query.departDate)}
                     departOptions={(ida.calendar.days ?? []).filter((d) => d.lowestAmount !== null)}
-                    onReturn={(d) => go({ ...form, returnDate: d })}
-                    onDepart={(d) => go({ ...form, departDate: d, returnDate: form.returnDate && form.returnDate < d ? "" : form.returnDate })}
-                    onOneWay={() => go({ ...form, roundTrip: false })}
+                    onReturn={(d) => go({ ...shownForm, returnDate: d })}
+                    onDepart={(d) => go({ ...shownForm, departDate: d, returnDate: shownForm.returnDate && shownForm.returnDate < d ? "" : shownForm.returnDate })}
+                    onOneWay={() => go({ ...shownForm, roundTrip: false })}
                   />
                 )}
               </section>
@@ -480,7 +542,7 @@ export function SearchClient() {
               {!roundTrip && (
                 <div className="nearby" aria-label="Datas próximas">
                   {ida.nearby.map((n) => (
-                    <button key={n.date} type="button" className={`nearby-day ${n.date === ida.date ? "is-on" : ""}`} onClick={() => go({ ...form, departDate: n.date })}>
+                    <button key={n.date} type="button" className={`nearby-day ${n.date === ida.date ? "is-on" : ""}`} onClick={() => go({ ...shownForm, departDate: n.date })}>
                       <span>{new Date(`${n.date}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}</span>
                       <strong>{n.lowestBrl !== null ? brl(n.lowestBrl) : "—"}</strong>
                     </button>
@@ -495,10 +557,10 @@ export function SearchClient() {
                     days={calendar.days}
                     levels={calendar.levels}
                     selected={ida.date}
-                    onSelect={(d) => go({ ...form, departDate: d })}
+                    onSelect={(d) => go({ ...shownForm, departDate: d })}
                     onMonthChange={(m) => {
                       setMonth(m);
-                      go({ ...form, departDate: `${m}-01` < inDays(0) ? inDays(0) : `${m}-01` });
+                      go({ ...shownForm, departDate: `${m}-01` < inDays(0) ? inDays(0) : `${m}-01` });
                     }}
                   />
                   {!calendarHasData && <p className="muted calendar-note">Ainda não há preços reais coletados neste mês.</p>}
@@ -663,8 +725,8 @@ function LegRow({ leg, label }: { leg: TripLeg; label?: string }) {
   );
 }
 
-function TripCard({ t, milheiro }: { t: Trip; milheiro: number | null }) {
-  const cost = milheiro !== null && t.kind === "award" ? effectiveCost(t, milheiro) : null;
+function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; breakEven: CashBreakEvenNote | null }) {
+  const cost = t.kind === "award" ? effectiveCost(t, userCpm) : null;
   const two = t.ticket === "dois_bilhetes";
   return (
     <article className="card trip-card">
@@ -699,7 +761,11 @@ function TripCard({ t, milheiro }: { t: Trip; milheiro: number | null }) {
             {money(t.offers[0].cashAmount, t.offers[0].cashCurrency)} · PTAX {t.offers[0].fx.sell.toFixed(4).replace(".", ",")} de {dateTime(t.offers[0].fx.quotedAt)}
           </div>
         )}
-        {cost !== null && <div className="muted price-note">custo efetivo ≈ {brl(cost)}</div>}
+        {cost !== null && (
+          <div className="muted price-note">
+            custo efetivo ≈ {brl(cost)} {userCpm !== null ? `no seu milheiro (${brl2(userCpm)})` : `no milheiro de referência (${brl2(milheiroFor(t, null))})`}
+          </div>
+        )}
         {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].length > 0 && (
           <div className="muted price-note">vendido por {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].join(" e ")}</div>
         )}
@@ -728,6 +794,15 @@ function TripCard({ t, milheiro }: { t: Trip; milheiro: number | null }) {
         </div>
         {two && <p className="muted price-note trip-warn">Dois bilhetes: compre separadamente; mudanças em um não protegem o outro.</p>}
       </div>
+      {breakEven && (
+        // linha inteira do cartão: no celular fica depois do preço, no computador sob as duas colunas
+        <div style={{ gridColumn: "1 / -1", display: "grid", gap: "var(--space-1)", paddingTop: "var(--space-3)", borderTop: "1px dashed var(--border)" }}>
+          <p style={{ margin: 0, fontSize: "0.88rem" }}>{breakEven.text}</p>
+          <p className="muted price-note" style={{ margin: 0 }}>
+            {breakEven.assumption}
+          </p>
+        </div>
+      )}
     </article>
   );
 }
@@ -745,18 +820,22 @@ interface PartnersAnswer {
 function RoutePartners({ origin, destination }: { origin: string; destination: string }) {
   const [data, setData] = useState<PartnersAnswer | null>(null);
   const [loading, setLoading] = useState(false);
+  // a rota exibida pode mudar com a consulta anterior ainda em voo: só a resposta da rota atual entra
+  const [gate] = useState(() => createQueryGate<{ origin: string; destination: string }>());
   const load = useCallback(
-    (consult: boolean) => {
+    async (consult: boolean) => {
+      const query = gate.apply({ origin, destination }, `de=${origin}&para=${destination}${consult ? "&consultar=1" : ""}`);
       setLoading(true);
-      fetch(`/api/parceiros?de=${origin}&para=${destination}${consult ? "&consultar=1" : ""}`)
-        .then((r) => r.json())
-        .then(setData)
-        .catch(() => setData({ status: "erro", unreviewed: [] }))
-        .finally(() => setLoading(false));
+      const out = await gate.settle(query, fetch(`/api/parceiros?${query.qs}`).then((r) => r.json() as Promise<PartnersAnswer>));
+      if (out.status === "stale") return;
+      setData(out.status === "current" ? out.value : { status: "erro", unreviewed: [] });
+      setLoading(false);
     },
-    [origin, destination],
+    [gate, origin, destination],
   );
-  useEffect(() => load(false), [load]);
+  useEffect(() => {
+    void load(false);
+  }, [load]);
 
   return (
     <section className="card route-partners" aria-label="Programas que levam ao destino">
@@ -766,7 +845,7 @@ function RoutePartners({ origin, destination }: { origin: string; destination: s
       ) : data.status === "sem_malha" ? (
         <div className="partner-empty">
           <p className="muted">Ainda não mapeamos quais companhias voam direto saindo de {origin}.</p>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => load(true)}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load(true)}>
             Descobrir quem voa direto nesta rota
           </button>
         </div>
