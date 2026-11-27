@@ -9,6 +9,7 @@ import { ago } from "@/components/FareBadges";
 import { brl } from "@/components/format";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
+import { emptyWindowHint, type CollectState } from "./feriasStatus";
 import type { FlexDay, FlexMonth, FlexResult, FlexWindow } from "@/core/flex/engine";
 import { airlineName } from "@/core/partners/partners";
 
@@ -98,7 +99,8 @@ export function FeriasClient() {
   const [form, setForm] = useState<Form>(() => formFromParams(params));
   const [data, setData] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
-  const [collecting, setCollecting] = useState<string | null>(null);
+  // coleta em segundo plano com estado explícito; `retry` repete só a última consulta (sem repetir sozinho e gastar cota)
+  const [collecting, setCollecting] = useState<{ state: CollectState; message: string; retry?: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null); // mês em destaque
   const tried = useRef(new Set<string>());
@@ -114,16 +116,20 @@ export function FeriasClient() {
 
   /** Coleta `collectQs` nas fontes e, se trouxe dado, recarrega o resultado de `resultQs` (o período inteiro). */
   const collect = useCallback(
-    async (collectQs: string, label: string, resultQs = collectQs) => {
-      setCollecting(label);
+    async function collectNow(collectQs: string, label: string, resultQs = collectQs): Promise<void> {
+      const retry = () => void collectNow(collectQs, label, resultQs);
+      setCollecting({ state: "running", message: label });
       try {
-        const up = await fetch(`/api/ferias/atualizar?${collectQs}`, { method: "POST" }).then((r) => r.json());
+        const res = await fetch(`/api/ferias/atualizar?${collectQs}`, { method: "POST" });
+        const up = await res.json();
+        if (!res.ok) throw new Error(up?.error ?? "falha");
         if (up?.refreshed) setData(await fetchResult(resultQs));
         // "atualizada há poucos minutos" é a proteção contra consultas repetidas, não um problema para o usuário
         const quiet = up?.refreshed || /poucos minutos/.test(up?.message ?? "");
-        setCollecting(quiet ? null : (up?.message ?? "As fontes não responderam agora."));
+        setCollecting(quiet ? null : { state: "done", message: up?.message ?? "As fontes não encontraram preço novo agora.", retry });
       } catch {
-        setCollecting("Não foi possível consultar as fontes agora.");
+        // os meses que já tinham preço continuam na tela: só a consulta nova falhou
+        setCollecting({ state: "error", message: "Não foi possível consultar as fontes agora.", retry });
       }
     },
     [fetchResult],
@@ -296,11 +302,19 @@ export function FeriasClient() {
         <div className="flex-results">
           {collecting && (
             <p className="muted refresh-status" role="status">
-              {collecting.endsWith("…") || collecting.endsWith("s)") ? <span className="live-dot" aria-hidden /> : null} {collecting}
+              {collecting.state === "running" && <span className="live-dot" aria-hidden />} {collecting.message}
+              {collecting.state === "error" && collecting.retry && (
+                <>
+                  {" "}
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={collecting.retry}>
+                    Tentar de novo
+                  </button>
+                </>
+              )}
             </p>
           )}
 
-          <BestWindow best={best} data={data} />
+          <BestWindow best={best} data={data} collectState={collecting?.state ?? "idle"} />
 
           <section className="card flex-chart-card" aria-label="Melhor janela de cada mês">
             <div className="flex-section-head">
@@ -309,7 +323,7 @@ export function FeriasClient() {
                 Ida e volta por adulto, {data.query.minDays === data.query.maxDays ? `${data.query.minDays} dias` : `${data.query.minDays} a ${data.query.maxDays} dias`}
               </span>
             </div>
-            <MonthChart months={data.months} selected={selected} onSelect={(m) => setSelected(m === selected ? null : m)} onQuery={queryMonth} busy={!!collecting?.endsWith("…")} />
+            <MonthChart months={data.months} selected={selected} onSelect={(m) => setSelected(m === selected ? null : m)} onQuery={queryMonth} busy={collecting?.state === "running"} />
             {selectedMonth?.best && <WindowRow w={selectedMonth.best} q={data.query} highlight label={`Melhor de ${monthName(selectedMonth.month, "long")}`} />}
           </section>
 
@@ -343,14 +357,13 @@ export function FeriasClient() {
   );
 }
 
-function BestWindow({ best, data }: { best: FlexWindow | null; data: Result }) {
+function BestWindow({ best, data, collectState }: { best: FlexWindow | null; data: Result; collectState: CollectState }) {
   if (!best) {
+    const stay = data.query.minDays === data.query.maxDays ? `${data.query.minDays}` : `${data.query.minDays} a ${data.query.maxDays}`;
     return (
       <div className="card empty-state">
-        <p>Ainda não encontramos preço real para essa viagem no período.</p>
-        <p className="muted">
-          {data.onDemand ? "As fontes estão sendo consultadas; os meses sem preço podem ser consultados um a um no gráfico abaixo." : "Nenhuma fonte de preço está conectada agora."}
-        </p>
+        <p>Ainda não encontramos preço real de ida e volta para ficar {stay} dias no período.</p>
+        <p className="muted">{emptyWindowHint(collectState, data.onDemand)}</p>
       </div>
     );
   }

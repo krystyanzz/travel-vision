@@ -80,7 +80,7 @@ function SweetSpotCard({ match, userCpmCostBrl, onCreateAlert }: {
         </Link>
         {onCreateAlert ? (
           <button type="button" className="tv-ref-link" onClick={onCreateAlert}>
-            Criar alerta no Telegram
+            Conectar Telegram para alertas
           </button>
         ) : null}
       </div>

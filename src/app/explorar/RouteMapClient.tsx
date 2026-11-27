@@ -142,7 +142,8 @@ function AirportPicker({ value, onPick }: { value: string; onPick: (iata: string
 export function RouteMapClient() {
   const params = useSearchParams();
   const [origin, setOrigin] = useState((params.get("de") ?? "VIX").toUpperCase());
-  const [connections, setConnections] = useState(false);
+  // ?conexoes=1 vem do "veja as conexões" da busca: quem sai do interior precisa ver as conexões já ligadas
+  const [connections, setConnections] = useState(params.get("conexoes") === "1");
   const [data, setData] = useState<RouteMapResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

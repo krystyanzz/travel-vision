@@ -49,13 +49,19 @@ export interface MilesVsCash {
   verdict: "milhas" | "dinheiro" | "empate";
 }
 
+/**
+ * Compara resgate e passagem paga. Sem milhas ou preço positivos (ou com taxa/custo negativos) não há comparação:
+ * devolve null em vez de inventar economia e veredito. Custo do milheiro zero é válido (milhas ganhas).
+ */
 export function compareMilesVsCash(p: {
   cashPrice: number;
   miles: number;
   taxes: number;
   myCostPerThousand: number;
-}): MilesVsCash {
-  const valuePerThousand = p.miles > 0 ? round2((p.cashPrice - p.taxes) / (p.miles / 1000)) : 0;
+}): MilesVsCash | null {
+  const valid = (n: number) => Number.isFinite(n) && n >= 0;
+  if (!(p.cashPrice > 0) || !(p.miles > 0) || !valid(p.taxes) || !valid(p.myCostPerThousand)) return null;
+  const valuePerThousand = round2((p.cashPrice - p.taxes) / (p.miles / 1000));
   const awardCost = round2((p.miles / 1000) * p.myCostPerThousand + p.taxes);
   const savings = round2(p.cashPrice - awardCost);
   const margin = p.cashPrice * 0.02;

@@ -7,6 +7,7 @@ import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/l
 import { FilterPopover } from "./ui/FilterPopover";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
 import { ExplorePriceMap } from "./ExplorePriceMap";
+import { exploreUrl } from "./exploreUrl";
 import { SweetSpotsPanel } from "./SweetSpotsPanel";
 import { TelegramConnectSheet, TelegramTrigger } from "./TelegramConnect";
 import {
@@ -383,10 +384,13 @@ export function ExploreMonitorClient() {
     }
   }, []);
 
+  // URL reflete filtros e painel do Telegram sem apagar o que é de outras seções (?de=, #mapa)
   useEffect(() => {
-    const qs = buildExploreSearchParams({ ...appliedFilters, cursor: null, limit: undefined }).toString();
-    const nextUrl = qs ? `/explorar?${qs}` : "/explorar";
-    window.history.replaceState(null, "", nextUrl);
+    const filtersQs = buildExploreSearchParams({ ...appliedFilters, cursor: null, limit: undefined });
+    window.history.replaceState(null, "", exploreUrl({ search: window.location.search, hash: window.location.hash, filters: filtersQs, telegramOpen }));
+  }, [appliedFilters, telegramOpen]);
+
+  useEffect(() => {
     missRetryKeyRef.current = null;
     void loadExplore({ ...appliedFilters, cursor: null }, false, true);
     return () => {

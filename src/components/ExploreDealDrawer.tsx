@@ -147,9 +147,8 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
     if (!session.ok && session.status === 401) {
       setAlertState({
         status: "error",
-        message:
-          session.message ??
-          "Sessão autenticada necessária. Configure SESSION_SECRET no servidor para criar alertas.",
+        // nada de instrução de servidor para o cliente: o detalhe técnico fica no log da API
+        message: "Não foi possível criar o alerta agora. Tente de novo em instantes ou conecte o Telegram pelo botão do topo.",
       });
       return;
     }

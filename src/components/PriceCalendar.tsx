@@ -1,7 +1,7 @@
 "use client";
 
 import type { CalendarDay, PriceLevel } from "@/core/types";
-import { brl, int } from "./format";
+import { brl, int, localCivilDate } from "./format";
 
 const DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
@@ -31,7 +31,7 @@ export function PriceCalendar(props: {
 }) {
   const [y, m] = props.month.split("-").map(Number);
   const offset = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localCivilDate();
   const rawLabel = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
   const label = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
   const thisMonth = today.slice(0, 7);

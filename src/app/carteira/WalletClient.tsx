@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { brl2, int, shortDate } from "@/components/format";
+import { brl2, int, parseDecimalInput, shortDate } from "@/components/format";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { useWallet } from "@/components/useWallet";
 import { PROGRAMS, programName } from "@/core/miles/programs";
-import { expiringWithin, reachableMiles } from "@/core/miles/wallet";
+import { expiredEntries, expiringWithin, isExpired, reachableMiles } from "@/core/miles/wallet";
 import { activeTransferBonuses, CURATED_PROMOTIONS } from "@/core/promotions";
 
 export function WalletClient() {
@@ -14,9 +14,11 @@ export function WalletClient() {
   const [balance, setBalance] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [cost, setCost] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const bonuses = useMemo(() => activeTransferBonuses(CURATED_PROMOTIONS), []);
   const expiring = useMemo(() => expiringWithin(entries, 60), [entries]);
+  const expired = useMemo(() => expiredEntries(entries), [entries]);
   const airlines = PROGRAMS.filter((p) => p.kind === "aereo");
 
   if (!loaded) return null;
@@ -24,16 +26,26 @@ export function WalletClient() {
   function add(e: React.FormEvent) {
     e.preventDefault();
     const b = Number(balance);
-    if (!Number.isFinite(b) || b <= 0) return;
+    if (!Number.isFinite(b) || b <= 0) {
+      setFormError("Informe um saldo maior que zero.");
+      return;
+    }
+    const costValue = cost.trim() ? parseDecimalInput(cost) : undefined;
+    if (costValue === null) {
+      setFormError("O custo do milheiro precisa ser um número, como 18,50. Deixe em branco se não souber.");
+      return;
+    }
+    setFormError(null);
     // o aviso fica ao lado do botão: salvar o primeiro saldo é o consentimento explícito para guardar neste navegador
     if (!consent) setConsent(true);
-    setEntries([
-      ...entries,
-      { programId, balance: Math.floor(b), expiresAt: expiresAt || undefined, costPerThousand: cost ? Number(cost) : undefined },
-    ]);
+    setEntries([...entries, { programId, balance: Math.floor(b), expiresAt: expiresAt || undefined, costPerThousand: costValue }]);
     setBalance("");
     setExpiresAt("");
     setCost("");
+  }
+
+  function eraseWithConfirmation() {
+    if (window.confirm("Apagar todos os saldos guardados neste navegador? Isso não pode ser desfeito.")) eraseAll();
   }
 
   return (
@@ -60,8 +72,13 @@ export function WalletClient() {
         </div>
         <div className="field">
           <label htmlFor="w-cost">Custo do milheiro (R$)</label>
-          <input id="w-cost" className="input" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value.replace(",", "."))} placeholder="opcional" />
+          <input id="w-cost" className="input" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="opcional" />
         </div>
+        {formError && (
+          <p className="notice notice-warning wallet-form-error" role="alert">
+            {formError}
+          </p>
+        )}
         <button className={`btn btn-primary${consent ? "" : " wallet-add-first"}`} type="submit">
           {consent ? "Adicionar" : "Adicionar e guardar neste navegador"}
         </button>
@@ -74,6 +91,15 @@ export function WalletClient() {
         )}
       </form>
 
+      {expired.length > 0 && (
+        <div className="notice notice-warning" role="status">
+          <strong>Já venceram:</strong>
+          <span>
+            {expired.map((e) => `${int(e.balance)} ${programName(e.programId)} em ${shortDate(e.expiresAt!)}`).join(" · ")}. Eles
+            não entram nas contas abaixo.
+          </span>
+        </div>
+      )}
       {expiring.length > 0 && (
         <div className="notice notice-warning" role="status">
           <strong>Atenção:</strong>
@@ -106,7 +132,7 @@ export function WalletClient() {
                   <tr key={i}>
                     <td>{programName(e.programId)}</td>
                     <td className="num">{int(e.balance)}</td>
-                    <td>{e.expiresAt ? shortDate(e.expiresAt) : "—"}</td>
+                    <td>{e.expiresAt ? `${isExpired(e) ? "venceu em " : ""}${shortDate(e.expiresAt)}` : "—"}</td>
                     <td className="num">{e.costPerThousand !== undefined ? brl2(e.costPerThousand) : "—"}</td>
                     <td>
                       <button className="btn btn-ghost btn-sm" type="button" onClick={() => setEntries(entries.filter((_, j) => j !== i))}>
@@ -155,7 +181,7 @@ export function WalletClient() {
         <div className="card">
           <h3>Seus dados</h3>
           <p className="muted">Apaga todos os saldos e retira o consentimento neste navegador.</p>
-          <button className="btn btn-ghost" type="button" onClick={eraseAll}>
+          <button className="btn btn-ghost" type="button" onClick={eraseWithConfirmation}>
             Apagar minha carteira
           </button>
         </div>

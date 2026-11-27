@@ -2,25 +2,33 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { brl2, int, toDecimalInput } from "@/components/format";
+import { brl2, int, parseDecimalInput, toDecimalInput } from "@/components/format";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { PROGRAMS, programName, routesFrom } from "@/core/miles/programs";
 import { compareMilesVsCash, purchaseCostPerThousand, simulateTransfer } from "@/core/miles/simulator";
 import { activeTransferBonuses, CURATED_PROMOTIONS } from "@/core/promotions";
 
+/** Calculadoras de transferência e compra: campo vazio conta como zero (o resultado mostra 0). */
 function num(s: string): number {
-  const n = Number(s.replace(",", "."));
-  return Number.isFinite(n) && n >= 0 ? n : 0;
+  return parseDecimalInput(s) ?? 0;
 }
 
-function NumField(props: { id: string; label: string; value: string; onChange: (v: string) => void; suffix?: string }) {
+function NumField(props: { id: string; label: string; value: string; onChange: (v: string) => void; suffix?: string; invalid?: boolean }) {
   return (
     <div className="field">
       <label htmlFor={props.id}>
         {props.label}
         {props.suffix ? ` (${props.suffix})` : ""}
       </label>
-      <input id={props.id} className="input" inputMode="decimal" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+      <input
+        id={props.id}
+        className="input"
+        inputMode="decimal"
+        value={props.value}
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={props.invalid ? "c-missing" : undefined}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
     </div>
   );
 }
@@ -61,7 +69,24 @@ export function SimulatorClient() {
   const [taxes, setTaxes] = useState("280");
   const [myCost, setMyCost] = useState<string | null>(null);
   const myCostValue = myCost ?? toDecimalInput(transfer?.costPerThousand ?? 20);
-  const cmp = compareMilesVsCash({ cashPrice: num(cash), miles: num(miles), taxes: num(taxes), myCostPerThousand: num(myCostValue) });
+  // Milhas x dinheiro: sem passagem, milhas e taxas válidas não existe veredito (nada de "economia" com campo vazio)
+  const cmpInput = { cash: parseDecimalInput(cash), miles: parseDecimalInput(miles), taxes: parseDecimalInput(taxes), myCost: parseDecimalInput(myCostValue) };
+  const cmp =
+    cmpInput.cash !== null && cmpInput.miles !== null && cmpInput.taxes !== null && cmpInput.myCost !== null
+      ? compareMilesVsCash({ cashPrice: cmpInput.cash, miles: cmpInput.miles, taxes: cmpInput.taxes, myCostPerThousand: cmpInput.myCost })
+      : null;
+  const cmpInvalid = {
+    cash: !(cmpInput.cash !== null && cmpInput.cash > 0),
+    miles: !(cmpInput.miles !== null && cmpInput.miles > 0),
+    taxes: cmpInput.taxes === null,
+    myCost: cmpInput.myCost === null,
+  };
+  const cmpMissing = [
+    cmpInvalid.cash && "o valor da passagem",
+    cmpInvalid.miles && "as milhas do resgate",
+    cmpInvalid.taxes && "as taxas (use 0 se não houver)",
+    cmpInvalid.myCost && "o seu custo do milheiro (use 0 se ganhou as milhas)",
+  ].filter(Boolean);
 
   return (
     <div className="stack">
@@ -156,28 +181,34 @@ export function SimulatorClient() {
           Milhas x dinheiro
         </h2>
         <div className="form-grid">
-          <NumField id="c-cash" label="Passagem paga" suffix="R$" value={cash} onChange={setCash} />
-          <NumField id="c-miles" label="Milhas do resgate" value={miles} onChange={setMiles} />
-          <NumField id="c-tax" label="Taxas do resgate" suffix="R$" value={taxes} onChange={setTaxes} />
-          <NumField id="c-my" label="Seu custo do milheiro" suffix="R$" value={myCostValue} onChange={setMyCost} />
+          <NumField id="c-cash" label="Passagem paga" suffix="R$" value={cash} onChange={setCash} invalid={cmpInvalid.cash} />
+          <NumField id="c-miles" label="Milhas do resgate" value={miles} onChange={setMiles} invalid={cmpInvalid.miles} />
+          <NumField id="c-tax" label="Taxas do resgate" suffix="R$" value={taxes} onChange={setTaxes} invalid={cmpInvalid.taxes} />
+          <NumField id="c-my" label="Seu custo do milheiro" suffix="R$" value={myCostValue} onChange={setMyCost} invalid={cmpInvalid.myCost} />
         </div>
-        <div className="result-row">
-          <div>
-            <span className="label">Valor obtido por milheiro</span>
-            <span className="stat num">{brl2(cmp.valuePerThousand)}</span>
+        {cmp ? (
+          <div className="result-row">
+            <div>
+              <span className="label">Valor obtido por milheiro</span>
+              <span className="stat num">{brl2(cmp.valuePerThousand)}</span>
+            </div>
+            <div>
+              <span className="label">Custo do resgate</span>
+              <span className="stat num">{brl2(cmp.awardCost)}</span>
+            </div>
+            <div>
+              <span className="label">Economia</span>
+              <span className="stat num">{brl2(cmp.savings)}</span>
+              <span className={`badge ${VERDICT[cmp.verdict].badge}`} style={{ alignSelf: "flex-start", marginTop: 6 }}>
+                {VERDICT[cmp.verdict].text}
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="label">Custo do resgate</span>
-            <span className="stat num">{brl2(cmp.awardCost)}</span>
-          </div>
-          <div>
-            <span className="label">Economia</span>
-            <span className="stat num">{brl2(cmp.savings)}</span>
-            <span className={`badge ${VERDICT[cmp.verdict].badge}`} style={{ alignSelf: "flex-start", marginTop: 6 }}>
-              {VERDICT[cmp.verdict].text}
-            </span>
-          </div>
-        </div>
+        ) : (
+          <p id="c-missing" className="notice notice-warning" role="status" style={{ marginTop: "var(--space-3)" }}>
+            Para comparar, informe {cmpMissing.length ? cmpMissing.join(", ") : "valores válidos"}.
+          </p>
+        )}
       </section>
     </div>
   );

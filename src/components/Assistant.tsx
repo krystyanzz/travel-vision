@@ -50,7 +50,8 @@ export function Assistant() {
     try {
       sessionStorage.setItem(STORAGE, JSON.stringify(messages.slice(-20)));
     } catch {}
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: reduceMotion ? "auto" : "smooth" });
   }, [messages]);
 
   const patch = (id: number, p: Partial<Message>) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...p } : m)));

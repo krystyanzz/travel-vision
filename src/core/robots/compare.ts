@@ -86,6 +86,7 @@ export function compareRoute(fares: PricedFare[], rates: FxRate[], myCostPerThou
       const taxes = toBrl(a.taxesAmount ?? 0, a.taxesCurrency ?? "BRL", rates);
       if (!taxes) continue; // taxa em moeda sem cotação: não dá para comparar honestamente
       const base = compareMilesVsCash({ cashPrice: cheapest.total.brl, miles: a.miles!, taxes: taxes.brl, myCostPerThousand: myCostPerThousand ?? 0 });
+      if (!base) continue; // dados incompletos: sem comparação honesta
       const warnings: string[] = [];
       if (Math.abs(Date.parse(cheapest.f.observedAt) - Date.parse(a.observedAt)) > 24 * HOURS) warnings.push("Preços consultados com mais de 24 h de diferença");
       if (cheapest.f.availability !== "confirmada") warnings.push("Disponibilidade da tarifa em dinheiro não confirmada");

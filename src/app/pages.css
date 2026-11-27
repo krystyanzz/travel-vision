@@ -2877,6 +2877,10 @@ a.reply-card:hover {
 .reply-assumed {
   font-size: 0.8rem;
 }
+.wallet-form-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .wallet-add-first {
   grid-column: 1 / -1;
   justify-self: start;

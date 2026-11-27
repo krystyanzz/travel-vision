@@ -773,7 +773,7 @@ function RoutePartners({ origin, destination }: { origin: string; destination: s
       ) : data.status === "sem_voo_direto" ? (
         <p className="muted">
           Nenhum voo direto {origin} → {destination} na malha consultada{data.partial ? " (malha parcial: pode faltar alguma companhia)" : ""}. Veja as
-          conexões em <Link href={`/explorar?de=${origin}#mapa`}>Explorar destinos</Link>.
+          conexões em <Link href={`/explorar?de=${origin}&conexoes=1#mapa`}>Explorar destinos</Link>.
         </p>
       ) : data.status === "limite" ? (
         <p className="muted">A consulta de rotas não está disponível hoje. Tente de novo amanhã.</p>
