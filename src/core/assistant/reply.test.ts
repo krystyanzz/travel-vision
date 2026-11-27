@@ -41,4 +41,16 @@ describe("assistente: respostas", () => {
     const r = await buildReply(openStore(":memory:"), parse(t, ctx), { rawText: t });
     expect(r.text).toMatch(/19,44/);
   });
+
+  it("enriquece cartões de dinheiro com referência honesta de faixa em milhas quando a rota tem sweet spot", async () => {
+    const store = openStore(":memory:");
+    const D = inDays(25);
+    store.upsertFares("travelpayouts", "g", [
+      { kind: "cash", origin: "GRU", destination: "LIS", departDate: D, returnDate: null, cabin: "economy", program: null, cashCurrency: "BRL",
+        miles: null, taxesAmount: null, taxesCurrency: null, seats: null, availability: "nao_confirmada", deepLink: null, observedAt: new Date().toISOString(),
+        departAt: `${D}T22:00:00`, carrier: "TP", flightNumbers: "TP82", stops: 0, durationMin: 590, cashAmount: 2348 },
+    ]);
+    const r = await buildReply(store, parse(`GRU pra Lisboa dia ${Number(D.slice(8))}/${D.slice(5, 7)}`, { today, home: "GRU" }));
+    expect(r.cards[0]?.note).toMatch(/Ref\. milhas:.*TAP Miles&Go/);
+  });
 });

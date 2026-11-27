@@ -167,11 +167,18 @@ export function Assistant() {
 
 function Reply({ reply, updating, onSend, onPick }: { reply: AssistantReply; updating: boolean; onSend: (t: string) => void; onPick: (f: "origem" | "destino" | undefined, code: string) => void }) {
   const amb = reply.parsed.ambiguous[0];
+  const searchingFresh = updating && reply.cards.length === 0;
   return (
     <div className="reply">
       {reply.summary && <p className="reply-summary">{reply.summary}</p>}
-      {reply.text && <p className="reply-text">{reply.text}</p>}
-      {reply.question?.options && (
+      {searchingFresh ? (
+        <p className="reply-text reply-updating">
+          <span className="live-dot" aria-hidden /> Estou buscando os preços mais atualizados…
+        </p>
+      ) : (
+        reply.text && <p className="reply-text">{reply.text}</p>
+      )}
+      {!searchingFresh && reply.question?.options && (
         <div className="chip-row">
           {reply.question.options.map((o) => (
             <button key={o.code} type="button" className="chip" onClick={() => onPick(amb?.field, o.code)}>
@@ -197,24 +204,26 @@ function Reply({ reply, updating, onSend, onPick }: { reply: AssistantReply; upd
           })}
         </ul>
       )}
-      {updating && (
+      {updating && !searchingFresh && (
         <p className="muted reply-updating">
-          <span className="live-dot" aria-hidden /> Buscando preços atualizados nas fontes…
+          <span className="live-dot" aria-hidden /> Estou buscando os preços mais atualizados…
         </p>
       )}
-      {reply.assumptions && <p className="muted reply-assumed">{reply.assumptions}</p>}
-      <div className="reply-actions">
-        {reply.link && (
-          <Link className="btn btn-ghost btn-sm" href={reply.link.href}>
-            {reply.link.label}
-          </Link>
-        )}
-        {reply.suggestions.map((s) => (
-          <button key={s} type="button" className="chip" onClick={() => onSend(s)}>
-            {s}
-          </button>
-        ))}
-      </div>
+      {!searchingFresh && reply.assumptions && <p className="muted reply-assumed">{reply.assumptions}</p>}
+      {!searchingFresh && (
+        <div className="reply-actions">
+          {reply.link && (
+            <Link className="btn btn-ghost btn-sm" href={reply.link.href}>
+              {reply.link.label}
+            </Link>
+          )}
+          {reply.suggestions.map((s) => (
+            <button key={s} type="button" className="chip" onClick={() => onSend(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

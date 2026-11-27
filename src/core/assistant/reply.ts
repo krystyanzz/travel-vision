@@ -1,4 +1,5 @@
 import { flexSearch } from "../flex/load";
+import { findSweetSpots } from "../miles/sweetSpots";
 import { airlineName, partnersOf, programsForAirlines } from "../partners/partners";
 import { malha, partnersForRoute, weeklyByAirline } from "../partners/lookup";
 import { exploreAnywhere, exploreDuration } from "../robots/robots/serpapiExplore";
@@ -33,6 +34,19 @@ export interface AssistantReply {
 }
 
 const brl = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(n);
+const intFmt = new Intl.NumberFormat("pt-BR");
+const CABIN_PT: Record<string, string> = { economy: "Econômica", premium_economy: "Premium", business: "Executiva", first: "Primeira" };
+
+/** Referência honesta de faixa em milhas para a rota (sempre rotulada como referência, nunca disponibilidade ao vivo). */
+function milesRefForRoute(origin: string, destination: string, cabin: Parsed["cabin"], roundTrip = false): string | undefined {
+  const byCabin = findSweetSpots({ origins: [origin], destinations: [destination], ...(cabin ? { cabin } : {}) });
+  const chosen = byCabin.find((m) => !cabin && m.spot.cabin === "economy") ?? byCabin[0];
+  if (!chosen) return undefined;
+  const s = chosen.spot;
+  const cab = cabin || s.cabin !== "economy" ? ` (${CABIN_PT[s.cabin] ?? s.cabin})` : "";
+  const mult = roundTrip ? " · por trecho" : "";
+  return `Ref. milhas${cab}: ${intFmt.format(s.typicalMilesFrom)}–${intFmt.format(s.typicalMilesTo)} mi · ${s.programName}${mult}`;
+}
 const WD = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const dayLabel = (d: string) => `${WD[new Date(`${d}T12:00:00Z`).getUTCDay()]}, ${Number(d.slice(8))}/${d.slice(5, 7)}`;
 const dur = (min: number | null) => (min ? `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}` : null);
@@ -175,11 +189,12 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
     r.text = best
       ? `A melhor janela que encontrei para ficar ${q.minDays === q.maxDays ? `${q.minDays}` : `${q.minDays} a ${q.maxDays}`} dias em ${city(p.destination!.label)} é ${dayLabel(best.departDate)} → ${dayLabel(best.returnDate)} (${best.days} dias): ${brl(best.totalBrl)} ida e volta, ${carriers(best.carrier)}.`
       : `Ainda não tenho preço real para essa viagem no período.`;
+    const milesRef = milesRefForRoute(o, d, p.cabin, true);
     r.cards = res.windows.slice(0, 4).map((w) => ({
       title: `${dayLabel(w.departDate)} → ${dayLabel(w.returnDate)}`,
       subtitle: `${w.days} dias · ${carriers(w.carrier)}${stops(w.stops) ? ` · ${stops(w.stops)}` : ""}`,
       price: brl(w.totalBrl),
-      note: w.ticket === "ida_e_volta" ? "bilhete único" : "2 bilhetes",
+      note: [w.ticket === "ida_e_volta" ? "bilhete único" : "2 bilhetes", milesRef].filter(Boolean).join(" · "),
       href: `/busca?de=${o}&para=${d}&ida=${w.departDate}&volta=${w.returnDate}`,
     }));
     r.link = { label: "Ver mês a mês nas Férias flexíveis", href: `/ferias?${qs}` };
@@ -202,8 +217,15 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
       return r;
     }
     const [bestDay, bestPrice] = days[0];
+    const milesRef = milesRefForRoute(o, d, p.cabin, false);
     r.text = `O dia mais barato para ir de ${city(p.origin!.label)} a ${city(p.destination!.label)} entre ${dayLabel(from)} e ${dayLabel(p.dateWindow.to)} é ${dayLabel(bestDay)}: a partir de ${brl(bestPrice)} só ida.`;
-    r.cards = days.slice(0, 5).map(([day, price]) => ({ title: dayLabel(day), subtitle: "menor preço do dia, só ida", price: brl(price), href: `/busca?de=${o}&para=${d}&ida=${day}` }));
+    r.cards = days.slice(0, 5).map(([day, price]) => ({
+      title: dayLabel(day),
+      subtitle: "menor preço do dia, só ida",
+      price: brl(price),
+      note: milesRef,
+      href: `/busca?de=${o}&para=${d}&ida=${day}`,
+    }));
     r.link = { label: `Ver os voos de ${dayLabel(bestDay)}`, href: `/busca?de=${o}&para=${d}&ida=${bestDay}` };
     return r;
   }
@@ -217,16 +239,27 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
   if (opts.canRefresh && res.onDemand) r.refresh = { url: `/api/voos/atualizar?${qs}`, method: "POST" };
   r.link = { label: "Ver todos os voos e filtros", href: `/busca?${qs}` };
   const when = p.returnDate ? `de ${dayLabel(p.departDate!)} a ${dayLabel(p.returnDate)}` : `em ${dayLabel(p.departDate!)}`;
+  const milesRef = milesRefForRoute(o, d, p.cabin, !!p.returnDate);
   if (!trips.length) {
     const nearby = res.legs[0].nearby.filter((n) => n.lowestBrl !== null);
     r.text = `Ainda não tenho preço real de ${city(p.origin!.label)} para ${city(p.destination!.label)} ${when}${p.directOnly ? " em voo direto" : ""}.${nearby.length ? " Há preço em datas próximas:" : ""}`;
-    r.cards = nearby.slice(0, 4).map((n) => ({ title: dayLabel(n.date), subtitle: "menor preço do dia, só ida", price: brl(n.lowestBrl!), href: `/busca?de=${o}&para=${d}&ida=${n.date}` }));
+    r.cards = nearby.slice(0, 4).map((n) => ({
+      title: dayLabel(n.date),
+      subtitle: "menor preço do dia, só ida",
+      price: brl(n.lowestBrl!),
+      note: milesRef,
+      href: `/busca?de=${o}&para=${d}&ida=${n.date}`,
+    }));
     return r;
   }
   const t = trips[0];
   const first = [carriers(t.out.carrier), stops(t.out.stops), t.back ? (dur(t.out.durationMin) ? `ida em ${dur(t.out.durationMin)}` : null) : dur(t.out.durationMin)].filter(Boolean).join(", ");
   r.text = `Achei ${trips.length} ${trips.length === 1 ? "opção real" : "opções reais"} de ${city(p.origin!.label)} para ${city(p.destination!.label)} ${when}. A mais barata: ${t.totalBrl != null ? brl(t.totalBrl) : "—"}${p.returnDate ? " ida e volta" : ""} (${first}).`;
-  r.cards = trips.slice(0, 3).map((x) => tripCard(x, o, d));
+  r.cards = trips.slice(0, 3).map((x) => {
+    const card = tripCard(x, o, d);
+    if (x.kind === "cash" && milesRef) card.note = [card.note, milesRef].filter(Boolean).join(" · ");
+    return card;
+  });
   r.suggestions = p.returnDate ? ["e só voo direto?", "e saindo um dia antes?"] : ["e voltando uma semana depois?", "e só voo direto?"];
   return r;
 }
