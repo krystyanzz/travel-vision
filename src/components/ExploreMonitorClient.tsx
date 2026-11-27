@@ -703,7 +703,12 @@ export function ExploreMonitorClient() {
         </FilterPopover>
 
         {/* Mais filtros */}
-        <FilterPopover label="Mais filtros" activeCount={moreFiltersCount} align="end" testId="popover-more">
+        <FilterPopover
+          label="Mais filtros"
+          activeCount={(filters.mode !== "both" ? 1 : 0) + (filters.directOnly ? 1 : 0)}
+          align="end"
+          testId="popover-more"
+        >
           {() => (
             <div className="tv-pop-body tv-pop-more">
               <div className="tv-pop-group">
@@ -724,42 +729,6 @@ export function ExploreMonitorClient() {
                 </div>
               </div>
 
-              <div className="tv-pop-group">
-                <span className="tv-pop-title">Veredito</span>
-                <div className="tv-pop-chips" role="radiogroup" aria-label="Veredito">
-                  {VERDICT_CHOICES.map((opt) => (
-                    <button
-                      key={opt.value || "all"}
-                      type="button"
-                      role="radio"
-                      aria-checked={filters.verdict === opt.value}
-                      className={`tv-pop-chip${filters.verdict === opt.value ? " is-active" : ""}`}
-                      onClick={() => setFilters((prev) => ({ ...prev, verdict: opt.value }))}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="tv-pop-group">
-                <span className="tv-pop-title">Deal Score mínimo</span>
-                <div className="tv-pop-chips" role="radiogroup" aria-label="Deal Score mínimo">
-                  {SCORE_CHOICES.map((opt) => (
-                    <button
-                      key={String(opt.value)}
-                      type="button"
-                      role="radio"
-                      aria-checked={filters.minDealScore === opt.value}
-                      className={`tv-pop-chip mono${filters.minDealScore === opt.value ? " is-active" : ""}`}
-                      onClick={() => setFilters((prev) => ({ ...prev, minDealScore: opt.value }))}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <label className="tv-pop-check tv-pop-divider">
                 <input
                   type="checkbox"
@@ -773,23 +742,6 @@ export function ExploreMonitorClient() {
             </div>
           )}
         </FilterPopover>
-
-        {/* Toggle rápido Deal Score >= 75 (Esmeralda quando ativo) */}
-        <button
-          type="button"
-          className={`tv-score-toggle${isScore75Active ? " is-active" : ""}`}
-          aria-pressed={isScore75Active}
-          onClick={() =>
-            setFilters((prev) => ({
-              ...prev,
-              minDealScore: (prev.minDealScore ?? 0) >= 75 ? null : 75,
-            }))
-          }
-          data-testid="filter-score-75"
-        >
-          <span className="tv-score-dot" aria-hidden="true" />
-          Deal Score ≥ 75
-        </button>
 
         {activeChips.length > 0 ? (
           <button type="button" className="tv-clear-link" onClick={resetFilters}>
@@ -863,8 +815,6 @@ export function ExploreMonitorClient() {
                 <th>Rota &amp; Data</th>
                 <th>Cabine &amp; Programa</th>
                 <th>Milhas vs. Dinheiro</th>
-                <th>Veredito &amp; CPM</th>
-                <th>Score</th>
                 <th className="tv-col-action">
                   <span className="visually-hidden">Ação</span>
                 </th>
@@ -873,13 +823,13 @@ export function ExploreMonitorClient() {
             <tbody>
               {loading && items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="tv-empty-cell">
+                  <td colSpan={4} className="tv-empty-cell">
                     Carregando ofertas em cache…
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="tv-empty-cell">
+                  <td colSpan={4} className="tv-empty-cell">
                     Nenhuma oferta encontrada para os filtros atuais.{" "}
                     <button type="button" className="tv-link-btn" onClick={resetFilters}>
                       Limpar filtros
@@ -890,7 +840,6 @@ export function ExploreMonitorClient() {
                 items.map((item) => {
                   const isAward = item.kind === "award";
                   const cashVal = isAward ? item.pricing.cashReferenceBrl : item.pricing.cashBrl;
-                  const isEmeraldScore = item.dealScore.total >= 75;
                   return (
                     <tr
                       key={`${item.id}-${item.providerId}`}
@@ -954,34 +903,6 @@ export function ExploreMonitorClient() {
                             <div className="tv-cell-sub">Tarifa paga</div>
                           </div>
                         )}
-                      </td>
-
-                      <td data-label="Veredito & CPM">
-                        <div className="tv-verdict-stack">
-                          <span
-                            className={`tv-verdict-pill is-${verdictTone(item.cpm.verdict)}`}
-                            data-testid="verdict-badge"
-                          >
-                            {item.cpm.verdictLabelPtBr}
-                          </span>
-                          {item.cpm.achievedBrl != null ? (
-                            <span className="tv-cpm-tag mono">
-                              {formatBrl(item.cpm.achievedBrl)}/1k
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-
-                      <td data-label="Deal Score">
-                        <div className="tv-score-inline" title={`${item.dealScore.total}/100 · ${item.dealScore.label}`}>
-                          <span
-                            className={`tv-score-badge mono${isEmeraldScore ? " is-emerald" : ""}`}
-                            data-testid="deal-score-value"
-                          >
-                            {item.dealScore.total}
-                          </span>
-                          <span className="tv-score-tier">{item.dealScore.label}</span>
-                        </div>
                       </td>
 
                       <td className="tv-col-action" data-label="Simular">

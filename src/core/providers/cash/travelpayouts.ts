@@ -58,8 +58,8 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
     this.apiKey = options.apiKey?.trim() || undefined;
     this.marker = options.marker?.trim() || undefined;
     this.http = new ProviderHttp(this, {
-      dailyLimit: 500,
-      requestsPerMinute: 30,
+      dailyLimit: 1000,
+      requestsPerMinute: 60,
       ...options,
       apiKey: this.apiKey,
     });
@@ -136,6 +136,46 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
     );
   }
 
+  /**
+   * Busca sob demanda as melhores tarifas reais em cache a partir de uma origem
+   * (para qualquer destino quando `destination` é omitido, ou para um par específico).
+   */
+  async fetchExploreFares(
+    origin: string,
+    destination?: string,
+    limit = 25,
+    tier = 2,
+  ): Promise<ProviderFetchResult<NormalizedCashFare>> {
+    const params = new URLSearchParams({
+      origin,
+      one_way: "true",
+      sorting: "price",
+      unique: "false",
+      limit: String(Math.min(Math.max(limit, 1), 30)),
+      currency: "brl",
+    });
+    if (destination) params.set("destination", destination);
+
+    const url = new URL("https://api.travelpayouts.com/aviasales/v3/prices_for_dates");
+    url.search = params.toString();
+
+    const response = await this.http.get(
+      url,
+      {
+        headers: {
+          "X-Access-Token": this.apiKey ?? "",
+          Accept: "application/json",
+        },
+      },
+      tier,
+    );
+    return this.handleResponse(
+      { origin, destination: destination ?? "*", departDate: "", cabin: "economy", tier },
+      response,
+      false,
+    );
+  }
+
   private handleResponse(
     query: ProviderQuery,
     response: Awaited<ReturnType<ProviderHttp["get"]>>,
@@ -155,13 +195,21 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
     for (const row of rows) {
       const origin = (row.origin_airport ?? row.origin ?? "").toUpperCase();
       const destination = (row.destination_airport ?? row.destination ?? "").toUpperCase();
+      const cityOrigin = (row.origin ?? "").toUpperCase();
+      const cityDest = (row.destination ?? "").toUpperCase();
       const departDate = row.departure_at.slice(0, 10);
 
-      if (
-        origin !== query.origin ||
-        destination !== query.destination ||
-        (exactDateOnly ? departDate !== query.departDate : !departDate.startsWith(query.departDate.slice(0, 7)))
-      ) {
+      const originMatches = origin === query.origin || cityOrigin === query.origin;
+      const destMatches =
+        query.destination === "*" || destination === query.destination || cityDest === query.destination;
+      const dateMatches =
+        !query.departDate
+          ? true
+          : exactDateOnly
+            ? departDate === query.departDate
+            : departDate.startsWith(query.departDate.slice(0, 7));
+
+      if (!originMatches || !destMatches || !dateMatches || !origin || !destination) {
         continue;
       }
 

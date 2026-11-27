@@ -25,9 +25,20 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
   const query = exploreQuerySchema.safeParse(raw);
   if (!query.success) return failure("VALIDATION_ERROR", "Confira os filtros da busca.", 400);
   try {
-    const { repo, synthetic, wake } = await monitoringRuntime();
+    const { repo, synthetic, wake, ensureLiveSearch } = await monitoringRuntime();
     const now = new Date();
-    const response = await exploreCached(repo, synthetic, query.data, now, canTrackDemand(request, now));
+    const trackDemand = canTrackDemand(request, now);
+    let response = await exploreCached(repo, synthetic, query.data, now, trackDemand);
+    if (
+      !synthetic &&
+      response.items.length === 0 &&
+      !query.data.cursor &&
+      trackDemand &&
+      ((query.data.origins?.length ?? 0) > 0 || (query.data.destinations?.length ?? 0) > 0)
+    ) {
+      await ensureLiveSearch(query.data.origins, query.data.destinations);
+      response = await exploreCached(repo, synthetic, query.data, new Date(), false);
+    }
     if (response.cache.refreshQueued) wake();
     return Response.json(response, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

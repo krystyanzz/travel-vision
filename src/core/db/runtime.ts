@@ -27,9 +27,13 @@ const LIVE_CASH_ROUTES: RouteInput[] = [
   { origin: "GRU", destination: "MCO", region: "EUA", cabin: "economy" },
   { origin: "GRU", destination: "SCL", region: "América do Sul", cabin: "economy" },
   { origin: "GRU", destination: "EZE", region: "América do Sul", cabin: "economy" },
+  { origin: "CWB", destination: "GRU", region: "Brasil", cabin: "economy" },
+  { origin: "CWB", destination: "LIS", region: "Europa", cabin: "economy" },
+  { origin: "POA", destination: "GRU", region: "Brasil", cabin: "economy" },
+  { origin: "POA", destination: "LIS", region: "Europa", cabin: "economy" },
   { origin: "VIX", destination: "GRU", region: "Brasil", cabin: "economy" },
-  { origin: "VIX", destination: "GIG", region: "Brasil", cabin: "economy" },
   { origin: "BSB", destination: "GRU", region: "Brasil", cabin: "economy" },
+  { origin: "CNF", destination: "GRU", region: "Brasil", cabin: "economy" },
 ];
 
 export async function storeMockFx(repository: MonitoringRepository, now: Date) {
@@ -152,6 +156,7 @@ interface MonitoringRuntime {
   synthetic: boolean;
   ready: Promise<void>;
   wake: () => void;
+  ensureLiveSearch: (origins?: string[], destinations?: string[]) => Promise<void>;
   subscribeSnapshots: (callback: (snapshots: SnapshotRecord[]) => Promise<void>) => void;
 }
 
@@ -159,7 +164,7 @@ const runtimeGlobal = globalThis as typeof globalThis & { travelVisionMonitoring
 
 export async function monitoringRuntime(): Promise<MonitoringRuntime> {
   const existing = runtimeGlobal.travelVisionMonitoring;
-  if (existing) {
+  if (existing && typeof existing.ensureLiveSearch === "function") {
     await existing.ready;
     return existing;
   }
@@ -177,7 +182,7 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
       throw error;
     });
     const instance = { repo, synthetic, ready,
-      wake: () => {}, subscribeSnapshots: () => {} };
+      wake: () => {}, ensureLiveSearch: async () => {}, subscribeSnapshots: () => {} };
     runtimeGlobal.travelVisionMonitoring = instance;
     await ready;
     return instance;
@@ -217,13 +222,116 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
       void syncOnce().catch(() => console.error("Falha ao atualizar tarifas reais.")).finally(() => { busy = false; });
     };
 
+    const onDemandSyncedAt = new Map<string, number>();
+    const ensureLiveSearch = async (origins?: string[], destinations?: string[]) => {
+      if (!(providers.cash instanceof TravelpayoutsCashProvider)) return;
+      const cashProvider = providers.cash;
+      const now = new Date();
+      const origList = origins?.length ? origins.slice(0, 3) : ["GRU", "GIG"];
+      const destList = destinations?.length ? destinations.slice(0, 3) : [undefined];
+      const pairs: Array<[string, string | undefined]> = [];
+      for (const o of origList) {
+        for (const d of destList) {
+          const key = `${o}->${d ?? "*"}`;
+          const last = onDemandSyncedAt.get(key) ?? 0;
+          if (now.getTime() - last < 15 * 60_000) continue;
+          onDemandSyncedAt.set(key, now.getTime());
+          pairs.push([o, d]);
+        }
+      }
+      if (!pairs.length) return;
+
+      const fx = await repo.latestFx(now, false);
+      const engine = new DealScoringEngine(() => now);
+      const nextRefreshAt = new Date(now.getTime() + 15 * 60_000).toISOString();
+      const expiresAt = new Date(now.getTime() + 6 * 3600_000).toISOString();
+
+      await Promise.allSettled(
+        pairs.slice(0, 4).map(async ([origin, destination]) => {
+          const result = await cashProvider.fetchExploreFares(origin, destination, 25, 2);
+          if (result.status !== "OK" || !result.fares.length) return;
+
+          // Agrupa tarifas reais por par origem→destino retornado
+          const byPair = new Map<string, NormalizedCashFare[]>();
+          for (const fare of result.fares) {
+            const pairKey = `${fare.origin}:${fare.destination}`;
+            const bucket = byPair.get(pairKey) ?? [];
+            bucket.push(fare);
+            byPair.set(pairKey, bucket);
+          }
+
+          const routeInputs: RouteInput[] = [...byPair.keys()].map(pairKey => {
+            const [orig, dest] = pairKey.split(":");
+            return { origin: orig, destination: dest, region: "Explorar", cabin: "economy" };
+          });
+          await repo.ensureRoutes(routeInputs, now);
+          const claims = await repo.claim(routeInputs.length + 20, `on-demand-${origin}`, now);
+
+          for (const claim of claims) {
+            const fares = byPair.get(`${claim.origin}:${claim.destination}`);
+            if (!fares?.length) continue;
+            const durations = fares.map(f => f.durationMin).filter((d): d is number => typeof d === "number" && d > 0);
+            const minRouteDurationMin = durations.length ? Math.min(...durations) : undefined;
+            const samples: HistorySample[] = fares.map(fare => ({
+              routeId: claim.id,
+              kind: "cash",
+              departDate: fare.departDate,
+              isSynthetic: false,
+              observedAt: fare.observedAt,
+              cashBrl: fare.price.amount,
+              miles: null,
+              taxesBrl: null,
+              dealScore: null,
+            }));
+            const stats = samples.length >= 3 && fares[0] ? historyStats(samples, fares[0]) : undefined;
+            const snapshots: SnapshotWrite[] = fares.map(fare => ({
+              routeId: claim.id,
+              fingerprint: cashFingerprint(fare),
+              fare,
+              scoring: engine.evaluate({ fare, fx, history: stats, minRouteDurationMin }),
+              historyStats: stats,
+              minRouteDurationMin,
+              expiresAt,
+            }));
+            await repo.finish(
+              claim,
+              {
+                snapshots,
+                invalidate: [],
+                history: samples,
+                updates: {
+                  cash: {
+                    providerId: cashProvider.id,
+                    status: "OK",
+                    fetchedAt: now.toISOString(),
+                    nextRefreshAt,
+                    nextDate: null,
+                    consecutiveFailures: 0,
+                  },
+                  award: {
+                    providerId: providers.award.id,
+                    status: "NO_RESULTS",
+                    fetchedAt: now.toISOString(),
+                    nextRefreshAt,
+                    nextDate: null,
+                    consecutiveFailures: 0,
+                  },
+                },
+              },
+              now,
+            );
+          }
+        }),
+      );
+    };
+
     const ready = (async () => {
       const now = new Date();
       await repo.ensureRoutes(LIVE_CASH_ROUTES, now);
       await syncOnce();
     })().finally(() => { busy = false; });
 
-    const instance: MonitoringRuntime = { repo, synthetic: false, ready, wake, subscribeSnapshots: callback => { subscriber = callback; } };
+    const instance: MonitoringRuntime = { repo, synthetic: false, ready, wake, ensureLiveSearch, subscribeSnapshots: callback => { subscriber = callback; } };
     runtimeGlobal.travelVisionMonitoring = instance;
     try {
       await ready;
@@ -258,7 +366,7 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
     await worker.runOnce();
     await worker.runOnce();
   })().finally(() => { busy = false; });
-  const instance: MonitoringRuntime = { repo, synthetic, ready, wake, subscribeSnapshots: callback => { subscriber = callback; } };
+  const instance: MonitoringRuntime = { repo, synthetic, ready, wake, ensureLiveSearch: async () => {}, subscribeSnapshots: callback => { subscriber = callback; } };
   runtimeGlobal.travelVisionMonitoring = instance;
   try {
     await ready;
