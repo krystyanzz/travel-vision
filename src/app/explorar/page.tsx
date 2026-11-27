@@ -30,27 +30,27 @@ export default function ExplorePage() {
           <ExploreMonitorClient />
         </Suspense>
 
-        <section className="explore-sub-section" id="mapa" aria-labelledby="mapa-heading">
-          <div className="explore-sub-head">
+        <details className="explore-sub-section" id="mapa" aria-labelledby="mapa-heading">
+          <summary className="explore-sub-head">
             <h2 id="mapa-heading">Malha aérea e destinos diretos</h2>
             <p className="muted">
               Voos diretos e conexões de cada aeroporto, frequência semanal e companhias operadoras.
             </p>
-          </div>
+          </summary>
           <Suspense>
             <RouteMapClient />
           </Suspense>
-        </section>
+        </details>
 
-        <section className="explore-sub-section" id="parceiros" aria-labelledby="parceiros-heading">
-          <div className="explore-sub-head">
+        <details className="explore-sub-section" id="parceiros" aria-labelledby="parceiros-heading">
+          <summary className="explore-sub-head">
             <h2 id="parceiros-heading">Mapa de parceiros de resgate</h2>
             <p className="muted">
               Consulte parcerias verificadas por programa ou destino, sempre com fonte oficial.
             </p>
-          </div>
+          </summary>
           <PartnerExplorer />
-        </section>
+        </details>
       </div>
     </div>
   );

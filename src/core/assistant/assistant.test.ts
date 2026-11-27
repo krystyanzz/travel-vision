@@ -61,6 +61,37 @@ describe("assistente: regras", () => {
     expect(run("voo pra natal dia 10/12").destination?.code).toBe("NAT");
   });
 
+  it("lembra o destino anterior quando o usuário responde apenas a origem (e depois a data)", () => {
+    const noHome = { today: ctx.today, home: null };
+    const t1 = parse("milhas pra Lisboa", noHome);
+    expect(t1.destination?.code).toBe("LIS");
+    expect(t1.missing[0]).toBe("origem");
+
+    const t2 = parse("guarulhos", { ...noHome, previous: t1 });
+    expect(t2.followUp).toBe(true);
+    expect(t2.origin?.code).toBe("GRU");
+    expect(t2.destination?.code).toBe("LIS");
+    expect(t2.missing).toEqual(["data"]);
+
+    const t3 = parse("em dezembro", { ...noHome, previous: t2 });
+    expect(t3.followUp).toBe(true);
+    expect(t3.origin?.code).toBe("GRU");
+    expect(t3.destination?.code).toBe("LIS");
+    expect(t3.missing).toEqual([]);
+  });
+
+  it("lembra o contexto também quando o usuário responde 'saindo de curitiba'", () => {
+    const noHome = { today: ctx.today, home: null };
+    const t1 = parse("passagem pra madri em dezembro", noHome);
+    expect(t1.missing[0]).toBe("origem");
+
+    const t2 = parse("saindo de curitiba", { ...noHome, previous: t1 });
+    expect(t2.followUp).toBe(true);
+    expect(t2.origin?.code).toBe("CWB");
+    expect(t2.destination?.code).toBe("MAD");
+    expect(t2.missing).toEqual([]);
+  });
+
   it("nunca chuta: pergunta o que falta e mostra o que entendeu", () => {
     const p = run("passagem pra lisboa");
     expect(nextQuestion(p)?.text).toMatch(/Para quando/);

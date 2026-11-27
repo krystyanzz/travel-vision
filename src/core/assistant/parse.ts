@@ -412,26 +412,37 @@ export function parse(text: string, ctx: ParseContext): Parsed {
     if (field === "origem") out.origin ??= r;
     else out.destination ??= r;
   };
+  const prev = ctx.previous ?? null;
+  const awaiting: Missing | null = prev ? (prev.ambiguous.length > 0 ? prev.ambiguous[0].field : (prev.missing[0] ?? null)) : null;
+
   hits.forEach((h, i) => roles[i] && assign(h, roles[i]!));
   const free = hits.filter((_, i) => !roles[i]);
   if (free.length) {
     if (!out.destination && !out.origin && free.length >= 2) {
       assign(free[0], "origem");
       assign(free[1], "destino");
+    } else if (awaiting === "origem" && !out.origin && !out.destination) {
+      assign(free[0], "origem");
+    } else if (awaiting === "destino" && !out.destination && !out.origin) {
+      assign(free[0], "destino");
     } else if (!out.destination) assign(free[0], "destino");
     else if (!out.origin) assign(free[0], "origem");
   }
 
-  // ---- conversa: "e se for em julho?" herda o pedido anterior ----
-  const prev = ctx.previous ?? null;
+  // ---- conversa: "e se for em julho?" ou resposta direta à pergunta anterior herda o pedido ----
   const gotSomething = !!(out.departDate || out.returnDate || out.period || out.dateWindow || out.duration || out.directOnly || out.maxPrice || out.cabin || out.program || out.tripType);
   const newTopic = kw.simulador || kw.parceiros || kw.ajuda || kw.explorar;
+  const answeredPending =
+    (awaiting === "origem" && !!out.origin && !out.destination) ||
+    (awaiting === "destino" && !!out.destination && !out.origin) ||
+    ((awaiting === "data" || awaiting === "periodo") && !!(out.departDate || out.dateWindow || out.period || out.duration) && !out.origin && !out.destination);
   const shortTweak = !hits.length && gotSomething && tokens.length <= 6;
-  if (prev && !newTopic && (followMarker || shortTweak)) {
+  if (prev && !newTopic && (followMarker || shortTweak || answeredPending)) {
     out.followUp = true;
     const newTime = !!(out.departDate || out.period || out.dateWindow);
+    const explicitOrigin = !!out.origin;
     out.origin ??= prev.origin;
-    out.originFromHome = !hits.some((_, i) => roles[i] === "origem") && prev.originFromHome && out.origin === prev.origin;
+    out.originFromHome = !explicitOrigin && prev.originFromHome && out.origin === prev.origin;
     out.destination ??= prev.destination;
     if (!newTime) {
       out.departDate = prev.departDate;

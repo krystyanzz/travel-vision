@@ -112,10 +112,10 @@ export function SweetSpotsPanel({ origins, destinations, cabin, programs, maxMil
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary className="tv-ref-summary">
           <span className="tv-ref-title">
-            <span id="tv-ref-heading">Tabelas de referência &amp; sweet spots</span>
+            <span id="tv-ref-heading">Referências de emissão</span>
             <span className="tv-ref-count num">{matches.length}</span>
           </span>
-          <span className="tv-ref-label">Referências &amp; faixas típicas · não é disponibilidade ao vivo</span>
+          <span className="tv-ref-label">Faixas típicas para planejar seus pontos</span>
         </summary>
         <div className="tv-ref-body">
           <p className="tv-ref-intro muted">

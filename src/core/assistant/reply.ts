@@ -86,6 +86,7 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
   }
   if (r.question) {
     r.text = r.question.text;
+    if (p.missing[0] === "origem") r.suggestions = ["Guarulhos", "Galeão", "Curitiba", "Porto Alegre"];
     if (p.missing[0] === "data") r.suggestions = ["dia 10/12", "de 10 a 20/12", "em março", "o mais barato em 2027"];
     if (p.intent === null) r.suggestions = EXAMPLES;
     return r;

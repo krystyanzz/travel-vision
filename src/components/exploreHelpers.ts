@@ -1,3 +1,5 @@
+import { airport } from "@/core/airportsDb";
+import { SWEET_SPOTS } from "@/core/miles/sweetSpots";
 import type { Cabin, DealScoreResult, FareItem, Verdict } from "@/core/contracts";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import { round2, verdictLabelPtBr } from "@/core/cpm/engine";
@@ -286,3 +288,36 @@ export function scoreTone(score: number): "rare" | "great" | "good" | "common" {
   if (score >= 50) return "good";
   return "common";
 }
+
+const countries = new Intl.DisplayNames(["pt-BR"], { type: "region" });
+
+export function groupOffersByDestination(items: FareItem[]) {
+  const buckets = new Map<string, FareItem[]>();
+  for (const item of items) {
+    const bucket = buckets.get(item.destination);
+    if (bucket) bucket.push(item);
+    else buckets.set(item.destination, [item]);
+  }
+  return Array.from(buckets, ([destination, offers]) => {
+    const awards = offers.filter(item => item.kind === "award" && item.pricing.miles != null)
+      .sort((a, b) => a.pricing.miles! - b.pricing.miles!);
+    const programs = new Map<string, FareItem>();
+    for (const item of awards) {
+      const program = item.program ?? item.programName ?? "";
+      if (!programs.has(program)) programs.set(program, item);
+    }
+    const bestAward = awards.at(0);
+    const bestCash = offers.filter(item => item.kind === "cash" && item.pricing.cashBrl != null)
+      .sort((a, b) => a.pricing.cashBrl! - b.pricing.cashBrl!).at(0);
+    const bestItem = bestAward ?? bestCash ?? offers[0];
+    const place = airport(destination);
+    const origin = bestItem.origin;
+    const references = SWEET_SPOTS.filter(s => s.corridor.origins.includes(origin) && s.corridor.destinations.includes(destination));
+    return { destination, city: place?.city || destination, country: place?.country ? countries.of(place.country) : undefined,
+      lat: place?.lat, lon: place?.lon, origin, bestAward, bestCash, bestItem, byProgram: Array.from(programs.values()),
+      hasDirect: bestItem.stops === 0, datesCount: new Set(offers.map(item => item.departDate)).size,
+      referenceSweetSpot: references.find(s => s.cabin === bestItem.cabin) ?? references[0] };
+  });
+}
+
+export type DestinationGroup = ReturnType<typeof groupOffersByDestination>[number];

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FareItem, NormalizedAwardFare, NormalizedCashFare } from "@/core/contracts";
 import { DealScoringEngine } from "@/core/cpm/engine";
 import { buildExploreSearchParams } from "@/lib/exploreApi";
-import { formatCacheAge, parseIataInput, simulateCpmForItem } from "./exploreHelpers";
+import { groupOffersByDestination, awardEquivalent, formatCacheAge, parseIataInput, simulateCpmForItem } from "./exploreHelpers";
 
 const now = new Date("2026-11-26T12:00:00Z");
 
@@ -129,4 +129,20 @@ describe("Explore UI helpers & real-time CPM slider", () => {
     expect(formatCacheAge(180)).toBe("há 3 min");
     expect(formatCacheAge(7500)).toBe("há 2 h 5 min");
   });
+});
+
+it("groups actual fares by destination and keeps the highlighted itinerary and its comparison intact", () => {
+  const cheapest = { ...sampleAward, stops: 1, destination: "MAD" };
+  const later = { ...cheapest, departDate: "2027-03-11", stops: 0, pricing: { ...cheapest.pricing, miles: 140000 } };
+  const other = { ...later, program: "avios" };
+  const cash = { ...later, kind: "cash" as const, pricing: { ...later.pricing, cashBrl: 3200 } };
+  const [mad, unknown] = groupOffersByDestination([later, cheapest, other, cash, { ...cash, destination: "ZZZ" }]);
+  expect(mad).toMatchObject({ bestItem: cheapest, bestAward: cheapest, bestCash: cash, hasDirect: false, datesCount: 2 });
+  expect(mad.byProgram).toEqual([cheapest, other]);
+  expect(mad.country).toBe("Espanha");
+  expect(mad.lat).toEqual(expect.any(Number));
+  expect(mad.referenceSweetSpot?.id).toBe("iberia-gru-mad-business");
+  expect(awardEquivalent(mad.bestItem, 20)).toEqual(awardEquivalent(cheapest, 20));
+  expect(unknown.city).toBe("ZZZ");
+  expect(unknown.lat).toBeUndefined();
 });

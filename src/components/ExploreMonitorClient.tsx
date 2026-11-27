@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useMemo, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useSearchParams } from "next/navigation";
-import type { Cabin, ExploreResponse, FareItem, ProviderCapabilities } from "@/core/contracts";
+import type { Cabin, ExploreResponse, FareItem } from "@/core/contracts";
 import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/lib/exploreApi";
 import { FilterPopover } from "./ui/FilterPopover";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
-import { SweetSpotsPanel, SWEET_SPOTS_ANCHOR } from "./SweetSpotsPanel";
+import { ExplorePriceMap } from "./ExplorePriceMap";
+import { SweetSpotsPanel } from "./SweetSpotsPanel";
 import { TelegramConnectSheet, TelegramTrigger } from "./TelegramConnect";
 import {
-  awardEquivalent,
+  awardEquivalent, groupOffersByDestination, type DestinationGroup,
   CABIN_LABELS,
   formatBrl,
   formatCacheAge,
@@ -214,7 +215,7 @@ const DEFAULT_FILTERS: ExploreFilters = {
   userCpmCostBrl: null,
   minSeats: null,
   maxMiles: null,
-  limit: 25,
+  limit: 100,
   simulateError: false,
 };
 
@@ -313,7 +314,9 @@ export function ExploreMonitorClient() {
   const [originDraft, setOriginDraft] = useState("");
   const [destDraft, setDestDraft] = useState("");
   const [cpmDraft, setCpmDraft] = useState(() => (filters.userCpmCostBrl != null ? String(filters.userCpmCostBrl) : ""));
-  const [devPopoverOpen, setDevPopoverOpen] = useState(false);
+  const [view, setView] = useState<"map" | "list">("map");
+  const [mobileMap, setMobileMap] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
   const [telegramOpen, setTelegramOpen] = useState(() => searchParams.get("telegram") === "1");
 
   const [response, setResponse] = useState<ExploreResponse | null>(null);
@@ -326,7 +329,7 @@ export function ExploreMonitorClient() {
   const abortRef = useRef<AbortController | null>(null);
   const missRetryKeyRef = useRef<string | null>(null);
   const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const devRef = useRef<HTMLDivElement>(null);
+  const groups = useMemo(() => groupOffersByDestination(items), [items]);
   const cabinStripRef = useRef<HTMLDivElement>(null);
 
   const loadExplore = useCallback(async (nextFilters: ExploreFilters, append = false, allowMissRetry = true) => {
@@ -391,22 +394,6 @@ export function ExploreMonitorClient() {
       if (missTimerRef.current) clearTimeout(missTimerRef.current);
     };
   }, [appliedFilters, loadExplore]);
-
-  useEffect(() => {
-    if (!devPopoverOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (!devRef.current?.contains(event.target as Node)) setDevPopoverOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDevPopoverOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [devPopoverOpen]);
 
   function toggleOrigin(code: string) {
     setFilters((prev) => ({
@@ -493,27 +480,14 @@ export function ExploreMonitorClient() {
     setFilters((prev) => ({ ...DEFAULT_FILTERS, simulateError: prev.simulateError }));
   }
 
-  function showReferenceTables() {
-    document.getElementById(SWEET_SPOTS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
   const cache = response?.cache;
-  const capabilities = response?.capabilities;
+
   const isValidationError = httpError?.code === "VALIDATION_ERROR";
   const isUnauthorizedError = httpError?.code === "UNAUTHORIZED";
   const isProviderError =
     (httpError !== null && !isValidationError && !isUnauthorizedError) ||
     cache?.providerStatus === "PROVIDER_ERROR";
-  const liveWithoutMiles = capabilities?.mode === "live" && !capabilities.awardLive;
-  const wantsMiles =
-    appliedFilters.mode === "award" ||
-    appliedFilters.programs.length > 0 ||
-    appliedFilters.minSeats != null ||
-    appliedFilters.maxMiles != null;
-  const wantsPremiumCabin = appliedFilters.cabin !== "" && appliedFilters.cabin !== "economy";
-  const missingLiveSource =
-    liveWithoutMiles && (wantsMiles || (wantsPremiumCabin && !capabilities?.premiumCashLive));
-  const emptyForMissingSource = missingLiveSource && !loading && items.length === 0;
+  const empty = !loading && !httpError && !isProviderError && groups.length === 0;
   const pointCost = appliedFilters.userCpmCostBrl;
 
   // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
@@ -587,7 +561,7 @@ export function ExploreMonitorClient() {
   ];
 
   const showDevCorner =
-    process.env.NODE_ENV !== "production" && Boolean(cache?.isSynthetic || filters.simulateError);
+    process.env.NODE_ENV !== "production" && cache?.isSynthetic === true;
   const moreCount =
     (filters.mode !== "both" ? 1 : 0) +
     (filters.directOnly ? 1 : 0) +
@@ -613,45 +587,17 @@ export function ExploreMonitorClient() {
               }`}
               aria-hidden="true"
             />
-            <span data-testid="cache-status-badge">
-              {isProviderError
-                ? "Erro na fonte"
-                : isValidationError
-                  ? "Filtro inválido"
-                  : isUnauthorizedError
-                    ? "Sessão necessária"
-                    : cache?.status === "fresh"
-                      ? "Atualizado"
-                      : cache?.status === "stale"
-                        ? "Revalidando"
-                        : "Cache inicial"}
-            </span>
-            <span className="tv-meta-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="num" data-testid="cache-age-label">
-              {formatCacheAge(cache?.cacheAgeSec)}
-            </span>
-            <span className="tv-meta-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="num" data-testid="results-count">
-              {loading ? "Consultando…" : `${items.length} oferta${items.length === 1 ? "" : "s"}`}
-            </span>
-            {capabilities?.awardLive ? (
-              <>
-                <span className="tv-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="tv-live-miles" data-testid="award-live-chip">
-                  Milhas ao vivo
-                </span>
-              </>
-            ) : null}
+            {loading ? "Consultando destinos…" : isProviderError ? "Atualização indisponível" :
+              [cache?.isSynthetic ? "Demonstração" : cache?.cacheAgeSec != null ? "Atualizado " + formatCacheAge(cache.cacheAgeSec) : null,
+              groups.length + (groups.length === 1 ? " destino encontrado" : " destinos encontrados")].filter(Boolean).join(" · ")}
           </span>
         </div>
 
         <div className="page-bar-right">
+          <div className="xp-segment" aria-label="Visualização">
+            <button aria-pressed={view === "map"} onClick={() => setView("map")}>Mapa</button>
+            <button aria-pressed={view === "list"} onClick={() => setView("list")}>Lista</button>
+          </div>
           <TelegramTrigger expanded={telegramOpen} onClick={() => setTelegramOpen(true)} />
           <button
             type="button"
@@ -706,7 +652,7 @@ export function ExploreMonitorClient() {
       {/* Barra de filtros Miles-First (popovers no desktop, <dialog> Sheet no mobile) */}
       <div className="tv-filter-bar" role="toolbar" aria-label="Filtros de ofertas">
         {/* Origens */}
-        <FilterPopover {...sheetEvents} label="Origens" onClear={() => setFilters(prev => ({ ...prev, origins: [] }))} activeCount={filters.origins.length} testId="popover-origins">
+        <FilterPopover {...sheetEvents} label="Saindo de" onClear={() => setFilters(prev => ({ ...prev, origins: [] }))} activeCount={filters.origins.length} testId="popover-origins">
           {() => (
             <AirportMultiDropdown
               id="origin-iata-input"
@@ -722,7 +668,7 @@ export function ExploreMonitorClient() {
         </FilterPopover>
 
         {/* Destinos */}
-        <FilterPopover {...sheetEvents} label="Destinos" onClear={() => setFilters(prev => ({ ...prev, destinations: [] }))} activeCount={filters.destinations.length} testId="popover-destinations">
+        <FilterPopover {...sheetEvents} label="Indo para" onClear={() => setFilters(prev => ({ ...prev, destinations: [] }))} activeCount={filters.destinations.length} testId="popover-destinations">
           {() => (
             <AirportMultiDropdown
               id="dest-iata-input"
@@ -930,49 +876,40 @@ export function ExploreMonitorClient() {
         </div>
       ) : null}
 
-      {/* Status honesto das fontes ao vivo (só quando a Seats.aero não está conectada) */}
-      {liveWithoutMiles && capabilities ? (
-        <LiveSourcesBanner capabilities={capabilities} onShowReference={showReferenceTables} />
-      ) : null}
-
-      {/* Banner de Validação / Sessão */}
-      {isValidationError || isUnauthorizedError ? (
-        <div className="notice notice-warning" role="alert" data-testid="filter-error-banner">
-          <div>
-            <strong>{isValidationError ? "Confira os filtros informados" : "Autenticação necessária"}</strong>
-            <span style={{ marginLeft: 8 }}>{httpError?.message}</span>
-          </div>
-          {isValidationError ? (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
-              Limpar filtros
-            </button>
-          ) : null}
+      {httpError || isProviderError ? <div className="tv-error-banner" role="alert">
+        <strong>{isValidationError ? "Confira os filtros informados" : isUnauthorizedError ? "Entre para continuar" : "Não foi possível atualizar as tarifas agora."}</strong>
+        <button className="btn btn-secondary" onClick={isValidationError ? resetFilters : () => void loadExplore(appliedFilters)}>Tentar novamente</button>
+      </div> : null}
+      {empty && <div className="xp-empty">
+        <h2>Nenhuma tarifa ao vivo {appliedFilters.cabin ? "em " + CABIN_LABELS[appliedFilters.cabin] : "para esses filtros"} agora</h2>
+        <p>Receba um aviso quando surgir uma oferta ou consulte as faixas de referência abaixo para planejar seus pontos.</p>
+        <button className="btn btn-primary" onClick={() => setTelegramOpen(true)}>Avisar no Telegram</button>
+        <button className="btn btn-secondary" onClick={appliedFilters.cabin ? () => selectCabin("") : resetFilters}>{appliedFilters.cabin ? "Ver todas as cabines" : "Limpar filtros"}</button>
+      </div>}
+      {loading && !groups.length && <p role="status">Buscando destinos…</p>}
+      {!!groups.length && <div className="xp-mobile-views">
+        <button className="btn btn-secondary" onClick={() => {
+          setView("map");
+          setMobileMap(view !== "map" || !mobileMap);
+        }}>{view === "map" && mobileMap ? "Ver lista" : `Ver mapa (${groups.length})`}</button>
+        <button className="btn btn-secondary" aria-pressed={view === "list"} onClick={() => {
+          setView(view === "list" ? "map" : "list");
+          setMobileMap(false);
+        }}>{view === "list" ? "Ver destinos" : "Tabela de tarifas"}</button>
+      </div>}
+      {!!groups.length && view === "map" && <>
+        <div className={`xp-split ${mobileMap ? "xp-mobile-map" : ""}`}>
+          <div className="xp-destinations">{groups.map(g => <DestinationCard key={g.destination} group={g} pointCost={pointCost}
+            active={g.destination === active} onHighlight={() => setActive(g.destination)} onOpen={setSelectedItem}/>)}</div>
+          <ExplorePriceMap groups={groups} active={active} onOpen={g => setSelectedItem(g.bestItem)} onSelect={code => {
+            setActive(code);
+            const card = document.getElementById("dest-" + code);
+            if (card?.offsetParent) card.parentElement?.scrollTo({ top: card.offsetTop });
+          }}/>
         </div>
-      ) : null}
-
-      {/* Banner Explícito de PROVIDER_ERROR */}
-      {isProviderError ? (
-        <div className="tv-error-banner" role="alert" data-testid="provider-error-banner">
-          <div>
-            <strong>Falha na fonte de dados (PROVIDER_ERROR)</strong>
-            <p>
-              {httpError?.message ??
-                cache?.errorMessage ??
-                "Um ou mais provedores estão temporariamente indisponíveis. O cache válido é preservado automaticamente."}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setFilters((prev) => ({ ...prev, simulateError: false }))}
-          >
-            Tentar novamente
-          </button>
-        </div>
-      ) : null}
-
-      {/* Tabela Miles-First (cards no mobile) */}
-      <div className="tv-table-shell">
+      </>}
+      <div className="tv-table-shell" hidden={!groups.length}>
+        {view === "list" &&
         <div className="table-wrap">
           <table className="table tv-explore-table" data-testid="explore-table">
             <thead>
@@ -987,43 +924,7 @@ export function ExploreMonitorClient() {
               </tr>
             </thead>
             <tbody>
-              {loading && items.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="tv-empty-cell">
-                    Carregando ofertas em cache…
-                  </td>
-                </tr>
-              ) : emptyForMissingSource ? (
-                <tr>
-                  <td colSpan={5} className="tv-empty-cell tv-empty-explain" data-testid="missing-source-empty">
-                    <strong>Sem resgates ao vivo para este filtro.</strong>
-                    <span>
-                      {wantsPremiumCabin
-                        ? "Executiva e Primeira em milhas dependem da Seats.aero, que ainda não está conectada. "
-                        : "Resgates em milhas dependem da Seats.aero, que ainda não está conectada. "}
-                      Não inventamos disponibilidade: abaixo estão as tabelas oficiais de referência para essa busca.
-                    </span>
-                    <span className="tv-empty-actions">
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={showReferenceTables}>
-                        Ver tabelas de referência
-                      </button>
-                      <button type="button" className="tv-link-btn" onClick={resetFilters}>
-                        Limpar filtros
-                      </button>
-                    </span>
-                  </td>
-                </tr>
-              ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="tv-empty-cell">
-                    Nenhuma oferta encontrada para os filtros atuais.{" "}
-                    <button type="button" className="tv-link-btn" onClick={resetFilters}>
-                      Limpar filtros
-                    </button>
-                  </td>
-                </tr>
-              ) : (
-                items.map((item) => (
+              {                items.map((item) => (
                   <OfferRow
                     key={`${item.id}-${item.providerId}`}
                     item={item}
@@ -1031,10 +932,10 @@ export function ExploreMonitorClient() {
                     onOpen={() => setSelectedItem(item)}
                   />
                 ))
-              )}
+              }
             </tbody>
           </table>
-        </div>
+        </div>}
 
         {response?.pagination.hasMore && response.pagination.nextCursor ? (
           <div className="tv-load-more">
@@ -1060,7 +961,7 @@ export function ExploreMonitorClient() {
         programs={appliedFilters.programs}
         maxMiles={appliedFilters.maxMiles ?? null}
         userCpmCostBrl={pointCost}
-        emphasis={emptyForMissingSource}
+        emphasis={empty}
         onCreateAlert={() => setTelegramOpen(true)}
       />
 
@@ -1073,50 +974,7 @@ export function ExploreMonitorClient() {
 
       {telegramOpen ? <TelegramConnectSheet onClose={() => setTelegramOpen(false)} /> : null}
 
-      {/* Badge discreto de ambiente de desenvolvimento (canto inferior direito) */}
-      {showDevCorner ? (
-        <div className="tv-dev-corner" ref={devRef}>
-          {devPopoverOpen ? (
-            <div className="tv-dev-popover" role="dialog" aria-label="Diagnóstico de desenvolvimento">
-              <div className="tv-dev-head">
-                <span className="mono">DEV · PROVIDER_MODE=mock</span>
-                <button
-                  type="button"
-                  className="tv-dev-close"
-                  onClick={() => setDevPopoverOpen(false)}
-                  aria-label="Fechar painel dev"
-                >
-                  ×
-                </button>
-              </div>
-              <p className="tv-dev-note">
-                Dados sintéticos locais para testes de interface. O modo mock é bloqueado em produção.
-              </p>
-              <button
-                type="button"
-                className={`btn btn-sm ${filters.simulateError ? "btn-primary" : "btn-secondary"}`}
-                onClick={() =>
-                  setFilters((prev) => ({ ...prev, simulateError: !prev.simulateError }))
-                }
-                data-testid="toggle-simulate-error"
-              >
-                {filters.simulateError ? "Desativar PROVIDER_ERROR" : "Simular PROVIDER_ERROR"}
-              </button>
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className={`tv-dev-trigger mono${filters.simulateError ? " is-err" : ""}`}
-            onClick={() => setDevPopoverOpen((prev) => !prev)}
-            aria-expanded={devPopoverOpen}
-            aria-haspopup="dialog"
-            title="Ambiente de demonstração (somente desenvolvimento)"
-          >
-            <span className="tv-dev-dot" aria-hidden="true" />
-            {filters.simulateError ? "Mock · Erro" : "Dev · Mock"}
-          </button>
-        </div>
-      ) : null}
+      {showDevCorner && <small className="tv-dev-corner">Dev · Mock</small>}
     </section>
   );
 }
@@ -1183,7 +1041,7 @@ function OfferRow({ item, pointCost, onOpen }: { item: FareItem; pointCost: numb
               <span>Assentos n/d</span>
             )
           ) : (
-            <span>Tarifa em cache</span>
+            <span>Tarifa em dinheiro</span>
           )}
         </div>
       </td>
@@ -1250,57 +1108,29 @@ function OfferRow({ item, pointCost, onOpen }: { item: FareItem; pointCost: numb
   );
 }
 
-const SOURCE_STEPS = [
-  "Assine o plano Pro da Seats.aero e gere a chave da Partner API nas configurações da sua conta.",
-  "No arquivo .env.local do servidor, preencha SEATS_AERO_API_KEY (opcional: SERPAPI_API_KEY ou SEARCHAPI_API_KEY para Executiva/Primeira em dinheiro).",
-  "Reinicie o servidor e filtre por Executiva: os resgates aparecem com o selo Milhas ao vivo.",
-];
 
-/** Callout honesto e compacto sobre as fontes ao vivo ativas (sem chaves, URLs ou segredos). */
-function LiveSourcesBanner({ capabilities, onShowReference }: {
-  capabilities: ProviderCapabilities; onShowReference: () => void;
+function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen }: {
+  group: DestinationGroup; pointCost: number | null; active: boolean; onHighlight: () => void; onOpen: (item: FareItem) => void;
 }) {
-  const sources = [
-    { key: "economy", on: capabilities.economyCashLive, label: "Econômica em dinheiro", detail: "Travelpayouts" },
-    { key: "premium", on: capabilities.premiumCashLive, label: "Executiva/Primeira em dinheiro", detail: "SerpApi ou SearchApi" },
-    { key: "award", on: capabilities.awardLive, label: "Milhas em todas as cabines", detail: "Seats.aero" },
-  ];
-  return (
-    <aside className="tv-live-banner" aria-label="Fontes de dados ao vivo" data-testid="live-source-banner">
-      <div className="tv-live-banner-main">
-        <ul className="tv-source-pills">
-          {sources.map((source) => (
-            <li key={source.key} className={`tv-source-pill${source.on ? " is-on" : " is-off"}`}>
-              <span className="tv-source-mark" aria-hidden="true">
-                {source.on ? "✓" : "○"}
-              </span>
-              <span>
-                {source.label} <span className="tv-source-detail">· {source.detail}</span>
-              </span>
-              <span className="visually-hidden">{source.on ? "ativa ao vivo" : "não conectada"}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="tv-live-copy">
-          Para ver <strong>milhas e Executiva/Primeira ao vivo</strong>, conecte a Seats.aero. Sem essa fonte não exibimos
-          disponibilidade inventada: só{" "}
-          <button type="button" className="tv-link-btn" onClick={onShowReference}>
-            tabelas oficiais de referência
-          </button>
-          .
-        </p>
-      </div>
-      {process.env.NODE_ENV !== "production" ? (
-        <details className="tv-live-guide">
-          <summary>Conectar em 3 passos</summary>
-          <ol>
-            {SOURCE_STEPS.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-          <p className="muted">Guia completo: docs/SEATS_AERO_SETUP.md</p>
-        </details>
-      ) : null}
-    </aside>
-  );
+  const item = g.bestItem;
+  const ref = g.referenceSweetSpot;
+  return <article id={"dest-" + g.destination} className="xp-card" data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
+    <header><div><small>{g.country}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
+    <p className="xp-itinerary">{CABIN_LABELS[item.cabin]} · {stopsLabel(item.stops)} · {formatShortDate(item.departDate)}</p>
+    {g.byProgram.map(award => {
+      const equivalent = awardEquivalent(award, pointCost);
+      return <button className="xp-award" key={award.id} onClick={() => onOpen(award)}>
+        <span>{award.programName ?? award.program} · {award.origin} · {CABIN_LABELS[award.cabin]} · {formatShortDate(award.departDate)}</span>
+        <strong>{formatCompactMiles(award.pricing.miles)} {equivalent?.taxesKnown ? "+ " + formatBrl(award.pricing.taxesBrl,true) : "+ taxas a confirmar"}</strong>
+        {equivalent?.totalBrl != null && <span>≈ {formatBrl(equivalent.totalBrl,true)}</span>}
+        {award.pricing.cashReferenceBrl != null && <span>Em dinheiro {formatBrl(award.pricing.cashReferenceBrl,true)}</span>}
+        {equivalent?.savingsBrl != null && equivalent.savingsBrl > 0 && <span>Economiza {formatBrl(equivalent.savingsBrl,true)}</span>}
+      </button>;
+    })}
+    {g.bestCash && <div className="xp-fare"><small>Em dinheiro</small><strong>{formatBrl(g.bestCash.pricing.cashBrl,true)}</strong>
+      <span>{[g.bestCash.flightNumbers[0],formatDuration(g.bestCash.durationMin),...(g.bestAward ? [g.bestCash.origin,CABIN_LABELS[g.bestCash.cabin],formatShortDate(g.bestCash.departDate)] : [])].filter(t => t && t !== "—").join(" · ")}</span></div>}
+    {ref && !g.bestAward && <p className="xp-ref">Ref. {CABIN_LABELS[ref.cabin]} · {ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi · {ref.programName}</p>}
+    <footer><span>{g.datesCount} {g.datesCount === 1 ? "data disponível" : "datas disponíveis"}</span>
+      <button onClick={() => onOpen(item)}>Explorar oferta →</button></footer>
+  </article>;
 }
