@@ -63,6 +63,14 @@ const addMonths = (month: string, n: number) => {
   const d = new Date(Date.UTC(y, m - 1 + n, 1));
   return d.toISOString().slice(0, 7);
 };
+/** O mesmo dia n meses depois; sem esse dia no mês, o último que existe (30/11 + 3 meses = 28/02). */
+const addMonthsToDay = (day: string, n: number) => {
+  const [y, m] = addMonths(day.slice(0, 7), n).split("-").map(Number);
+  return iso(y, m, Math.min(Number(day.slice(8)), lastDay(y, m)));
+};
+/** Pedido de busca com destino e sem data: em vez de perguntar "para quando?", olha os próximos 3 meses e avisa. */
+const NEXT_MONTHS = 3;
+const NEXT_MONTHS_ASSUMED = `próximos ${NEXT_MONTHS} meses`;
 const validDate = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= lastDay(y, m);
 
 const MONTH_RE = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join("|");
@@ -453,6 +461,8 @@ export function parse(text: string, ctx: ParseContext): Parsed {
       out.returnDate ??= prev.returnDate;
       out.period = prev.period;
       out.dateWindow = prev.dateWindow;
+      // a janela presumida continua presumida (e avisada) até o cliente dizer outra data
+      if (prev.assumed.includes(NEXT_MONTHS_ASSUMED)) out.assumed.push(NEXT_MONTHS_ASSUMED);
     }
     // trocou a época de uma busca com datas: mantém a duração da viagem anterior
     if (newTime && !out.departDate && !out.duration && prev.departDate && prev.returnDate) {
@@ -504,7 +514,15 @@ export function parse(text: string, ctx: ParseContext): Parsed {
   const needsRoute = out.intent === "buscar" || out.intent === "ferias";
   if ((needsRoute || out.intent === "explorar") && !out.origin) out.missing.push("origem");
   if (needsRoute && !out.destination) out.missing.push("destino");
-  if (out.intent === "buscar" && !out.departDate && !out.dateWindow) out.missing.push("data");
+  // sem data não pergunta "para quando?": com o destino já dito, busca o dia mais barato dos próximos meses
+  // e diz isso no resumo; sem destino, a janela só é presumida quando ele chegar
+  if (out.intent === "buscar" && !out.departDate && !out.dateWindow && out.destination) {
+    if (out.returnDate) out.missing.push("data"); // só disse a volta: falta a ida
+    else {
+      out.dateWindow = { from: today, to: addMonthsToDay(today, NEXT_MONTHS) };
+      out.assumed.push(NEXT_MONTHS_ASSUMED);
+    }
+  }
   if (out.intent === "ferias") {
     if (!out.period && !out.dateWindow) {
       out.period = { fromMonth: today.slice(0, 7), toMonth: addMonths(today.slice(0, 7), 5) };

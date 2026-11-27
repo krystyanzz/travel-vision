@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CITY_ALIASES } from "./lexicon";
 import { CORPUS, type Expect } from "./corpus";
-import { nextQuestion, summary } from "./describe";
+import { assumptions, nextQuestion, summary } from "./describe";
 import { parse, type Parsed } from "./parse";
 import { place } from "../airportsDb";
 
@@ -71,13 +71,16 @@ describe("assistente: regras", () => {
     expect(t2.followUp).toBe(true);
     expect(t2.origin?.code).toBe("GRU");
     expect(t2.destination?.code).toBe("LIS");
-    expect(t2.missing).toEqual(["data"]);
+    // sem data já dá para buscar: a janela presumida (próximos 3 meses) segue na conversa
+    expect(t2.missing).toEqual([]);
+    expect(t2.dateWindow).toEqual({ from: "2026-11-05", to: "2027-02-05" });
 
     const t3 = parse("em dezembro", { ...noHome, previous: t2 });
     expect(t3.followUp).toBe(true);
     expect(t3.origin?.code).toBe("GRU");
     expect(t3.destination?.code).toBe("LIS");
     expect(t3.missing).toEqual([]);
+    expect(t3.dateWindow).toEqual({ from: "2026-12-01", to: "2026-12-31" });
   });
 
   it("lembra o contexto também quando o usuário responde 'saindo de curitiba'", () => {
@@ -103,7 +106,7 @@ describe("assistente: regras", () => {
     expect(parse("milhas pra Lisboa", noHome).prefersMiles).toBe(true);
     expect(parse("quantos pontos pra Madri em março?", noHome).prefersMiles).toBe(true);
     expect(parse("passagem pra Lisboa", noHome).prefersMiles).toBe(false);
-    expect(summary(parse("milhas pra Lisboa", noHome))).toBe("Entendi: para Lisboa (LIS) · só ida · em milhas");
+    expect(summary(parse("milhas pra Lisboa", noHome))).toBe("Entendi: para Lisboa (LIS) · entre 5/11 e 5/02 · só ida · em milhas");
   });
 
   it("a preferência por milhas continua na resposta seguinte da conversa", () => {
@@ -113,10 +116,74 @@ describe("assistente: regras", () => {
     expect(t2.prefersMiles).toBe(true);
   });
 
-  it("nunca chuta: pergunta o que falta e mostra o que entendeu", () => {
+  it("não chuta escondido: o que presume aparece no resumo e no aviso; o que não entende, pergunta", () => {
     const p = run("passagem pra lisboa");
-    expect(nextQuestion(p)?.text).toMatch(/Para quando/);
+    expect(nextQuestion(p)).toBeNull();
+    expect(summary(p)).toBe("Entendi: Vitória (VIX) → Lisboa (LIS) · entre 5/11 e 5/02 · só ida");
+    expect(assumptions(p)).toBe("Considerei saindo de Vitória (VIX), só ida, próximos 3 meses. É só me dizer se quiser outra coisa.");
     expect(summary(run("VIX pra Lisboa dia 10/12"))).toBe("Entendi: Vitória (VIX) → Lisboa (LIS) · 10/12 · só ida");
     expect(nextQuestion(run("asdfgh"))?.text).toMatch(/Não entendi/);
+  });
+});
+
+describe("assistente: pedido sem data (hoje: sexta, 27/11/2026)", () => {
+  const today = new Date("2026-11-27T12:00:00Z");
+  const next3Months = { from: "2026-11-27", to: "2027-02-27" };
+
+  it("com destino e sem data, não pergunta 'para quando': presume os próximos 3 meses a partir de hoje e avisa", () => {
+    for (const text of ["milhas pra Lisboa", "passagem pra Madri"]) {
+      const p = parse(text, { today, home: "GRU" });
+      expect(p.intent).toBe("buscar");
+      expect(p.dateWindow).toEqual(next3Months);
+      expect(p.missing).toEqual([]);
+      expect(p.assumed).toContain("próximos 3 meses");
+      expect(nextQuestion(p)).toBeNull();
+      expect(assumptions(p)).toMatch(/próximos 3 meses/);
+    }
+    expect(summary(parse("milhas pra Lisboa", { today, home: "GRU" }))).toMatch(/→ Lisboa \(LIS\) · entre 27\/11 e 27\/02 · só ida · em milhas$/);
+  });
+
+  it("origem ausente continua perguntada, e o resumo mostra a janela sem '?'", () => {
+    const p = parse("passagem pra Madri", { today, home: null });
+    expect(p.missing).toEqual(["origem"]);
+    expect(p.dateWindow).toEqual(next3Months);
+    expect(nextQuestion(p)?.text).toBe("De onde você sai?");
+    expect(summary(p)).toBe("Entendi: para Madri (MAD) · entre 27/11 e 27/02 · só ida");
+  });
+
+  it("sem destino, pergunta o destino e não presume janela ainda", () => {
+    const p = parse("quanto fica uma passagem?", { today, home: "GRU" });
+    expect(p.missing).toEqual(["destino"]);
+    expect(p.dateWindow).toBeNull();
+    expect(p.assumed).not.toContain("próximos 3 meses");
+  });
+
+  it("só com a data de volta, não inventa a ida: pergunta", () => {
+    const p = parse("passagem pra lisboa voltando dia 20/12", { today, home: "GRU" });
+    expect(p.returnDate).toBe("2026-12-20");
+    expect(p.dateWindow).toBeNull();
+    expect(p.missing).toEqual(["data"]);
+  });
+
+  it("no fim do mês, a janela termina no último dia que existe (30/11 → 28/02)", () => {
+    const p = parse("passagem pra Lisboa", { today: new Date("2026-11-30T12:00:00Z"), home: "GRU" });
+    expect(p.dateWindow).toEqual({ from: "2026-11-30", to: "2027-02-28" });
+  });
+
+  it("a janela presumida segue avisada na conversa; a data que o cliente disser a substitui", () => {
+    const noHome = { today, home: null };
+    const t1 = parse("passagem pra Lisboa", noHome);
+    const t2 = parse("guarulhos", { ...noHome, previous: t1 });
+    expect(t2.dateWindow).toEqual(next3Months);
+    expect(t2.assumed).toContain("próximos 3 meses");
+
+    const t3 = parse("e pra Porto?", { ...noHome, previous: t2 });
+    expect(t3.destination?.code).toBe("OPO");
+    expect(t3.dateWindow).toEqual(next3Months);
+    expect(t3.assumed).toContain("próximos 3 meses");
+
+    const t4 = parse("em janeiro", { ...noHome, previous: t3 });
+    expect(t4.dateWindow).toEqual({ from: "2027-01-01", to: "2027-01-31" });
+    expect(t4.assumed).not.toContain("próximos 3 meses");
   });
 });
