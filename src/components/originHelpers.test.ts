@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parse, type Parsed } from "@/core/assistant/parse";
 import {
   ORIGIN_STORAGE_KEY,
   findNearestAirport,
@@ -7,8 +6,6 @@ import {
   normalizeOriginCode,
   originControlText,
   readRememberedOrigin,
-  reaskOriginText,
-  shouldReaskForOrigin,
   writeRememberedOrigin,
   type LocateOutcome,
 } from "./originHelpers";
@@ -206,80 +203,5 @@ describe("mensagens da localização", () => {
       expect(message.text).toMatch(/escolha a cidade na lista\.$/);
       expect(message.text).not.toMatch(/servidor|API|GPS|erro|fonte|cota/i);
     }
-  });
-});
-
-function parsed(over: Partial<Parsed> = {}): Parsed {
-  return {
-    intent: "buscar",
-    origin: { code: "GRU", label: "São Paulo (GRU)" },
-    originFromHome: true,
-    destination: { code: "LIS", label: "Lisboa (LIS)" },
-    departDate: null,
-    returnDate: null,
-    dateWindow: { from: "2026-12-01", to: "2026-12-31" },
-    period: { fromMonth: "2026-12", toMonth: "2026-12" },
-    duration: null,
-    tripType: "ida",
-    directOnly: false,
-    maxPrice: null,
-    cabin: null,
-    program: null,
-    prefersMiles: false,
-    followUp: false,
-    missing: [],
-    ambiguous: [],
-    assumed: ["só ida"],
-    ...over,
-  };
-}
-
-describe("trocar a origem com a conversa aberta", () => {
-  it("refaz a última busca saindo da nova cidade", () => {
-    expect(shouldReaskForOrigin(parsed(), "VIX")).toBe(true);
-    expect(shouldReaskForOrigin(parsed({ intent: "ferias" }), "VIX")).toBe(true);
-    expect(shouldReaskForOrigin(parsed({ intent: "explorar", destination: null }), "VIX")).toBe(true);
-  });
-
-  it("mesma origem: nada a refazer", () => {
-    expect(shouldReaskForOrigin(parsed(), "GRU")).toBe(false);
-  });
-
-  it("responde a pergunta pendente 'de onde você sai?'", () => {
-    expect(shouldReaskForOrigin(parsed({ origin: null, originFromHome: false, missing: ["origem"] }), "CNF")).toBe(true);
-  });
-
-  it("não refaz pedidos que não dependem da origem", () => {
-    for (const intent of ["simulador", "parceiros", "ajuda", null] as const) {
-      expect(shouldReaskForOrigin(parsed({ intent }), "VIX")).toBe(false);
-    }
-  });
-
-  it("sem conversa ou código inválido, só guarda a escolha", () => {
-    expect(shouldReaskForOrigin(null, "VIX")).toBe(false);
-    expect(shouldReaskForOrigin(undefined, "VIX")).toBe(false);
-    expect(shouldReaskForOrigin(parsed(), "vitória")).toBe(false);
-  });
-
-  const today = new Date("2026-11-27T12:00:00Z");
-
-  it("a frase da troca refaz a mesma busca saindo da nova cidade (destino e época mantidos)", () => {
-    const first = parse("Lisboa em dezembro", { today, home: "GRU" });
-    expect(first.origin?.code).toBe("GRU");
-    const again = parse(reaskOriginText("VIX"), { today, home: "VIX", previous: first });
-    expect(again.origin?.code).toBe("VIX");
-    expect(again.destination?.code).toBe(first.destination?.code);
-    expect(again.dateWindow).toEqual(first.dateWindow);
-    expect(again.intent).toBe(first.intent);
-    expect(again.missing).not.toContain("origem");
-  });
-
-  it("a frase da troca responde a pergunta 'de onde você sai?'", () => {
-    const first = parse("Lisboa em dezembro", { today, home: null });
-    expect(first.missing).toContain("origem");
-    const again = parse(reaskOriginText("CNF"), { today, home: "CNF", previous: first });
-    expect(again.origin?.code).toBe("CNF");
-    expect(again.destination?.code).toBe("LIS");
-    expect(again.missing).not.toContain("origem");
   });
 });

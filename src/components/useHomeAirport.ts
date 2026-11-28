@@ -34,6 +34,21 @@ export function rememberOrigin(code: string) {
   } catch {}
 }
 
+/**
+ * Entrega a última origem lembrada e as próximas escolhas desta página. Só lê o
+ * localStorage e ouve o evento da aba: nunca pede a localização. Devolve o "desligar".
+ */
+export function subscribeRememberedOrigin(onFound: (code: string) => void): () => void {
+  const last = readRememberedOrigin(storage());
+  if (last) onFound(last);
+  const onRemembered = (event: Event) => {
+    const code = normalizeOriginCode(event instanceof CustomEvent ? event.detail : null);
+    if (code) onFound(code);
+  };
+  window.addEventListener(ORIGIN_EVENT, onRemembered);
+  return () => window.removeEventListener(ORIGIN_EVENT, onRemembered);
+}
+
 export function useHomeAirport(enabled: boolean, onFound: (code: string) => void) {
   const latest = useRef(onFound);
   useEffect(() => {
@@ -41,20 +56,17 @@ export function useHomeAirport(enabled: boolean, onFound: (code: string) => void
   });
   useEffect(() => {
     if (!enabled) return;
-    const last = readRememberedOrigin(storage());
-    if (last) latest.current(last);
-    const onRemembered = (event: Event) => {
-      const code = normalizeOriginCode(event instanceof CustomEvent ? event.detail : null);
-      if (code) latest.current(code);
-    };
-    window.addEventListener(ORIGIN_EVENT, onRemembered);
-    return () => window.removeEventListener(ORIGIN_EVENT, onRemembered);
+    return subscribeRememberedOrigin((code) => latest.current(code));
   }, [enabled]);
 }
 
-/** O navegador oferece localização nesta página (API presente e não bloqueada por política). */
+/**
+ * O navegador oferece localização nesta página: API presente, página segura (em HTTP,
+ * como no celular pela rede local, o navegador sempre nega) e não bloqueada por política.
+ */
 export function canUseGeolocation(): boolean {
   try {
+    if (window.isSecureContext === false) return false;
     if (!("geolocation" in navigator)) return false;
     const { featurePolicy } = document as Document & {
       featurePolicy?: { allowsFeature: (feature: string) => boolean };

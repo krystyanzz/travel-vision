@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AirportInput } from "./AirportInput";
+import { typedOriginCode, unknownOriginText } from "./originConversation";
 import { locateStatusText, originControlText, type LocateState } from "./originHelpers";
 import { canUseGeolocation, locateHomeAirport } from "./useHomeAirport";
 
@@ -12,8 +13,14 @@ import { canUseGeolocation, locateHomeAirport } from "./useHomeAirport";
 
 export function OriginPicker({ value, onChange }: { value: string | null; onChange: (code: string) => void }) {
   const id = useId();
-  const [canLocate, setCanLocate] = useState(false);
+  // começa visível (quase todo navegador tem localização) para o layout não pular ao hidratar
+  const [canLocate, setCanLocate] = useState(true);
   const [locate, setLocate] = useState<LocateState>({ status: "idle" });
+  // texto não reconhecido ao sair do campo (ex.: "vit"): o campo volta à origem atual
+  const [hint, setHint] = useState<string | null>(null);
+  const [fieldKey, setFieldKey] = useState(0);
+  // texto do campo enquanto ele perde o foco: o AirportInput aceita 3 letras quaisquer nessa hora
+  const blurText = useRef<string | null>(null);
   const request = useRef(0);
   // a localização chega segundos depois do clique: usa o onChange mais recente, não o da hora do clique
   const latestOnChange = useRef(onChange);
@@ -31,17 +38,28 @@ export function OriginPicker({ value, onChange }: { value: string | null; onChan
 
   const locating = locate.status === "locating";
   const copy = originControlText({ code: value, canLocate, locating });
-  const status = locateStatusText(locate);
+  const located = locateStatusText(locate);
+  const status = hint ? { text: hint, visible: true } : located;
 
-  const choose = (code: string) => {
+  const choose = (picked: string) => {
+    // saiu do campo sem escolher na lista: só vale um código digitado de propósito
+    const raw = blurText.current;
+    const code = raw === null ? picked : typedOriginCode(raw);
+    if (!code) {
+      setHint(unknownOriginText(raw ?? ""));
+      setFieldKey((k) => k + 1); // volta o campo para a origem atual
+      return;
+    }
     request.current++; // a escolha na lista vale mais que uma localização ainda pendente
     setLocate({ status: "idle" });
+    setHint(null);
     onChange(code);
   };
 
   const requestLocation = async () => {
     if (locating) return;
     const ticket = ++request.current;
+    setHint(null);
     setLocate({ status: "locating" });
     const result = await locateHomeAirport();
     if (ticket !== request.current) return;
@@ -51,7 +69,18 @@ export function OriginPicker({ value, onChange }: { value: string | null; onChan
 
   return (
     <div className="origin-picker">
-      <AirportInput id={`${id}-origin`} label={copy.label} value={value ?? ""} placeholder={copy.placeholder} onChange={choose} />
+      <div
+        className="origin-picker-field"
+        // captura (antes do campo) e bolha (depois): marca a escolha feita durante a saída do campo
+        onBlurCapture={(e) => {
+          blurText.current = e.target instanceof HTMLInputElement ? e.target.value : null;
+        }}
+        onBlur={() => {
+          blurText.current = null;
+        }}
+      >
+        <AirportInput key={fieldKey} id={`${id}-origin`} label={copy.label} value={value ?? ""} placeholder={copy.placeholder} onChange={choose} />
+      </div>
       {copy.locate !== "none" && (
         <button
           type="button"

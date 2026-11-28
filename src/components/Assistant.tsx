@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Parsed, PlaceRef } from "@/core/assistant/parse";
 import type { AssistantReply } from "@/core/assistant/reply";
 import { chatTurnKey } from "./assistantHelpers";
 import { OriginPicker } from "./OriginPicker";
-import { reaskOriginText, shouldReaskForOrigin } from "./originHelpers";
+import { conversationOrigin, originChangePlan, previousForHome, rebuildOriginText, withOrigin } from "./originConversation";
 import { rememberOrigin, useHomeAirport } from "./useHomeAirport";
 
 // Assistente de viagem: o usuário escreve do jeito dele e recebe a resposta com os
 // voos. A conversa fica só no navegador (sessionStorage); o servidor não guarda nada.
 // A origem ("Saindo de") vem da última escolha do cliente; a localização só é pedida
 // quando ele clica em "Usar minha localização". A conversa rola junto com a página.
+// O "Saindo de" e a conversa usam sempre a mesma origem (ver originConversation.ts).
 
 interface Message {
   id: number;
@@ -34,6 +36,25 @@ let nextId = 1;
 
 const lastParsed = (list: Message[]) => [...list].reverse().find((m) => m.reply)?.reply?.parsed ?? null;
 
+const postAssistant = async (body: unknown) => {
+  const res = await fetch("/api/assistente", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const reply = (await res.json()) as AssistantReply & { error?: string };
+  if (!res.ok) throw new Error(reply.error ?? "Não consegui responder agora.");
+  return reply;
+};
+
+/** Nome da cidade para mostrar na conversa; sem resposta, fica só o código. */
+const placeRef = async (code: string): Promise<PlaceRef> => {
+  try {
+    const res = await fetch(`/api/aeroportos?codigo=${code}`);
+    const place = res.ok ? ((await res.json()) as { city?: unknown } | null) : null;
+    const city = typeof place?.city === "string" ? place.city.trim() : "";
+    return { code, label: city ? `${city} (${code})` : code };
+  } catch {
+    return { code, label: code };
+  }
+};
+
 export function Assistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -43,6 +64,8 @@ export function Assistant() {
   // a página só acompanha a conversa depois que o cliente pergunta algo nesta visita
   const follow = useRef(false);
   const followedTurn = useRef<string | null>(null);
+  // origem trocada enquanto uma resposta ainda chegava: refaz a pergunta quando ela chegar
+  const deferredOrigin = useRef<string | null>(null);
 
   useHomeAirport(true, (code) => setHome(code));
 
@@ -71,54 +94,90 @@ export function Assistant() {
 
   const patch = (id: number, p: Partial<Message>) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...p } : m)));
 
-  const send = useCallback(
-    async (raw: string, options: { origin?: string; keepDraft?: boolean } = {}) => {
-      const value = raw.trim();
-      if (!value) return;
-      if (!options.keepDraft) setText("");
-      follow.current = true;
-      const origin = options.origin ?? home;
-      const previous = lastParsed(messages);
-      const id = nextId++;
-      setMessages((list) => [...list, { id: nextId++, role: "user", text: value }, { id, role: "assistant", pending: true }]);
-      try {
-        const res = await fetch("/api/assistente", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: value, previous, home: origin }) });
-        const reply = (await res.json()) as AssistantReply & { error?: string };
-        if (!res.ok) throw new Error(reply.error ?? "Não consegui responder agora.");
-        patch(id, { pending: false, reply, updating: !!reply.refresh });
-        if (reply.refresh) {
-          // busca mais preços nas fontes e responde de novo, com os dados novos
-          try {
-            await fetch(reply.refresh.url, { method: reply.refresh.method });
-            const again = await fetch("/api/assistente", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ parsed: reply.parsed }) }).then((r) => r.json());
-            patch(id, { reply: { ...again, summary: reply.summary, assumptions: reply.assumptions }, updating: false });
-          } catch {
-            patch(id, { updating: false });
-          }
+  // origem que o cliente disse na conversa passa a ser a do "Saindo de" (a não ser que ele
+  // tenha acabado de escolher outra no seletor enquanto esta resposta chegava)
+  const alignOrigin = (parsed: Parsed) => {
+    const code = conversationOrigin(parsed);
+    if (!code || deferredOrigin.current) return;
+    setHome(code);
+    rememberOrigin(code);
+  };
+
+  /** Mostra a fala do cliente, pergunta ao assistente e preenche a resposta. */
+  const ask = async (userText: string, body: Record<string, unknown>) => {
+    follow.current = true;
+    const userId = nextId++;
+    const id = nextId++;
+    setMessages((list) => [...list, { id: userId, role: "user", text: userText }, { id, role: "assistant", pending: true }]);
+    try {
+      const reply = await postAssistant(body);
+      patch(id, { pending: false, reply, updating: !!reply.refresh });
+      alignOrigin(reply.parsed);
+      if (reply.refresh) {
+        // busca mais preços nas fontes e responde de novo, com os dados novos
+        try {
+          await fetch(reply.refresh.url, { method: reply.refresh.method });
+          const again = await postAssistant({ parsed: reply.parsed });
+          patch(id, { reply: { ...again, summary: reply.summary, assumptions: reply.assumptions }, updating: false });
+        } catch {
+          patch(id, { updating: false });
         }
-      } catch (e) {
-        patch(id, { pending: false, error: e instanceof Error ? e.message : "Não consegui responder agora." });
       }
-    },
-    [messages, home],
-  );
+    } catch (e) {
+      patch(id, { pending: false, error: e instanceof Error ? e.message : "Não consegui responder agora." });
+    }
+  };
+
+  const send = async (raw: string, options: { origin?: string; keepDraft?: boolean } = {}) => {
+    const value = raw.trim();
+    if (!value) return;
+    if (!options.keepDraft) setText("");
+    const origin = options.origin ?? home;
+    // continuação de um pedido que saía da origem antiga do "Saindo de": sai da atual
+    const previous = previousForHome(lastParsed(messages), origin);
+    await ask(value, { text: value, previous, home: origin });
+  };
 
   const reset = () => {
+    deferredOrigin.current = null;
     setMessages([]);
     inputRef.current?.focus();
   };
 
   const pick = (field: "origem" | "destino" | undefined, code: string) => send(field === "origem" ? `e saindo de ${code}` : `e pra ${code}`);
 
+  // Com um pedido aberto, refaz a pergunta saindo da nova cidade. Busca e férias vão como
+  // continuação ("e saindo de VIX"); "pra onde ir" é refeito como já foi entendido, só com a
+  // nova origem, para não virar outra pergunta. O texto do campo principal fica onde está.
+  const applyOrigin = async (code: string) => {
+    const previous = lastParsed(messages);
+    const plan = originChangePlan(previous, code);
+    if (plan.kind === "reask") await send(plan.text, { origin: code, keepDraft: true });
+    else if (plan.kind === "rebuild" && previous) {
+      const origin = await placeRef(plan.code);
+      await ask(rebuildOriginText(origin), { parsed: withOrigin(previous, origin) });
+    }
+  };
+
+  const busy = messages.some((m) => m.pending);
+
   // "Saindo de": guarda a escolha e passa a mandá-la como origem padrão ("home").
-  // Com uma busca aberta na conversa, refaz a pergunta saindo da nova cidade.
-  // O texto que o cliente estiver digitando no campo principal fica onde está.
   const chooseOrigin = (code: string) => {
     setHome(code);
     rememberOrigin(code);
-    const busy = messages.some((m) => m.pending);
-    if (!busy && shouldReaskForOrigin(lastParsed(messages), code)) void send(reaskOriginText(code), { origin: code, keepDraft: true });
+    if (busy) deferredOrigin.current = code;
+    else void applyOrigin(code);
   };
+
+  // a resposta pendente chegou: agora refaz a pergunta com a origem escolhida no meio do caminho
+  useEffect(() => {
+    const code = deferredOrigin.current;
+    if (busy || !code) return;
+    deferredOrigin.current = null;
+    void applyOrigin(code);
+    // applyOrigin é recriado a cada render; só importa rodar quando a espera termina
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
 
   return (
     <section className={`assistant ${messages.length ? "has-chat" : ""}`} aria-label="Assistente de viagem">

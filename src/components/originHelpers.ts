@@ -1,7 +1,5 @@
-import type { Parsed } from "@/core/assistant/parse";
-
-// Regras puras do "Saindo de": origem lembrada, texto do controle, pedido de
-// localização (só depois do clique) e quando refazer a pergunta com a nova origem.
+// Regras puras do "Saindo de": origem lembrada, texto do controle e pedido de
+// localização (só depois do clique). A relação com a conversa fica em originConversation.ts.
 // Nada aqui toca em window/navigator: quem chama injeta armazenamento, posição e fetch.
 // LGPD: só o código do aeroporto fica no navegador; as coordenadas são arredondadas
 // (~10 km) antes de sair dele, servem só para achar o aeroporto e não são guardadas.
@@ -130,20 +128,4 @@ export function locateStatusText(state: LocateState): { text: string; visible: b
     case "failed":
       return { text: `Não consegui achar o aeroporto mais perto agora. Tente de novo ou ${NEXT_STEP}`, visible: true };
   }
-}
-
-// ---------- conversa ----------
-
-const ROUTE_INTENTS: ReadonlySet<string> = new Set(["buscar", "ferias", "explorar"]);
-
-/** Trocar a origem com uma busca aberta na conversa refaz a pergunta saindo da nova cidade. */
-export function shouldReaskForOrigin(previous: Pick<Parsed, "intent" | "origin"> | null | undefined, code: string): boolean {
-  const next = normalizeOriginCode(code);
-  if (!previous?.intent || !next || !ROUTE_INTENTS.has(previous.intent)) return false;
-  return previous.origin?.code !== next;
-}
-
-/** Frase que a conversa mostra (e o assistente entende como continuação) ao trocar a origem. */
-export function reaskOriginText(code: string): string {
-  return `e saindo de ${code}`;
 }

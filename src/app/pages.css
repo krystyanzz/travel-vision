@@ -2936,11 +2936,23 @@ a.reply-card:hover {
   transform: none;
   opacity: 1;
 }
-.hero-grade {
-  transition: background-color 0.4s var(--ease);
+/* véu extra sobre o vídeo: anima só a opacidade de uma camada (sem repintar a grade) */
+.hero-grade::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  opacity: 0;
+  transition: opacity 0.4s var(--ease);
 }
-.hero:has(.assistant.has-chat) .hero-grade {
-  background-color: color-mix(in srgb, var(--bg) 60%, transparent);
+.hero:has(.assistant.has-chat) .hero-grade::after {
+  opacity: 1;
+}
+/* com o véu, o vídeo já fica apagado: sem desfoque em área grande (pesa na GPU de notebooks) */
+.assistant.has-chat :is(.assistant-chat, .assistant-bar) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
 }
 .assistant.has-chat .reply-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
@@ -2955,12 +2967,15 @@ a.reply-card:hover {
   .assistant-foot {
     flex-wrap: wrap;
   }
-  .assistant-foot .btn {
+  /* alvos de toque de 44px nas respostas (chips e links de ação) */
+  .assistant-foot .btn,
+  .assistant .chip,
+  .assistant .reply-actions .btn-sm {
     min-height: var(--control-h);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hero-grade {
+  .hero-grade::after {
     transition: none;
   }
 }
@@ -2973,9 +2988,12 @@ a.reply-card:hover {
   gap: var(--space-2);
   min-width: 0;
 }
-.origin-picker .place-field {
+.origin-picker-field {
   flex: 1 1 14rem;
   max-width: 24rem;
+  min-width: 0;
+}
+.origin-picker .place-field {
   gap: 6px;
 }
 .origin-picker .place-field > label {
@@ -3044,6 +3062,12 @@ a.reply-card:hover {
   .origin-picker .place-input-wrap {
     flex: 1;
     min-width: 0;
+  }
+  /* a lista abre embaixo do campo (alinhada à direita dele), não embaixo do rótulo */
+  .origin-picker .place-menu {
+    left: auto;
+    right: 0;
+    width: min(100%, 320px);
   }
 }
 .hero-form {

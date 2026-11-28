@@ -30,6 +30,8 @@ describe("quando a página acompanha a conversa", () => {
   });
 
   it("uma nova pergunta sempre gera outra chave", () => {
-    expect(chatTurnKey([{ id: 5 }, { id: 6 }, { id: 7, pending: true }])).not.toBe(chatTurnKey([{ id: 5 }]));
+    // mesmas condições (duas respostas já chegadas); só o id da última fala muda
+    expect(chatTurnKey([{ id: 4 }, { id: 5 }])).not.toBe(chatTurnKey([{ id: 4 }, { id: 5 }, { id: 6 }, { id: 7 }]));
+    expect(chatTurnKey([{ id: 6, pending: true }])).not.toBe(chatTurnKey([{ id: 8, pending: true }]));
   });
 });
