@@ -1,0 +1,154 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { fetchExplore } from "@/lib/exploreApi";
+import { localCivilDate } from "./format";
+import { pickTodayDeals, todayDealsEmptyMessage, todayDealsExploreHref, type TodayDealCard } from "./todayDealsHelpers";
+
+const LAST_ORIGIN = "tv:origem";
+const SKELETON_CARDS = 3;
+
+type State =
+  | { status: "loading"; origin: string | null }
+  | { status: "ready"; origin: string | null; cards: TodayDealCard[] }
+  | { status: "error"; origin: string | null };
+
+/** Origem lembrada pela busca (mesma chave de useHomeAirport); só lida no navegador, dentro de efeito. */
+function rememberedOrigin(): string | null {
+  try {
+    const code = localStorage.getItem(LAST_ORIGIN);
+    return code && /^[A-Z]{3}$/.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+export function TodayDeals() {
+  const [state, setState] = useState<State>({ status: "loading", origin: null });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const origin = rememberedOrigin();
+    setState({ status: "loading", origin });
+    fetchExplore(
+      {
+        origins: origin ? [origin] : [],
+        destinations: [],
+        cabin: "",
+        mode: "both",
+        programs: [],
+        minDealScore: null,
+        verdict: "",
+        directOnly: false,
+        userCpmCostBrl: null,
+        limit: 100,
+      },
+      controller.signal,
+    )
+      .then(outcome => {
+        if (controller.signal.aborted) return;
+        if (!outcome.ok) return setState({ status: "error", origin });
+        const cards = pickTodayDeals(outcome.data.items, { today: localCivilDate(), origin });
+        setState({ status: "ready", origin, cards });
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === "AbortError") return;
+        setState({ status: "error", origin });
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  const retry = useCallback(() => setAttempt(n => n + 1), []);
+  const exploreHref = todayDealsExploreHref(state.origin);
+  const synthetic = state.status === "ready" && state.cards.some(card => card.isSynthetic);
+
+  return (
+    <section className="section today-deals" aria-labelledby="today-deals-title">
+      <div className="container">
+        <div className="today-deals-head">
+          <div>
+            <span className="eyebrow">Preços em dinheiro</span>
+            <h2 id="today-deals-title">Ofertas de hoje</h2>
+          </div>
+          <Link href={exploreHref} className="today-deals-all">
+            Ver todas no Explorar <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+
+        <div className="today-deals-body" aria-live="polite" aria-busy={state.status === "loading"}>
+          {state.status === "loading" && (
+            <>
+              <p className="visually-hidden">Carregando ofertas…</p>
+              <ul className="today-deals-grid" aria-hidden="true">
+                {Array.from({ length: SKELETON_CARDS }, (_, i) => (
+                  <li key={i} className="today-deals-card today-deals-skeleton">
+                    <span className="today-deals-bone today-deals-bone-sm" />
+                    <span className="today-deals-bone today-deals-bone-lg" />
+                    <span className="today-deals-bone today-deals-bone-md" />
+                    <span className="today-deals-bone today-deals-bone-sm" />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {state.status === "error" && (
+            <div className="today-deals-message" role="status">
+              <p>Não conseguimos carregar as ofertas agora.</p>
+              <div className="today-deals-actions">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>
+                  Tentar de novo
+                </button>
+                <Link href={exploreHref} className="btn btn-ghost btn-sm">
+                  Abrir o Explorar
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {state.status === "ready" && state.cards.length === 0 && (
+            <div className="today-deals-message">
+              <p>{todayDealsEmptyMessage(state.origin)}</p>
+              <div className="today-deals-actions">
+                <Link href={exploreHref} className="btn btn-secondary btn-sm">
+                  Abrir o Explorar
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {state.status === "ready" && state.cards.length > 0 && (
+            <>
+              <ul className="today-deals-grid">
+                {state.cards.map(card => (
+                  <li key={card.destination}>
+                    <Link href={card.href} className="today-deals-card">
+                      <span className="today-deals-place">
+                        <strong>{card.city}</strong>
+                        {card.country && <small className="muted">{card.country}</small>}
+                      </span>
+                      <span className="today-deals-route muted">
+                        {card.routeLabel} · {card.cabinLabel} · {card.tripLabel}
+                      </span>
+                      <span className="today-deals-price">{card.priceLabel}</span>
+                      <span className="today-deals-date">
+                        <span className="visually-hidden">Data: </span>
+                        {card.dateLabel}
+                      </span>
+                      {card.milesLabel && <span className="today-deals-miles">{card.milesLabel}</span>}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {synthetic && (
+                <p className="today-deals-note muted">Preços de demonstração: ainda não são tarifas reais.</p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

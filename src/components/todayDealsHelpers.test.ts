@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import type { FareItem, NormalizedCashFare } from "@/core/contracts";
+import { DealScoringEngine } from "@/core/cpm/engine";
+import { pickTodayDeals, todayDealsEmptyMessage, todayDealsExploreHref, TODAY_DEALS_MAX } from "./todayDealsHelpers";
+
+const TODAY = "2026-11-27";
+const now = new Date(`${TODAY}T12:00:00Z`);
+const engine = new DealScoringEngine(() => now);
+
+const baseCashFare: NormalizedCashFare = {
+  kind: "cash",
+  providerId: "travelpayouts",
+  sourceKey: "cash",
+  origin: "GRU",
+  destination: "LIS",
+  departDate: "2027-03-10",
+  cabin: "economy",
+  price: { amount: 3200, currency: "BRL" },
+  operatingCarriers: ["TP"],
+  flightNumbers: ["TP88"],
+  stops: 0,
+  durationMin: 575,
+  availability: "cached",
+  isSynthetic: false,
+  observedAt: now.toISOString(),
+};
+
+let nextId = 1;
+function cash(overrides: Partial<FareItem> & { cashBrl?: number } = {}): FareItem {
+  const { cashBrl = 3200, ...rest } = overrides;
+  const scoring = engine.evaluate({ fare: baseCashFare });
+  return {
+    ...scoring,
+    id: nextId++,
+    kind: "cash",
+    providerId: baseCashFare.providerId,
+    isSynthetic: false,
+    availability: "cached",
+    origin: "GRU",
+    destination: "LIS",
+    departDate: "2027-03-10",
+    cabin: "economy",
+    operatingCarriers: ["TP"],
+    flightNumbers: ["TP88"],
+    stops: 0,
+    durationMin: 575,
+    observedAt: now.toISOString(),
+    priceHistory: [],
+    ...rest,
+    pricing: { ...scoring.pricing, cashBrl },
+  };
+}
+
+function award(overrides: Partial<FareItem> & { miles: number }): FareItem {
+  const { miles, ...rest } = overrides;
+  const base = cash(rest);
+  return { ...base, kind: "award", program: "smiles", programName: "Smiles", pricing: { miles, taxesBrl: 450 } };
+}
+
+describe("pickTodayDeals", () => {
+  it("keeps the cheapest cash fare per destination, sorted by price, capped at 6", () => {
+    const items = [
+      cash({ destination: "LIS", cashBrl: 3900 }),
+      cash({ destination: "LIS", cashBrl: 3100, departDate: "2027-02-02" }),
+      cash({ destination: "MIA", cashBrl: 2800 }),
+      cash({ destination: "MAD", cashBrl: 4100 }),
+      cash({ destination: "SSA", cashBrl: 650 }),
+      cash({ destination: "REC", cashBrl: 720 }),
+      cash({ destination: "FOR", cashBrl: 980 }),
+      cash({ destination: "POA", cashBrl: 540 }),
+    ];
+    const cards = pickTodayDeals(items, { today: TODAY });
+    expect(TODAY_DEALS_MAX).toBe(6);
+    expect(cards).toHaveLength(6);
+    expect(cards.map(c => c.destination)).toEqual(["POA", "SSA", "REC", "FOR", "MIA", "LIS"]);
+    const lis = cards.find(c => c.destination === "LIS");
+    expect(lis?.cashBrl).toBe(3100);
+    expect(lis?.departDate).toBe("2027-02-02");
+  });
+
+  it("ignores past departures, fares without a cash price and other origins when one is remembered", () => {
+    const items = [
+      cash({ destination: "LIS", cashBrl: 900, departDate: "2026-11-26" }),
+      cash({ destination: "MIA", cashBrl: 1200, origin: "GIG" }),
+      award({ destination: "MAD", miles: 60000 }),
+      cash({ destination: "SSA", cashBrl: 700, departDate: TODAY }),
+    ];
+    expect(pickTodayDeals(items, { today: TODAY, origin: "GRU" }).map(c => c.destination)).toEqual(["SSA"]);
+    expect(pickTodayDeals(items, { today: TODAY }).map(c => c.destination)).toEqual(["SSA", "MIA"]);
+  });
+
+  it("builds pt-BR labels for city, price, date and route", () => {
+    const [card] = pickTodayDeals([cash({ destination: "LIS", cashBrl: 3150.4, departDate: "2027-03-10" })], { today: TODAY });
+    expect(card).toMatchObject({
+      city: "Lisboa",
+      country: "Portugal",
+      routeLabel: "GRU → LIS",
+      cabinLabel: "Econômica",
+      tripLabel: "só ida",
+      href: "/explorar?origins=GRU&destinations=LIS",
+      isSynthetic: false,
+    });
+    expect(card.priceLabel.replace(/\s/g, " ")).toBe("R$ 3.150");
+    expect(card.dateLabel).toBe("10 mar 2027");
+
+    const [sameYear] = pickTodayDeals(
+      [cash({ destination: "SSA", departDate: "2026-12-05", returnDate: "2026-12-12" })],
+      { today: TODAY },
+    );
+    expect(sameYear.dateLabel).toBe("05 dez – 12 dez");
+    expect(sameYear.tripLabel).toBe("ida e volta");
+  });
+
+  it("labels the miles reference as a typical range, like the Explorar card", () => {
+    const [lis] = pickTodayDeals([cash({ destination: "LIS" })], { today: TODAY });
+    expect(lis.milesLabel).toMatch(/^Em milhas: [\d.]+–[\d.]+ mi · .+ · faixa típica$/);
+
+    // sem faixa cadastrada para o trecho: nada de número inventado
+    const [ssa] = pickTodayDeals([cash({ origin: "VIX", destination: "SSA" })], { today: TODAY });
+    expect(ssa.milesLabel).toBeNull();
+  });
+
+  it("names the cabin when the reference is for a different cabin than the fare", () => {
+    // GRU → MAD só tem faixa de Executiva cadastrada (Iberia)
+    const [mad] = pickTodayDeals([cash({ destination: "MAD", cabin: "economy" })], { today: TODAY });
+    expect(mad.milesLabel ?? "").toMatch(/^(Em milhas|Executiva em milhas): /);
+  });
+
+  it("shows a found award on the same route instead of the typical range", () => {
+    const items = [cash({ destination: "LIS", cashBrl: 3200 }), award({ destination: "LIS", miles: 45000 })];
+    const [lis] = pickTodayDeals(items, { today: TODAY });
+    expect(lis.milesLabel).toBe("Em milhas: 45.000 milhas + taxas · Smiles");
+  });
+
+  it("flags demo data so the card can say so", () => {
+    const [card] = pickTodayDeals([cash({ isSynthetic: true, availability: "mock" })], { today: TODAY });
+    expect(card.isSynthetic).toBe(true);
+  });
+});
+
+describe("today deals copy", () => {
+  it("explains the empty state with the remembered origin", () => {
+    expect(todayDealsEmptyMessage("VIX")).toBe("Ainda sem ofertas saindo de Vitória (VIX) — veja o Explorar.");
+    expect(todayDealsEmptyMessage(null)).toBe("Ainda sem ofertas por aqui — veja o Explorar.");
+  });
+
+  it("links to the Explorar filtered by the remembered origin", () => {
+    expect(todayDealsExploreHref("VIX")).toBe("/explorar?origins=VIX");
+    expect(todayDealsExploreHref(null)).toBe("/explorar");
+  });
+});

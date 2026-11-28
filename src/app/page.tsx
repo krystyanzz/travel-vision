@@ -4,6 +4,7 @@ import { Assistant } from "@/components/Assistant";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { QuickSearch } from "@/components/QuickSearch";
 import { TelegramIcon } from "@/components/TelegramIcon";
+import { TodayDeals } from "@/components/TodayDeals";
 import { CURATED_PROMOTIONS } from "@/core/promotions";
 
 const PROMOTIONS_CARD = {
@@ -70,6 +71,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <TodayDeals />
 
       <section className="section">
         <div className="container">

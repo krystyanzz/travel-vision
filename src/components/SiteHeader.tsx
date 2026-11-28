@@ -12,6 +12,8 @@ import { ThemeToggle } from "./ThemeToggle";
 const LINKS = [
   { href: "/busca", label: "Buscar voos" },
   { href: "/explorar", label: "Explorar" },
+  // abre o Explorar já com o painel de alertas do Telegram aberto
+  { href: "/explorar?telegram=1", label: "Alertas" },
   { href: "/carteira", label: "Carteira" },
   { href: "/simulador", label: "Simulador" },
   ...(CURATED_PROMOTIONS.length > 0 ? [{ href: "/radar", label: "Promoções" }] : []),
@@ -31,7 +33,7 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", sync);
   }, []);
   const links = LINKS.map(link => (
-    <Link key={link.href} href={link.href} onClick={() => setMenu(false)} aria-current={path.startsWith(link.href) ? "page" : undefined}>{link.label}</Link>
+    <Link key={link.href} href={link.href} onClick={() => setMenu(false)} aria-current={!link.href.includes("?") && path.startsWith(link.href) ? "page" : undefined}>{link.label}</Link>
   ));
   return (
     <header className={`site-header${path === "/" && !scrolled ? " at-home-top" : ""}`}>
