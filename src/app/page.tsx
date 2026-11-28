@@ -77,6 +77,20 @@ export default function Home() {
               <summary>Prefere preencher o formulário?</summary>
               <QuickSearch />
             </details>
+            <ul className="hero-proof" aria-label="O que está incluído no Travel Vision">
+              <li>
+                <strong>Programas integrados</strong>
+                <span>Smiles · LATAM · Azul · Avios · TAP · Aeroplan</span>
+              </li>
+              <li>
+                <strong>Cálculo real de milheiro</strong>
+                <span>Ponto de equilíbrio + taxas via PTAX oficial</span>
+              </li>
+              <li>
+                <strong>Radar 24h no Telegram</strong>
+                <span>Alertas na hora sem pedir senha de banco</span>
+              </li>
+            </ul>
           </div>
         </div>
       </section>

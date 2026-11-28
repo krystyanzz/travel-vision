@@ -75,7 +75,7 @@ export function SiteHeader() {
     <header className={`site-header${path === "/" && !scrolled ? " at-home-top" : ""}`}>
       <div className="container site-header-inner">
         <Link href="/" className="brand" aria-label="Travel Vision, página inicial">
-          <Logo size={36} />
+          <Logo size={42} />
           <span className="brand-name" translate="no">
             Travel Vision
           </span>
@@ -84,6 +84,9 @@ export function SiteHeader() {
           <HeaderNav path={path} className="nav" onNavigate={closeMenu} />
         </Suspense>
         <div className="site-header-actions">
+          <Link href="/explorar" className="btn btn-primary header-cta">
+            Ver ofertas ao vivo →
+          </Link>
           <ThemeToggle />
           <button className="menu-trigger" type="button" aria-expanded={menu} aria-controls="mobile-navigation" onClick={() => setMenu(true)}>
             <span aria-hidden="true">☰</span> Menu

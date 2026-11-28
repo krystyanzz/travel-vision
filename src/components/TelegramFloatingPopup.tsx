@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { TelegramConnectSheet } from "./TelegramConnect";
 import { TelegramIcon } from "./TelegramIcon";
 
-const MINIMIZED_KEY = "tv:tg-popup-minimized";
+const MINIMIZED_KEY = "tv:tg-popup-v2-minimized";
 
 function TelegramFloatingPopupInner() {
   const path = usePathname();
@@ -97,7 +97,7 @@ function TelegramFloatingPopupInner() {
                 Peça a viagem do seu jeito e receba aviso na hora quando abrir Executiva ou cair o preço.
               </p>
               <div className="tg-float-sample mono" aria-hidden="true">
-                “Executiva pra Europa até 90k mi”
+                GRU → MAD · Executiva · Ref. 42,5k Avios
               </div>
               <div className="tg-float-actions">
                 <button
@@ -108,7 +108,7 @@ function TelegramFloatingPopupInner() {
                   data-testid="telegram-popup-cta"
                 >
                   <TelegramIcon size={15} />
-                  Conectar bot agora
+                  Ativar alertas no Telegram →
                 </button>
               </div>
             </div>
