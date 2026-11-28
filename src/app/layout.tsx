@@ -10,9 +10,25 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Travel Vision | Inteligência para viajar", template: "%s · Travel Vision" },
+  // og:image precisa de URL absoluta: usa a URL pública do site (APP_BASE_URL, só servidor). Sem ela, o Next usa o próprio fallback.
+  metadataBase: (() => {
+    try {
+      return process.env.APP_BASE_URL ? new URL(process.env.APP_BASE_URL) : undefined;
+    } catch {
+      return undefined;
+    }
+  })(),
+  title: { default: "Travel Vision | Milhas e dinheiro no mesmo radar", template: "%s · Travel Vision" },
   icons: { icon: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Cpath d='M7 22Q14 10 24 11M21 8l4 3-4 4' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3C/svg%3E" },
-  description: "Busque, compare e monitore passagens com milhas e em dinheiro, com foco no viajante brasileiro.",
+  description: "Compare preços reais de passagens e descubra quando vale usar milhas ou dinheiro. Feito para o viajante brasileiro que acumula pontos.",
+  // Sem title/description aqui de propósito: o Next preenche og:title e og:description com o title e a description
+  // de cada rota. As páginas não redefinem openGraph, porque o Next troca o objeto inteiro e perderia locale, tipo e imagem.
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    siteName: "Travel Vision",
+    images: [{ url: "/hero-aircraft-poster.png", width: 1600, height: 900, alt: "Avião comercial em voo de cruzeiro acima das nuvens" }],
+  },
 };
 
 // Dark (Sora) é o tema padrão; o ThemeToggle e o themeScript sincronizam a cor da barra do navegador.

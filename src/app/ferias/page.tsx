@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { FeriasClient } from "./FeriasClient";
 
-export const metadata: Metadata = { title: "Férias flexíveis" };
+export const metadata: Metadata = {
+  title: "Férias flexíveis",
+  description: "Informe o período e quantos dias quer viajar e veja, mês a mês, a janela de ida e volta mais barata entre os preços encontrados.",
+};
 
 export default function FeriasPage() {
   return (

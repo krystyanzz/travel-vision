@@ -657,9 +657,15 @@
 .cal-day:hover {
   border-color: var(--border-strong);
 }
-.cal-day[aria-pressed="true"] {
+.cal-day.is-selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* foco de teclado sólido e por cima das células vizinhas, distinto do anel translúcido da seleção */
+.cal-day:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .cal-day:disabled {
   opacity: 0.35;
@@ -690,6 +696,13 @@
   /* no celular a coluna é estreita: o "R$" fica no título do calendário */
   .cal-currency {
     display: none;
+  }
+}
+/* setas de mês: alvo de toque de 44 px em tela de toque, sem mudar o desenho no desktop */
+@media (pointer: coarse) {
+  .cal-nav {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 .legend {

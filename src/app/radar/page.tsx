@@ -3,7 +3,10 @@ import { shortDate } from "@/components/format";
 import { PROGRAMS, programName } from "@/core/miles/programs";
 import { activePromotions, CURATED_PROMOTIONS, PROMOTION_TYPE_LABEL } from "@/core/promotions";
 
-export const metadata: Metadata = { title: "Radar de promoções" };
+export const metadata: Metadata = {
+  title: "Radar de promoções de milhas",
+  description: "Bônus de transferência, compras bonificadas e compra de pontos dos programas de fidelidade, sempre com o link da fonte oficial.",
+};
 
 export const dynamic = "force-dynamic";
 

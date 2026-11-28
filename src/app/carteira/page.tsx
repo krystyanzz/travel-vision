@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { WalletClient } from "./WalletClient";
 
-export const metadata: Metadata = { title: "Minha carteira" };
+export const metadata: Metadata = {
+  title: "Minha carteira de milhas e pontos",
+  description: "Anote saldos e validades dos seus programas e veja quantas milhas dá para reunir em cada companhia. Os dados ficam só neste navegador.",
+};
 
 export default function WalletPage() {
   return (
