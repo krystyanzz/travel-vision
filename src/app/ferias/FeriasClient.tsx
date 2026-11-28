@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RoutePair } from "@/components/AirportInput";
+import { createQueryGate, type AppliedQuery } from "@/components/appliedQuery";
 import { shortLabel } from "@/components/DatePicker";
 import { ago } from "@/components/FareBadges";
 import { brl } from "@/components/format";
@@ -30,6 +31,20 @@ interface Form {
 }
 
 type Result = FlexResult & { onDemand: boolean };
+
+interface CollectAnswer {
+  refreshed?: boolean;
+  message?: string;
+  error?: string;
+}
+
+/** Pede às fontes os preços de `collectQs`. Não toca a tela. */
+async function requestCollect(collectQs: string): Promise<CollectAnswer> {
+  const res = await fetch(`/api/ferias/atualizar?${collectQs}`, { method: "POST" });
+  const up = (await res.json()) as CollectAnswer;
+  if (!res.ok) throw new Error(up.error ?? "falha");
+  return up;
+}
 
 const SOURCE: Record<string, string> = {
   "serpapi-explore": "Google (melhor janela)",
@@ -96,8 +111,11 @@ function toQuery(f: Form, override: Partial<Form> = {}): string {
 export function FeriasClient() {
   const params = useSearchParams();
   const router = useRouter();
+  // `form` é o que o cliente está editando; `result.query` é a consulta aplicada que a tela mostra
   const [form, setForm] = useState<Form>(() => formFromParams(params));
-  const [data, setData] = useState<Result | null>(null);
+  const [gate] = useState(() => createQueryGate<Form>());
+  const [result, setResult] = useState<{ query: AppliedQuery<Form>; data: Result } | null>(null);
+  const data = result?.data ?? null;
   const [loading, setLoading] = useState(false);
   // coleta em segundo plano com estado explícito; `retry` repete só a última consulta (sem repetir sozinho e gastar cota)
   const [collecting, setCollecting] = useState<{ state: CollectState; message: string; retry?: () => void } | null>(null);
@@ -114,49 +132,58 @@ export function FeriasClient() {
     return body as Result;
   }, []);
 
-  /** Coleta `collectQs` nas fontes e, se trouxe dado, recarrega o resultado de `resultQs` (o período inteiro). */
+  /**
+   * Coleta `collectQs` (o período inteiro ou um mês) para a consulta aplicada `query` e, se trouxe dado,
+   * relê o período inteiro dela. Se outra consulta for aplicada no meio, a resposta é descartada.
+   */
   const collect = useCallback(
-    async function collectNow(collectQs: string, label: string, resultQs = collectQs): Promise<void> {
-      const retry = () => void collectNow(collectQs, label, resultQs);
+    async function collectNow(query: AppliedQuery<Form>, label: string, collectQs = query.qs): Promise<void> {
+      if (!gate.isCurrent(query)) return;
+      const retry = () => void collectNow(query, label, collectQs);
       setCollecting({ state: "running", message: label });
-      try {
-        const res = await fetch(`/api/ferias/atualizar?${collectQs}`, { method: "POST" });
-        const up = await res.json();
-        if (!res.ok) throw new Error(up?.error ?? "falha");
-        if (up?.refreshed) setData(await fetchResult(resultQs));
-        // "atualizada há poucos minutos" é a proteção contra consultas repetidas, não um problema para o usuário
-        const quiet = up?.refreshed || /poucos minutos/.test(up?.message ?? "");
-        setCollecting(quiet ? null : { state: "done", message: up?.message ?? "As fontes não encontraram preço novo agora.", retry });
-      } catch {
+      const out = await gate.settle(
+        query,
+        requestCollect(collectQs).then(async (up) => ({ up, fresh: up.refreshed ? await fetchResult(query.qs) : null })),
+      );
+      if (out.status === "stale") return;
+      if (out.status === "failed") {
         // os meses que já tinham preço continuam na tela: só a consulta nova falhou
+        if (collectQs === query.qs) tried.current.delete(query.qs); // reenviar a mesma pesquisa volta a coletar
         setCollecting({ state: "error", message: "Não foi possível consultar as fontes agora.", retry });
+        return;
       }
+      const { up, fresh } = out.value;
+      if (fresh) setResult({ query, data: fresh });
+      // "atualizada há poucos minutos" é a proteção contra consultas repetidas, não um problema para o usuário
+      const quiet = up.refreshed || /poucos minutos/.test(up.message ?? "");
+      setCollecting(quiet ? null : { state: "done", message: up.message ?? "As fontes não encontraram preço novo agora.", retry });
     },
-    [fetchResult],
+    [fetchResult, gate],
   );
 
   const run = useCallback(
     async (f: Form) => {
-      const qs = toQuery(f);
+      const query = gate.apply(f, toQuery(f));
       setLoading(true);
       setError(null);
       setSelected(null);
-      try {
-        const body = await fetchResult(qs);
-        setData(body);
-        // mostra o que já existe e consulta as fontes em segundo plano, uma vez por pesquisa
-        if (body.onDemand && !tried.current.has(qs)) {
-          tried.current.add(qs);
-          void collect(qs, "Buscando os melhores preços do período nas fontes conectadas… (até 40 s)");
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Falha na busca");
-        setData(null);
-      } finally {
-        setLoading(false);
+      setCollecting(null); // a coleta (e o "Tentar de novo") era da consulta anterior
+      const out = await gate.settle(query, fetchResult(query.qs));
+      if (out.status === "stale") return; // outra consulta foi aplicada depois: esta resposta não mexe na tela
+      setLoading(false);
+      if (out.status === "failed") {
+        setError(out.error instanceof Error ? out.error.message : "Falha na busca");
+        setResult(null);
+        return;
+      }
+      setResult({ query, data: out.value });
+      // mostra o que já existe e consulta as fontes em segundo plano, uma vez por pesquisa
+      if (out.value.onDemand && !tried.current.has(query.qs)) {
+        tried.current.add(query.qs);
+        void collect(query, "Procurando os melhores preços do período (pode levar até 40 s)…");
       }
     },
-    [collect, fetchResult],
+    [collect, fetchResult, gate],
   );
 
   useEffect(() => {
@@ -175,8 +202,11 @@ export function FeriasClient() {
     void run(form);
   }
 
+  /** Consulta um mês da busca exibida (não do formulário, que pode estar em edição). */
   function queryMonth(month: string) {
-    void collect(toQuery(form, { fromMonth: month, toMonth: month }), `Consultando ${monthName(month, "long")}…`, toQuery(form));
+    if (!result) return;
+    const shown = result.query;
+    void collect(shown, `Consultando ${monthName(month, "long")}…`, toQuery(shown.params, { fromMonth: month, toMonth: month }));
   }
 
   const months = useMemo(() => Array.from({ length: 13 }, (_, i) => monthAdd(thisMonth(), i)), []);
@@ -323,7 +353,7 @@ export function FeriasClient() {
                 Ida e volta por adulto, {data.query.minDays === data.query.maxDays ? `${data.query.minDays} dias` : `${data.query.minDays} a ${data.query.maxDays} dias`}
               </span>
             </div>
-            <MonthChart months={data.months} selected={selected} onSelect={(m) => setSelected(m === selected ? null : m)} onQuery={queryMonth} busy={collecting?.state === "running"} />
+            <MonthChart months={data.months} selected={selected} onSelect={(m) => setSelected(m === selected ? null : m)} onQuery={queryMonth} busy={loading || collecting?.state === "running"} />
             {selectedMonth?.best && <WindowRow w={selectedMonth.best} q={data.query} highlight label={`Melhor de ${monthName(selectedMonth.month, "long")}`} />}
           </section>
 
