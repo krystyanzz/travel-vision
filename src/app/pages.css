@@ -2697,6 +2697,9 @@
 }
 .hero .assistant {
   margin-top: 0;
+  /* a lista do "Saindo de" abre por cima do "Prefere preencher o formulário?" */
+  position: relative;
+  z-index: 2;
 }
 .assistant-bar {
   display: flex;
@@ -2763,12 +2766,10 @@
   border-color: color-mix(in srgb, var(--accent) 50%, transparent);
   color: var(--text);
 }
+/* sem altura máxima nem rolagem própria: a conversa cresce e a página rola */
 .assistant-chat {
   display: grid;
   gap: var(--space-3);
-  max-height: min(62vh, 620px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: var(--space-4);
   border-radius: 20px;
   border: 1px solid var(--hero-glass-border);
@@ -2927,6 +2928,160 @@ a.reply-card:hover {
   align-items: center;
   gap: var(--space-2);
   font-size: 0.78rem;
+}
+
+/* Conversa ativa: o resultado ocupa a largura do container (nada de coluna espremida
+   com rolagem própria) e o vídeo do hero fica atrás, com menos destaque. */
+.hero-copy:has(.assistant.has-chat) {
+  max-width: none;
+}
+.hero-copy:has(.assistant.has-chat) > :is(h1, .hero-form) {
+  max-width: 620px;
+}
+@media (min-width: 960px) {
+  .hero-copy:has(.assistant.has-chat) > :is(h1, .hero-form) {
+    max-width: min(560px, 43vw);
+  }
+}
+/* com a conversa aberta o texto não some ao rolar (a resposta fica legível até o fim) */
+.hero:has(.assistant.has-chat) .hero-copy {
+  animation: none;
+  transform: none;
+  opacity: 1;
+}
+/* véu extra sobre o vídeo: anima só a opacidade de uma camada (sem repintar a grade) */
+.hero-grade::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  opacity: 0;
+  transition: opacity 0.4s var(--ease);
+}
+.hero:has(.assistant.has-chat) .hero-grade::after {
+  opacity: 1;
+}
+/* com o véu, o vídeo já fica apagado: sem desfoque em área grande (pesa na GPU de notebooks) */
+.assistant.has-chat :is(.assistant-chat, .assistant-bar) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
+}
+.assistant.has-chat .reply-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+.assistant .reply > p {
+  max-width: 75ch;
+}
+@media (max-width: 640px) {
+  .assistant-chat {
+    padding: var(--space-3);
+  }
+  .assistant-foot {
+    flex-wrap: wrap;
+  }
+  /* alvos de toque de 44px nas respostas (chips e links de ação) */
+  .assistant-foot .btn,
+  .assistant .chip,
+  .assistant .reply-actions .btn-sm {
+    min-height: var(--control-h);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-grade::after {
+    transition: none;
+  }
+}
+
+/* ---------- "Saindo de [Cidade (IATA) ▾]": origem do assistente (OriginPicker) ---------- */
+.origin-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.origin-picker-field {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+  min-width: 0;
+}
+.origin-picker .place-field {
+  gap: 6px;
+}
+.origin-picker .place-field > label {
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--hero-lead);
+}
+.origin-picker .place-input {
+  border-radius: var(--radius-pill);
+  border-color: var(--border-strong);
+  background: var(--search-glass);
+  padding-left: 18px;
+  font-weight: 600;
+}
+.origin-picker .place-input:focus {
+  border-color: var(--accent);
+}
+.origin-picker .place-input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+  font-weight: 500;
+}
+.origin-picker-locate {
+  flex: none;
+  min-height: var(--control-h);
+  padding: 0 16px;
+  background: var(--search-glass);
+}
+.origin-picker-locate svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.origin-picker-locate.is-icon {
+  width: var(--control-h);
+  padding: 0;
+}
+.origin-picker-locate[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.75;
+}
+.origin-picker-status {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--hero-lead);
+}
+@media (min-width: 641px) {
+  .origin-picker {
+    align-items: center;
+  }
+  /* rótulo na mesma linha: "Saindo de [São Paulo (GRU) ▾]" */
+  .origin-picker .place-field {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .origin-picker .place-field > label {
+    flex: none;
+    font-size: 0.95rem;
+    font-weight: 500;
+  }
+  .origin-picker .place-input-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+  /* a lista abre embaixo do campo (alinhada à direita dele), não embaixo do rótulo */
+  .origin-picker .place-menu {
+    left: auto;
+    right: 0;
+    width: min(100%, 320px);
+  }
 }
 .hero-form {
   margin-top: var(--space-5);
