@@ -1611,3 +1611,10 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .xp-card { background:linear-gradient(120deg,color-mix(in srgb,var(--xp-accent) 4%, var(--xp-panel)),var(--xp-panel) 56%); }
 .xp-card header h2 { margin-top:5px; }
 .xp-ref { background:color-mix(in srgb,var(--xp-accent) 5%,transparent); }
+
+/* Mapas sob demanda (malha e preços) e origem padrão do monitor */
+.xp-map-loading { position:absolute; inset:0; display:grid; place-items:center; margin:0; color:var(--text-muted); font-size:.85rem; }
+.xp-globe-loading { display:grid; place-items:center; aspect-ratio:800 / 620; }
+.xp-globe-loading p { margin:0; font-size:.85rem; }
+.tv-origin-hint { color:var(--text-muted); font-size:.75rem; }
+.xp-retry-btn { min-height:44px; }

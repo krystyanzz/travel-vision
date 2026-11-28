@@ -1,12 +1,30 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { readRememberedOrigin, routeMapErrorMessage, routeMapOriginParam } from "@/components/exploreState";
 import { duration } from "@/components/format";
-import { RouteGlobe, type GlobePoint } from "@/components/RouteGlobe";
+import type { GlobePoint } from "@/components/RouteGlobe";
 import type { AirportInfo } from "@/core/airportsDb";
 import type { RouteMapResult } from "@/core/routes/registry";
+
+// d3-geo + world-atlas só baixam quando a malha é aberta; o globo é desenhado só no navegador.
+const loadRouteGlobe = () => import("@/components/RouteGlobe");
+const RouteGlobe = dynamic(() => loadRouteGlobe().then((m) => m.RouteGlobe), {
+  ssr: false,
+  loading: () => (
+    <div className="globe-wrap xp-globe-loading">
+      <p className="muted" role="status">
+        Carregando mapa…
+      </p>
+    </div>
+  ),
+});
+
+/** Sem ?de= e sem origem buscada antes, a malha abre em Vitória (comportamento anterior). */
+const FALLBACK_MAP_ORIGIN = "VIX";
 
 const DAY_LABEL: Record<string, string> = { sun: "D", mon: "S", tue: "T", wed: "Q", thu: "Q", fri: "S", sat: "S" };
 const WEEK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -141,37 +159,57 @@ function AirportPicker({ value, onPick }: { value: string; onPick: (iata: string
 
 export function RouteMapClient() {
   const params = useSearchParams();
-  const [origin, setOrigin] = useState((params.get("de") ?? "VIX").toUpperCase());
+  // ?de=GRU vem dos hubs da Home e da busca; sem ele, a origem sai da última busca (lida em efeito)
+  const [origin, setOrigin] = useState<string | null>(() => routeMapOriginParam(params.get("de")));
   // ?conexoes=1 vem do "veja as conexões" da busca: quem sai do interior precisa ver as conexões já ligadas
   const [connections, setConnections] = useState(params.get("conexoes") === "1");
   const [data, setData] = useState<RouteMapResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; canRetry: boolean } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [airlineFilter, setAirlineFilter] = useState<Set<string>>(new Set());
   const [scope, setScope] = useState<Scope>("todos");
   const [mode, setMode] = useState<"globo" | "mapa">("globo");
 
-  const load = useCallback(async (iata: string, withConn: boolean) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/rotas?de=${iata}${withConn ? "&conexoes=1" : ""}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Falha ao carregar as rotas");
-      setData(body);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao carregar as rotas");
-    } finally {
-      setLoading(false);
-    }
+  // Este componente só monta quando a seção abre: já baixa o globo junto com as rotas
+  useEffect(() => {
+    loadRouteGlobe().catch(() => {});
+    if (origin === null) setOrigin(readRememberedOrigin() ?? FALLBACK_MAP_ORIGIN);
+    // só na abertura da seção
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    if (!origin) return;
+    const controller = new AbortController();
     setSelected(null);
     setAirlineFilter(new Set());
-    void load(origin, connections);
-  }, [origin, connections, load]);
+    setLoading(true);
+    setError(null);
+    (async () => {
+      try {
+        const res = await fetch(`/api/rotas?de=${origin}${connections ? "&conexoes=1" : ""}`, { signal: controller.signal });
+        const body = res.ok ? ((await res.json()) as RouteMapResult) : null;
+        if (controller.signal.aborted) return;
+        if (body) {
+          setData(body);
+          return;
+        }
+        const retryAfter = res.headers.get("Retry-After");
+        // a malha anterior é de outro aeroporto: não fica na tela com a origem nova no seletor
+        setData(null);
+        setError(routeMapErrorMessage(res.status, retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null));
+      } catch {
+        if (controller.signal.aborted) return;
+        setData(null);
+        setError(routeMapErrorMessage(0));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [origin, connections, retryCount]);
 
   const inScope = useCallback(
     (a: AirportInfo) => scope === "todos" || (scope === "nacional") === (a.country === data?.origin.country),
@@ -208,7 +246,7 @@ export function RouteMapClient() {
   return (
     <div className="map-layout">
       <aside className="card map-panel" aria-label="Filtros do mapa">
-        <AirportPicker value={origin} onPick={(iata) => setOrigin(iata)} />
+        <AirportPicker value={origin ?? ""} onPick={(iata) => setOrigin(iata)} />
 
         {data && (
           <div className="map-stats">
@@ -281,7 +319,12 @@ export function RouteMapClient() {
       <section className="map-main" aria-busy={loading}>
         {error && (
           <div className="notice notice-warning" role="alert">
-            {error}
+            <span>{error.message}</span>
+            {error.canRetry ? (
+              <button type="button" className="btn btn-secondary xp-retry-btn" onClick={() => setRetryCount((n) => n + 1)}>
+                Tentar novamente
+              </button>
+            ) : null}
           </div>
         )}
         {data && (
@@ -306,7 +349,7 @@ export function RouteMapClient() {
             )}
             <span className="map-source">
               {data.attribution} · aeroportos: OurAirports · mapa: Natural Earth · estados: IBGE
-              {data.partial ? " · dados parciais (limite do plano gratuito)" : ""}
+              {data.partial ? " · dados parciais: algumas rotas podem não aparecer" : ""}
             </span>
           </p>
         )}
