@@ -12,6 +12,8 @@ export function HeroAircraft() {
   const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [saveData, setSaveData] = useState(true);
+  const userResumedRef = useRef(false);
+
   useEffect(() => {
     const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
     const sync = () => setSaveData(Boolean(connection?.saveData));
@@ -20,17 +22,48 @@ export function HeroAircraft() {
     try { setPaused(sessionStorage.getItem("tv-video-paused") === "true"); } catch {}
     return () => connection?.removeEventListener("change", sync);
   }, []);
+
   const enabled = motion && !saveData;
+
+  // Chegada suave (~3,6 s em câmera lenta) que congela no melhor quadro — ou assim que o usuário foca na busca.
   useEffect(() => {
     const video = videoRef.current;
     if (!enabled || !video) { setPlaying(false); return; }
+    video.playbackRate = 0.72;
+
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    const freezeSoftly = () => {
+      if (userResumedRef.current) return;
+      video.pause();
+      setPaused(true);
+    };
+
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".assistant, .hero-form")) freezeSoftly();
+    };
+    document.addEventListener("focusin", onFocusIn);
+
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !paused) void video.play().catch(() => {});
-      else video.pause();
+      if (entry.isIntersecting && !paused) {
+        void video.play().then(() => {
+          if (!userResumedRef.current && !settleTimer) {
+            settleTimer = setTimeout(freezeSoftly, 3600);
+          }
+        }).catch(() => {});
+      } else {
+        video.pause();
+      }
     });
     observer.observe(video);
-    return () => observer.disconnect();
+
+    return () => {
+      if (settleTimer) clearTimeout(settleTimer);
+      document.removeEventListener("focusin", onFocusIn);
+      observer.disconnect();
+    };
   }, [enabled, paused]);
+
   return <div className={`hero-backdrop${enabled && playing ? " is-video" : ""}`}>
     <link rel="preload" as="image" media="(min-width: 960px)" imageSrcSet={poster.srcSet} imageSizes={poster.sizes} />
     <>
@@ -48,8 +81,10 @@ export function HeroAircraft() {
         {enabled && <button className="video-toggle" type="button" aria-pressed={paused}
           aria-label={paused ? "Retomar vídeo de fundo" : "Pausar vídeo de fundo"}
           onClick={() => {
-            setPaused(!paused);
-            try { sessionStorage.setItem("tv-video-paused", String(!paused)); } catch {}
+            const nextPaused = !paused;
+            userResumedRef.current = !nextPaused;
+            setPaused(nextPaused);
+            try { sessionStorage.setItem("tv-video-paused", String(nextPaused)); } catch {}
           }}><span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span></button>}
       </div></div>
     </>

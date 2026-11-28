@@ -313,10 +313,15 @@ export function groupOffersByDestination(items: FareItem[]) {
     const place = airport(destination);
     const origin = bestItem.origin;
     const references = SWEET_SPOTS.filter(s => s.corridor.origins.includes(origin) && s.corridor.destinations.includes(destination));
+    // Compara sempre a mesma cabine por padrão; Executiva/Primeira para uma tarifa econômica vira ação separada.
+    const sameCabinRef = references.find(s => s.cabin === bestItem.cabin);
+    const premiumSweetSpot = bestItem.cabin === "economy"
+      ? references.find(s => s.cabin === "business" || s.cabin === "first")
+      : undefined;
     return { destination, city: place?.city || destination, country: place?.country ? countries.of(place.country) : undefined,
       lat: place?.lat, lon: place?.lon, origin, bestAward, bestCash, bestItem, byProgram: Array.from(programs.values()),
       hasDirect: bestItem.stops === 0, datesCount: new Set(offers.map(item => item.departDate)).size,
-      referenceSweetSpot: references.find(s => s.cabin === bestItem.cabin) ?? references[0] };
+      referenceSweetSpot: sameCabinRef, premiumSweetSpot };
   });
 }
 

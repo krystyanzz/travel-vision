@@ -146,3 +146,27 @@ it("groups actual fares by destination and keeps the highlighted itinerary and i
   expect(unknown.city).toBe("ZZZ");
   expect(unknown.lat).toBeUndefined();
 });
+
+it("mantém referência na mesma cabine e separa sweet spot de Executiva para tarifas Econômicas", () => {
+  const econMadrid: FareItem = {
+    ...sampleAward,
+    id: 202,
+    kind: "cash",
+    origin: "GRU",
+    destination: "MAD",
+    cabin: "economy",
+    program: undefined,
+    programName: undefined,
+    pricing: {
+      miles: undefined,
+      taxesBrl: undefined,
+      taxesOriginal: undefined,
+      fxRateUsed: undefined,
+      cashBrl: 1916,
+      cashReferenceBrl: 1916,
+    },
+  };
+  const [mad] = groupOffersByDestination([econMadrid]);
+  expect(mad.referenceSweetSpot).toBeUndefined();
+  expect(mad.premiumSweetSpot?.id).toBe("iberia-gru-mad-business");
+});

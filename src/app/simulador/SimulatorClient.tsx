@@ -15,6 +15,7 @@ import {
   type SimulatorScenario,
 } from "@/components/simulatorScenario";
 import { SelectPopover } from "@/components/ui/SelectPopover";
+import { MAX_MILHEIRO_BRL, MIN_MILHEIRO_BRL, useSavedMilheiro } from "@/components/userMilheiro";
 import { breakEvenMiles } from "@/core/cpm/breakEven";
 import { PROGRAMS, programName, routesFrom } from "@/core/miles/programs";
 import { compareMilesVsCash, purchaseCostPerThousand, simulateTransfer } from "@/core/miles/simulator";
@@ -118,12 +119,22 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
     const value = scenario?.taxesBrl ?? reference?.estimatedTaxesBrl;
     return value != null ? toDecimalInput(value) : "280";
   });
-  // Milheiro do cenário: o do cliente (veio no link) ou o de referência do programa, o mesmo do
-  // cartão no Explorar. Sem nenhum dos dois, vale a simulação de transferência logo abaixo.
+  const { savedMilheiro, setSavedMilheiro } = useSavedMilheiro();
+  // Milheiro do cenário: o do cliente (veio no link), o salvo no site ou o de referência do programa.
+  // Sem nenhum deles, vale a simulação de transferência logo abaixo.
   const cpmFromScenario = scenario ? scenarioCpm(scenario) : null;
   const [myCost, setMyCost] = useState<string | null>(cpmFromScenario ? toDecimalInput(cpmFromScenario.cpmBrl) : null);
-  const myCostValue = myCost ?? toDecimalInput(transfer?.costPerThousand ?? 20);
+  const usingSavedMilheiro = myCost === null && !cpmFromScenario && savedMilheiro != null;
+  const myCostValue =
+    myCost ??
+    (usingSavedMilheiro
+      ? toDecimalInput(savedMilheiro)
+      : toDecimalInput(transfer?.costPerThousand ?? 20));
   const myCostIsBenchmark = cpmFromScenario?.basis === "benchmark" && myCost === toDecimalInput(cpmFromScenario.cpmBrl);
+  const isSavedValue = (value: number | null) =>
+    value != null && savedMilheiro != null && Math.abs(savedMilheiro - value) < 0.01;
+  const canSaveMilheiro = (value: number | null): value is number =>
+    value != null && Number.isFinite(value) && value >= MIN_MILHEIRO_BRL && value <= MAX_MILHEIRO_BRL;
   // Milhas x dinheiro: sem passagem, milhas e taxas válidas não existe veredito (nada de "economia" com campo vazio)
   const cmpInput = { cash: parseDecimalInput(cash), miles: parseDecimalInput(miles), taxes: parseDecimalInput(taxes), myCost: parseDecimalInput(myCostValue) };
   const cmp =
@@ -218,6 +229,22 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
             <span className="label">Custo do milheiro</span>
             <span className="stat num">{brl2(transfer.costPerThousand)}</span>
           </div>
+          {canSaveMilheiro(transfer.costPerThousand) ? (
+            <div className="sim-save-milheiro">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  const saved = setSavedMilheiro(transfer.costPerThousand);
+                  if (saved != null) setMyCost(toDecimalInput(saved));
+                }}
+              >
+                {isSavedValue(transfer.costPerThousand)
+                  ? `✓ Milheiro salvo (${brl2(transfer.costPerThousand)})`
+                  : `Usar ${brl2(transfer.costPerThousand)} no Explorar e nas ofertas`}
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
     </section>
@@ -238,6 +265,22 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
           <span className="label">Custo do milheiro</span>
           <span className="stat num">{brl2(buyCost)}</span>
         </div>
+        {canSaveMilheiro(buyCost) ? (
+          <div className="sim-save-milheiro">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                const saved = setSavedMilheiro(buyCost);
+                if (saved != null) setMyCost(toDecimalInput(saved));
+              }}
+            >
+              {isSavedValue(buyCost)
+                ? `✓ Milheiro salvo (${brl2(buyCost)})`
+                : `Usar ${brl2(buyCost)} no Explorar e nas ofertas`}
+            </button>
+          </div>
+        ) : null}
       </div>
     </section>
   );
@@ -296,7 +339,31 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
         <NumField id="c-tax" label="Taxas do resgate" suffix="R$" value={taxes} onChange={setTaxes} invalid={cmpInvalid.taxes} />
         <NumField id="c-my" label="Seu custo do milheiro" suffix="R$" value={myCostValue} onChange={setMyCost} invalid={cmpInvalid.myCost} />
       </div>
-      {scenario && myCost === null ? (
+      {usingSavedMilheiro && savedMilheiro != null ? (
+        <p className="muted" style={{ marginTop: "var(--space-3)", fontSize: "0.85rem" }}>
+          Usando seu milheiro salvo ({brl2(savedMilheiro)}) — o mesmo aplicado no Explorar e na gaveta de ofertas.{" "}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setSavedMilheiro(null)}
+            style={{ paddingInline: 8, minHeight: 32 }}
+          >
+            Limpar salvo
+          </button>
+        </p>
+      ) : null}
+      {!usingSavedMilheiro && canSaveMilheiro(cmpInput.myCost) && !isSavedValue(cmpInput.myCost) ? (
+        <div className="sim-save-milheiro" style={{ marginTop: "var(--space-3)" }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setSavedMilheiro(cmpInput.myCost)}
+          >
+            Salvar {brl2(cmpInput.myCost)} como meu milheiro no site
+          </button>
+        </div>
+      ) : null}
+      {scenario && myCost === null && !usingSavedMilheiro ? (
         <p className="muted" style={{ marginTop: "var(--space-3)", fontSize: "0.85rem" }}>
           O custo do milheiro veio da simulação de transferência logo abaixo; troque pelo seu, se for outro.
         </p>

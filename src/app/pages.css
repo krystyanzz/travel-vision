@@ -29,9 +29,9 @@
   --hero-glass-border: rgba(15, 23, 42, 0.1);
   --hero-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 24px 50px -24px rgba(15, 23, 42, 0.3);
   --hero-filter: saturate(1.04) brightness(1.03);
-  --hero-veil-top: rgba(245, 247, 250, 0.7);
-  --hero-veil-1: rgba(245, 247, 250, 0.94);
-  --hero-veil-2: rgba(245, 247, 250, 0.68);
+  --hero-veil-top: rgba(248, 250, 252, 0.88);
+  --hero-veil-1: rgba(248, 250, 252, 0.96);
+  --hero-veil-2: rgba(248, 250, 252, 0.82);
   --hero-vignette: rgba(245, 247, 250, 0.25);
   --hero-horizon-glow: rgba(14, 165, 233, 0.1);
   --hero-horizon-blend: normal;
@@ -42,13 +42,13 @@
 }
 
 .hero {
-  --hero-h: clamp(580px, 78svh, 760px);
+  --hero-h: clamp(500px, 64svh, 640px);
   position: relative;
   /* acima das seções seguintes: os menus de aeroporto/datas do formulário podem passar da borda */
   z-index: 3;
   margin-top: calc(-1 * var(--header-h));
   min-height: var(--hero-h);
-  padding: calc(var(--header-h) + clamp(32px, 5.5vh, 64px)) 0 clamp(44px, 5.5vh, 68px);
+  padding: calc(var(--header-h) + clamp(20px, 3.5vh, 42px)) 0 clamp(24px, 3vh, 36px);
 }
 .hero-inner {
   position: relative;
@@ -135,7 +135,7 @@
 }
 .hero-proof {
   list-style: none;
-  margin: 28px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3300,6 +3300,9 @@ input.place-input { padding-right: 48px; font-size: var(--input-font); }
 }
 
 /* ---------- Home: Ofertas de hoje ---------- */
+.today-deals {
+  padding-top: clamp(20px, 2.6vw, 36px);
+}
 .today-deals-head {
   display: flex;
   flex-wrap: wrap;
@@ -3549,6 +3552,57 @@ a.today-deals-card:focus-visible {
   border: 1px solid var(--warning-border);
   color: var(--text);
   font-size: 0.8rem;
+}
+.tv-tg-draft,
+.tv-tg-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-subtle));
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.tv-tg-draft strong,
+.tv-tg-preview strong {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.tv-tg-draft span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.tv-tg-preview-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.tv-tg-saved {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+  color: var(--text);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.reply-watch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.sim-save-milheiro {
+  display: flex;
+  align-items: flex-end;
+}
+.sim-save-milheiro .btn {
+  min-height: 40px;
 }
 
 /* ---------- Pop-up / FAB flutuante global do Telegram (Sora Glass) ---------- */

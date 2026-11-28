@@ -5,8 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Parsed, PlaceRef } from "@/core/assistant/parse";
 import type { AssistantReply } from "@/core/assistant/reply";
 import { chatTurnKey } from "./assistantHelpers";
+import { buildAssistantAlertDraft, type AssistantWatchDraft } from "./assistantAlertDraft";
 import { OriginPicker } from "./OriginPicker";
 import { conversationOrigin, originChangePlan, previousForHome, rebuildOriginText, withOrigin } from "./originConversation";
+import { TelegramConnectSheet } from "./TelegramConnect";
+import { TelegramIcon } from "./TelegramIcon";
 import { rememberOrigin, useHomeAirport } from "./useHomeAirport";
 
 // Assistente de viagem: o usuário escreve do jeito dele e recebe a resposta com os
@@ -59,6 +62,7 @@ export function Assistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [home, setHome] = useState<string | null>(null);
+  const [watchDraft, setWatchDraft] = useState<AssistantWatchDraft | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // a página só acompanha a conversa depois que o cliente pergunta algo nesta visita
@@ -199,7 +203,7 @@ export function Assistant() {
                 ) : m.error ? (
                   <p>{m.error}</p>
                 ) : m.reply ? (
-                  <Reply reply={m.reply} updating={!!m.updating} onSend={send} onPick={pick} />
+                  <Reply reply={m.reply} updating={!!m.updating} onSend={send} onPick={pick} onWatch={setWatchDraft} />
                 ) : null}
               </div>
             ),
@@ -250,13 +254,27 @@ export function Assistant() {
           </button>
         </div>
       )}
+      {watchDraft ? <TelegramConnectSheet watchDraft={watchDraft} onClose={() => setWatchDraft(null)} /> : null}
     </section>
   );
 }
 
-function Reply({ reply, updating, onSend, onPick }: { reply: AssistantReply; updating: boolean; onSend: (t: string) => void; onPick: (f: "origem" | "destino" | undefined, code: string) => void }) {
+function Reply({
+  reply,
+  updating,
+  onSend,
+  onPick,
+  onWatch,
+}: {
+  reply: AssistantReply;
+  updating: boolean;
+  onSend: (t: string) => void;
+  onPick: (f: "origem" | "destino" | undefined, code: string) => void;
+  onWatch: (draft: AssistantWatchDraft) => void;
+}) {
   const amb = reply.parsed.ambiguous[0];
   const searchingFresh = updating && reply.cards.length === 0;
+  const watchDraft = !searchingFresh ? buildAssistantAlertDraft(reply) : null;
   return (
     <div className="reply">
       {reply.summary && <p className="reply-summary">{reply.summary}</p>}
@@ -302,6 +320,17 @@ function Reply({ reply, updating, onSend, onPick }: { reply: AssistantReply; upd
       {!searchingFresh && reply.assumptions && <p className="muted reply-assumed">{reply.assumptions}</p>}
       {!searchingFresh && (
         <div className="reply-actions">
+          {watchDraft && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm reply-watch-btn"
+              onClick={() => onWatch(watchDraft)}
+              data-testid="assistant-watch-route-btn"
+            >
+              <TelegramIcon size={14} />
+              Vigiar esta rota no Telegram
+            </button>
+          )}
           {reply.link && (
             <Link className="btn btn-ghost btn-sm" href={reply.link.href}>
               {reply.link.label}

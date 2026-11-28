@@ -35,6 +35,7 @@ import {
 import { exploreUrl } from "./exploreUrl";
 import { SweetSpotsPanel } from "./SweetSpotsPanel";
 import { TelegramConnectSheet, TelegramTrigger } from "./TelegramConnect";
+import { readSavedMilheiro, saveUserMilheiro } from "./userMilheiro";
 import {
   awardEquivalent, groupOffersByDestination, type DestinationGroup,
   CABIN_LABELS,
@@ -588,9 +589,21 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
     }));
   }
 
+  useEffect(() => {
+    // Carrega o custo do milheiro salvo pelo viajante (Simulador/Gaveta) quando a URL não especificou outro.
+    if (searchParams.get("userCpmCostBrl") !== null) return;
+    const saved = readSavedMilheiro();
+    if (saved != null) {
+      setCpmDraft(String(saved));
+      setFilters((prev) => (prev.userCpmCostBrl == null ? { ...prev, userCpmCostBrl: saved } : prev));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function setPointCost(value: number | null) {
     setCpmDraft(value != null ? String(value) : "");
     setFilters((prev) => ({ ...prev, userCpmCostBrl: value }));
+    saveUserMilheiro(value);
   }
 
   function commitCpmDraft() {
@@ -1054,7 +1067,14 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
       {!!groups.length && view === "map" && <>
         <div className={`xp-split ${mobileMap ? "xp-mobile-map" : ""}`}>
           <div className="xp-destinations">{groups.map(g => <DestinationCard key={g.destination} group={g} pointCost={pointCost}
-            active={g.destination === active} onHighlight={() => setActive(g.destination)} onOpen={setSelectedItem}/>)}</div>
+            active={g.destination === active} onHighlight={() => setActive(g.destination)} onOpen={setSelectedItem}
+            onPlanPremium={spot => {
+              setFilters(prev => ({
+                ...prev,
+                cabin: spot.cabin,
+                destinations: [g.destination],
+              }));
+            }}/>)}</div>
           {showPriceMap ? <ExplorePriceMap groups={groups} active={active} onOpen={g => setSelectedItem(g.bestItem)} onSelect={code => {
             setActive(code);
             const card = document.getElementById("dest-" + code);
@@ -1261,11 +1281,17 @@ function OfferRow({ item, pointCost, onOpen }: { item: FareItem; pointCost: numb
 }
 
 
-function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen }: {
-  group: DestinationGroup; pointCost: number | null; active: boolean; onHighlight: () => void; onOpen: (item: FareItem) => void;
+function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onPlanPremium }: {
+  group: DestinationGroup;
+  pointCost: number | null;
+  active: boolean;
+  onHighlight: () => void;
+  onOpen: (item: FareItem) => void;
+  onPlanPremium: (spot: NonNullable<DestinationGroup["premiumSweetSpot"]>) => void;
 }) {
   const item = g.bestItem;
   const ref = g.referenceSweetSpot;
+  const premiumRef = g.premiumSweetSpot;
   return <article id={"dest-" + g.destination} className="xp-card" data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
     <header><div><small>{g.country}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
     <p className="xp-itinerary">{CABIN_LABELS[item.cabin]} · {stopsLabel(item.stops)} · {formatShortDate(item.departDate)}</p>
@@ -1281,8 +1307,14 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen }: {
     })}
     {g.bestCash && <div className="xp-fare"><small>Em dinheiro</small><strong>{formatBrl(g.bestCash.pricing.cashBrl,true)}</strong>
       <span>{[g.bestCash.flightNumbers[0],formatDuration(g.bestCash.durationMin),...(g.bestAward ? [g.bestCash.origin,CABIN_LABELS[g.bestCash.cabin],formatShortDate(g.bestCash.departDate)] : [])].filter(t => t && t !== "—").join(" · ")}</span></div>}
-    {/* cabine diferente da tarifa vira dica explícita ("Executiva em milhas"), não comparação direta */}
-    {ref && !g.bestAward && <p className="xp-ref">{ref.cabin === g.bestItem.cabin ? "Em milhas" : `${CABIN_LABELS[ref.cabin]} em milhas`}: {ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi · {ref.programName} · faixa típica</p>}
+    {/* Compara mesma cabine por padrão; referência de Executiva/Primeira aparece como ação própria */}
+    {ref && !g.bestAward && <p className="xp-ref">Em milhas ({CABIN_LABELS[ref.cabin]}): {ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi · {ref.programName} · faixa típica</p>}
+    {premiumRef && !g.bestAward && (
+      <button type="button" className="xp-ref-upgrade" onClick={() => onPlanPremium(premiumRef)}>
+        <span>Planejar {CABIN_LABELS[premiumRef.cabin]} com {premiumRef.programName} ({premiumRef.typicalMilesFrom.toLocaleString("pt-BR")}–{premiumRef.typicalMilesTo.toLocaleString("pt-BR")} mi)</span>
+        <span aria-hidden="true">→</span>
+      </button>
+    )}
     <footer><span>{g.datesCount} {g.datesCount === 1 ? "data disponível" : "datas disponíveis"}</span>
       <button onClick={() => onOpen(item)}>Explorar oferta →</button></footer>
   </article>;

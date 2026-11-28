@@ -1804,6 +1804,39 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .xp-card { background:linear-gradient(120deg,color-mix(in srgb,var(--xp-accent) 4%, var(--xp-panel)),var(--xp-panel) 56%); }
 .xp-card header h2 { margin-top:5px; }
 .xp-ref { background:color-mix(in srgb,var(--xp-accent) 5%,transparent); }
+.xp-card .xp-ref-upgrade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 11px;
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--xp-accent) 44%, var(--border));
+  background: color-mix(in srgb, var(--xp-accent) 8%, transparent);
+  color: var(--xp-accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.xp-card .xp-ref-upgrade:hover {
+  background: color-mix(in srgb, var(--xp-accent) 16%, transparent);
+  border-color: var(--xp-accent);
+}
+.tv-milheiro-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 2px;
+  font-size: 0.78rem;
+}
+.tv-milheiro-save .tv-ref-link {
+  min-height: 34px;
+}
 
 /* Mapas sob demanda (malha e preços) e origem padrão do monitor */
 .xp-map-loading { position:absolute; inset:0; display:grid; place-items:center; margin:0; color:var(--text-muted); font-size:.85rem; }

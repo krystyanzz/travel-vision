@@ -28,6 +28,7 @@ import {
   formatShortDate,
   simulateCpmForItem,
 } from "./exploreHelpers";
+import { MAX_MILHEIRO_BRL, MIN_MILHEIRO_BRL, useSavedMilheiro } from "./userMilheiro";
 
 interface Props {
   item: FareItem | null;
@@ -112,10 +113,12 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   /** Interrompe um envio quando o painel troca de oferta ou fecha no meio do caminho. */
   const alertRequestRef = useRef(0);
 
+  const { savedMilheiro, setSavedMilheiro } = useSavedMilheiro();
+
   const sliderMax = useMemo(() => {
-    const base = initialPointCost ?? (item ? defaultDrawerPointCost(item) : 95);
-    return Math.max(95, Math.ceil(base / 5) * 5);
-  }, [initialPointCost, item]);
+    const base = initialPointCost ?? savedMilheiro ?? (item ? defaultDrawerPointCost(item) : 95);
+    return Math.max(95, Math.min(MAX_MILHEIRO_BRL, Math.ceil(base / 5) * 5));
+  }, [initialPointCost, savedMilheiro, item]);
 
   const [pointCost, setPointCost] = useState<number>(20);
   const [alertFlow, setAlertFlow] = useState<AlertFlow>({ step: "idle" });
@@ -135,15 +138,17 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
     const base =
       initialPointCost != null && initialPointCost > 0
         ? initialPointCost
-        : defaultDrawerPointCost(item);
-    setPointCost(Math.min(sliderMax, Math.max(10, base)));
+        : savedMilheiro != null
+          ? savedMilheiro
+          : defaultDrawerPointCost(item);
+    setPointCost(Math.min(sliderMax, Math.max(MIN_MILHEIRO_BRL, base)));
     closeButtonRef.current?.focus();
 
     return () => {
       document.body.style.overflow = prevOverflow;
       returnFocusRef.current?.focus();
     };
-  }, [item, initialPointCost, sliderMax]);
+  }, [item, initialPointCost, savedMilheiro, sliderMax]);
 
   // Painel fechado ou outra oferta: um envio pendente para antes de criar a regra.
   useEffect(
@@ -372,6 +377,15 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             />
 
             <div className="tv-slider-presets">
+              {savedMilheiro != null ? (
+                <button
+                  type="button"
+                  className={`tv-pop-chip mono${Math.abs(pointCost - savedMilheiro) < 0.01 ? " is-active" : ""}`}
+                  onClick={() => setPointCost(savedMilheiro)}
+                >
+                  Meu milheiro ({formatBrl(savedMilheiro)})
+                </button>
+              ) : null}
               {programBenchmark != null ? (
                 <button
                   type="button"
@@ -391,6 +405,33 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                   {formatBrl(preset)}
                 </button>
               ))}
+            </div>
+
+            <div className="tv-milheiro-save">
+              {savedMilheiro != null && Math.abs(pointCost - savedMilheiro) < 0.01 ? (
+                <>
+                  <span className="muted">Usando seu milheiro salvo em todo o site.</span>
+                  <button
+                    type="button"
+                    className="tv-ref-link"
+                    onClick={() => {
+                      setSavedMilheiro(null);
+                      setPointCost(defaultDrawerPointCost(item));
+                    }}
+                  >
+                    Restaurar referência
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="tv-ref-link"
+                  onClick={() => setSavedMilheiro(pointCost)}
+                  data-testid="drawer-save-milheiro"
+                >
+                  Salvar {formatBrl(pointCost)} como meu milheiro no site
+                </button>
+              )}
             </div>
 
             {isAward ? (
