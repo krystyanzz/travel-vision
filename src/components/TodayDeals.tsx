@@ -4,7 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fetchExplore } from "@/lib/exploreApi";
 import { localCivilDate } from "./format";
-import { pickTodayDeals, todayDealsEmptyMessage, todayDealsExploreHref, type TodayDealCard } from "./todayDealsHelpers";
+import {
+  pickTodayDeals,
+  todayDealsEmptyMessage,
+  todayDealsExploreHref,
+  todayDealsSummary,
+  type TodayDealCard,
+} from "./todayDealsHelpers";
 
 const LAST_ORIGIN = "tv:origem";
 const SKELETON_CARDS = 3;
@@ -50,7 +56,8 @@ export function TodayDeals() {
       .then(outcome => {
         if (controller.signal.aborted) return;
         if (!outcome.ok) return setState({ status: "error", origin });
-        const cards = pickTodayDeals(outcome.data.items, { today: localCivilDate(), origin });
+        const now = new Date();
+        const cards = pickTodayDeals(outcome.data.items, { today: localCivilDate(now), now, origin });
         setState({ status: "ready", origin, cards });
       })
       .catch((error: unknown) => {
@@ -77,10 +84,18 @@ export function TodayDeals() {
           </Link>
         </div>
 
-        <div className="today-deals-body" aria-live="polite" aria-busy={state.status === "loading"}>
+        {/* Só um resumo é anunciado; a grade de links não é lida inteira quando a busca termina. */}
+        <p className="visually-hidden" aria-live="polite">
+          {state.status === "loading"
+            ? "Carregando ofertas…"
+            : state.status === "ready"
+              ? todayDealsSummary(state.cards.length)
+              : ""}
+        </p>
+
+        <div className="today-deals-body" aria-busy={state.status === "loading"}>
           {state.status === "loading" && (
             <>
-              <p className="visually-hidden">Carregando ofertas…</p>
               <ul className="today-deals-grid" aria-hidden="true">
                 {Array.from({ length: SKELETON_CARDS }, (_, i) => (
                   <li key={i} className="today-deals-card today-deals-skeleton">

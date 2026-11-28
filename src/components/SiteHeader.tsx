@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { CURATED_PROMOTIONS } from "@/core/promotions";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
+import { isCurrentNavLink, needsFullNavigation } from "./siteHeaderNav";
 
 // "Promoções" só entra no menu quando há campanha oficial cadastrada: item de menu nunca leva a uma tela vazia.
 const LINKS = [
@@ -32,9 +33,14 @@ export function SiteHeader() {
     window.addEventListener("scroll", sync, { passive: true });
     return () => window.removeEventListener("scroll", sync);
   }, []);
-  const links = LINKS.map(link => (
-    <Link key={link.href} href={link.href} onClick={() => setMenu(false)} aria-current={!link.href.includes("?") && path.startsWith(link.href) ? "page" : undefined}>{link.label}</Link>
-  ));
+  const links = LINKS.map(link =>
+    needsFullNavigation(link.href, path) ? (
+      // mesma página com outra query: <a> comum para recarregar e abrir o painel pedido
+      <a key={link.href} href={link.href}>{link.label}</a>
+    ) : (
+      <Link key={link.href} href={link.href} onClick={() => setMenu(false)} aria-current={isCurrentNavLink(link.href, path) ? "page" : undefined}>{link.label}</Link>
+    ),
+  );
   return (
     <header className={`site-header${path === "/" && !scrolled ? " at-home-top" : ""}`}>
       <div className="container site-header-inner">

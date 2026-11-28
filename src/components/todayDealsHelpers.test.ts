@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { FareItem, NormalizedCashFare } from "@/core/contracts";
 import { DealScoringEngine } from "@/core/cpm/engine";
-import { pickTodayDeals, todayDealsEmptyMessage, todayDealsExploreHref, TODAY_DEALS_MAX } from "./todayDealsHelpers";
+import {
+  pickTodayDeals,
+  todayDealsEmptyMessage,
+  todayDealsExploreHref,
+  todayDealsSummary,
+  TODAY_DEALS_MAX,
+  TODAY_DEALS_MAX_AGE_HOURS,
+} from "./todayDealsHelpers";
 
 const TODAY = "2026-11-27";
 const now = new Date(`${TODAY}T12:00:00Z`);
@@ -26,7 +33,7 @@ const baseCashFare: NormalizedCashFare = {
 };
 
 let nextId = 1;
-function cash(overrides: Partial<FareItem> & { cashBrl?: number } = {}): FareItem {
+function cash(overrides: Partial<FareItem> & { cashBrl?: number | null } = {}): FareItem {
   const { cashBrl = 3200, ...rest } = overrides;
   const scoring = engine.evaluate({ fare: baseCashFare });
   return {
@@ -69,7 +76,7 @@ describe("pickTodayDeals", () => {
       cash({ destination: "FOR", cashBrl: 980 }),
       cash({ destination: "POA", cashBrl: 540 }),
     ];
-    const cards = pickTodayDeals(items, { today: TODAY });
+    const cards = pickTodayDeals(items, { today: TODAY, now });
     expect(TODAY_DEALS_MAX).toBe(6);
     expect(cards).toHaveLength(6);
     expect(cards.map(c => c.destination)).toEqual(["POA", "SSA", "REC", "FOR", "MIA", "LIS"]);
@@ -83,14 +90,16 @@ describe("pickTodayDeals", () => {
       cash({ destination: "LIS", cashBrl: 900, departDate: "2026-11-26" }),
       cash({ destination: "MIA", cashBrl: 1200, origin: "GIG" }),
       award({ destination: "MAD", miles: 60000 }),
+      cash({ destination: "REC", cashBrl: null }),
+      cash({ destination: "FOR", cashBrl: 0 }),
       cash({ destination: "SSA", cashBrl: 700, departDate: TODAY }),
     ];
-    expect(pickTodayDeals(items, { today: TODAY, origin: "GRU" }).map(c => c.destination)).toEqual(["SSA"]);
-    expect(pickTodayDeals(items, { today: TODAY }).map(c => c.destination)).toEqual(["SSA", "MIA"]);
+    expect(pickTodayDeals(items, { today: TODAY, now, origin: "GRU" }).map(c => c.destination)).toEqual(["SSA"]);
+    expect(pickTodayDeals(items, { today: TODAY, now }).map(c => c.destination)).toEqual(["SSA", "MIA"]);
   });
 
   it("builds pt-BR labels for city, price, date and route", () => {
-    const [card] = pickTodayDeals([cash({ destination: "LIS", cashBrl: 3150.4, departDate: "2027-03-10" })], { today: TODAY });
+    const [card] = pickTodayDeals([cash({ destination: "LIS", cashBrl: 3150.4, departDate: "2027-03-10" })], { today: TODAY, now });
     expect(card).toMatchObject({
       city: "Lisboa",
       country: "Portugal",
@@ -101,39 +110,74 @@ describe("pickTodayDeals", () => {
       isSynthetic: false,
     });
     expect(card.priceLabel.replace(/\s/g, " ")).toBe("R$ 3.150");
-    expect(card.dateLabel).toBe("10 mar 2027");
+    expect(card.dateLabel).toBe("10 de mar 2027");
 
     const [sameYear] = pickTodayDeals(
       [cash({ destination: "SSA", departDate: "2026-12-05", returnDate: "2026-12-12" })],
-      { today: TODAY },
+      { today: TODAY, now },
     );
-    expect(sameYear.dateLabel).toBe("05 dez – 12 dez");
+    expect(sameYear.dateLabel).toBe("05 de dez – 12 de dez");
     expect(sameYear.tripLabel).toBe("ida e volta");
   });
 
   it("labels the miles reference as a typical range, like the Explorar card", () => {
-    const [lis] = pickTodayDeals([cash({ destination: "LIS" })], { today: TODAY });
+    const [lis] = pickTodayDeals([cash({ destination: "LIS" })], { today: TODAY, now });
     expect(lis.milesLabel).toMatch(/^Em milhas: [\d.]+–[\d.]+ mi · .+ · faixa típica$/);
 
     // sem faixa cadastrada para o trecho: nada de número inventado
-    const [ssa] = pickTodayDeals([cash({ origin: "VIX", destination: "SSA" })], { today: TODAY });
+    const [ssa] = pickTodayDeals([cash({ origin: "VIX", destination: "SSA" })], { today: TODAY, now });
     expect(ssa.milesLabel).toBeNull();
   });
 
   it("names the cabin when the reference is for a different cabin than the fare", () => {
     // GRU → MAD só tem faixa de Executiva cadastrada (Iberia)
-    const [mad] = pickTodayDeals([cash({ destination: "MAD", cabin: "economy" })], { today: TODAY });
-    expect(mad.milesLabel ?? "").toMatch(/^(Em milhas|Executiva em milhas): /);
+    const [mad] = pickTodayDeals([cash({ destination: "MAD", cabin: "economy" })], { today: TODAY, now });
+    expect(mad.milesLabel).toMatch(/^Executiva em milhas: [\d.]+–[\d.]+ mi · Iberia.* · faixa típica$/);
   });
 
   it("shows a found award on the same route instead of the typical range", () => {
     const items = [cash({ destination: "LIS", cashBrl: 3200 }), award({ destination: "LIS", miles: 45000 })];
-    const [lis] = pickTodayDeals(items, { today: TODAY });
+    const [lis] = pickTodayDeals(items, { today: TODAY, now });
     expect(lis.milesLabel).toBe("Em milhas: 45.000 milhas + taxas · Smiles");
   });
 
+  it("ignores a found award from another date or trip type and falls back to the typical range", () => {
+    const otherDay = [
+      cash({ destination: "LIS", departDate: "2027-03-10" }),
+      award({ destination: "LIS", departDate: "2027-02-02", miles: 45000 }),
+    ];
+    const [lis] = pickTodayDeals(otherDay, { today: TODAY, now });
+    expect(lis.dateLabel).toBe("10 de mar 2027");
+    expect(lis.milesLabel).not.toContain("45.000");
+    expect(lis.milesLabel).toMatch(/· faixa típica$/);
+
+    // só ida (resgate) contra ida e volta (tarifa) na mesma data de ida: não é a mesma viagem
+    const otherTrip = [
+      cash({ destination: "LIS", departDate: "2027-03-10", returnDate: "2027-03-20" }),
+      award({ destination: "LIS", departDate: "2027-03-10", miles: 45000 }),
+    ];
+    const [roundTrip] = pickTodayDeals(otherTrip, { today: TODAY, now });
+    expect(roundTrip.milesLabel).not.toContain("45.000");
+  });
+
+  it("marks the typical range as one-way when the card is a round trip", () => {
+    const [lis] = pickTodayDeals([cash({ destination: "LIS", returnDate: "2027-03-20" })], { today: TODAY, now });
+    expect(lis.tripLabel).toBe("ida e volta");
+    expect(lis.milesLabel).toMatch(/· faixa típica \(só ida\)$/);
+  });
+
+  it("leaves out fares observed too long ago to be called today's deals", () => {
+    const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+    const items = [
+      cash({ destination: "LIS", cashBrl: 900, observedAt: hoursAgo(TODAY_DEALS_MAX_AGE_HOURS + 1) }),
+      cash({ destination: "MIA", cashBrl: 1500, observedAt: hoursAgo(TODAY_DEALS_MAX_AGE_HOURS - 1) }),
+      cash({ destination: "MAD", cashBrl: 800, observedAt: "not-a-date" }),
+    ];
+    expect(pickTodayDeals(items, { today: TODAY, now }).map(c => c.destination)).toEqual(["MIA"]);
+  });
+
   it("flags demo data so the card can say so", () => {
-    const [card] = pickTodayDeals([cash({ isSynthetic: true, availability: "mock" })], { today: TODAY });
+    const [card] = pickTodayDeals([cash({ isSynthetic: true, availability: "mock" })], { today: TODAY, now });
     expect(card.isSynthetic).toBe(true);
   });
 });
@@ -142,6 +186,12 @@ describe("today deals copy", () => {
   it("explains the empty state with the remembered origin", () => {
     expect(todayDealsEmptyMessage("VIX")).toBe("Ainda sem ofertas saindo de Vitória (VIX) — veja o Explorar.");
     expect(todayDealsEmptyMessage(null)).toBe("Ainda sem ofertas por aqui — veja o Explorar.");
+  });
+
+  it("summarizes the loaded cards for screen readers", () => {
+    expect(todayDealsSummary(0)).toBe("Nenhuma oferta encontrada.");
+    expect(todayDealsSummary(1)).toBe("1 oferta carregada.");
+    expect(todayDealsSummary(6)).toBe("6 ofertas carregadas.");
   });
 
   it("links to the Explorar filtered by the remembered origin", () => {
