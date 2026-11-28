@@ -6,8 +6,8 @@
 import type { Cabin, FareItem, ParsedAlertDraft, Verdict } from "@/core/contracts";
 import { breakEvenMiles } from "@/core/cpm/breakEven";
 import { verdictLabelPtBr } from "@/core/cpm/engine";
-import { SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
-import { CABIN_LABELS } from "./exploreHelpers";
+import { estimateSweetSpotCost, SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
+import { CABIN_LABELS, defaultPointCostForItem } from "./exploreHelpers";
 
 const brlWhole = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const brlCents = new Intl.NumberFormat("pt-BR", {
@@ -73,6 +73,18 @@ export function findRouteReference(
   const sameCabin = onRoute.find(spot => spot.cabin === fare.cabin);
   if (sameCabin) return { spot: sameCabin, sameCabin: true };
   return onRoute[0] ? { spot: onRoute[0], sameCabin: false } : null;
+}
+
+/**
+ * Milheiro inicial do painel. Tarifa em dinheiro com faixa da mesma cabine usa o milheiro de referência
+ * do programa da faixa (o mesmo da busca e do assistente), para a mesma tarifa não mostrar tetos diferentes.
+ */
+export function defaultDrawerPointCost(item: FareItem, catalog: readonly SweetSpot[] = SWEET_SPOTS): number {
+  if (item.kind !== "award") {
+    const ref = findRouteReference(item, catalog);
+    if (ref?.sameCabin) return estimateSweetSpotCost(ref.spot, null).cpmBrl;
+  }
+  return defaultPointCostForItem(item);
 }
 
 // ---------------------------------------------------------------------------

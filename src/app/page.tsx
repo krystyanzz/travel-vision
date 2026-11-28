@@ -5,7 +5,12 @@ import { HeroAircraft } from "@/components/HeroAircraft";
 import { QuickSearch } from "@/components/QuickSearch";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import { TodayDeals } from "@/components/TodayDeals";
+import { metroOriginsFrom } from "@/components/exploreState";
+import { METRO_AREAS } from "@/core/airportsDb";
 import { CURATED_PROMOTIONS } from "@/core/promotions";
+
+// Montado no servidor: o navegador recebe só "SAO → GRU" etc., não a base de aeroportos.
+const METRO_ORIGINS = metroOriginsFrom(METRO_AREAS);
 
 const PROMOTIONS_CARD = {
   tag: "Promoções",
@@ -72,7 +77,7 @@ export default function Home() {
         </div>
       </section>
 
-      <TodayDeals />
+      <TodayDeals metroOrigins={METRO_ORIGINS} />
 
       <section className="section">
         <div className="container">

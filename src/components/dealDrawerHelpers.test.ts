@@ -5,6 +5,7 @@ import {
   alertSaveErrorMessage,
   buildBreakEvenView,
   buildExploreAlertDraft,
+  defaultDrawerPointCost,
   describeAlertDraft,
   findRouteReference,
   telegramLinkErrorMessage,
@@ -412,5 +413,16 @@ describe("mensagens depois de confirmar", () => {
   it("data local de hoje no formato civil", () => {
     expect(toLocalCivilDate(new Date(2026, 10, 27, 12, 0, 0))).toBe(TODAY);
     expect(toLocalCivilDate(new Date(2026, 0, 5, 23, 59, 0))).toBe("2026-01-05");
+  });
+});
+
+describe("milheiro inicial do detalhe da oferta", () => {
+  it("tarifa em dinheiro com faixa da mesma cabine usa o milheiro de referência do programa, como a busca e o assistente", () => {
+    // TAP: benchmark R$ 42 (src/core/cpm/benchmarks.ts) — o mesmo número que aparece na busca e no chat
+    expect(defaultDrawerPointCost(cashFare(), CATALOG)).toBe(42);
+  });
+
+  it("sem faixa da mesma cabine mantém o padrão anterior", () => {
+    expect(defaultDrawerPointCost(cashFare({ cabin: "premium_economy", cpm: { referenceCostBrl: null } } as unknown as Partial<FareItem>), [BUSINESS_REF])).toBe(25);
   });
 });

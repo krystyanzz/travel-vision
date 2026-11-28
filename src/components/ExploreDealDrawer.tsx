@@ -13,6 +13,7 @@ import {
 import {
   alertSaveErrorMessage,
   buildBreakEvenView,
+  defaultDrawerPointCost,
   buildExploreAlertDraft,
   describeAlertDraft,
   telegramLinkErrorMessage,
@@ -21,7 +22,6 @@ import {
 } from "./dealDrawerHelpers";
 import {
   CABIN_LABELS,
-  defaultPointCostForItem,
   formatBrl,
   formatDuration,
   formatMiles,
@@ -113,7 +113,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   const alertRequestRef = useRef(0);
 
   const sliderMax = useMemo(() => {
-    const base = initialPointCost ?? (item ? defaultPointCostForItem(item) : 95);
+    const base = initialPointCost ?? (item ? defaultDrawerPointCost(item) : 95);
     return Math.max(95, Math.ceil(base / 5) * 5);
   }, [initialPointCost, item]);
 
@@ -135,7 +135,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
     const base =
       initialPointCost != null && initialPointCost > 0
         ? initialPointCost
-        : defaultPointCostForItem(item);
+        : defaultDrawerPointCost(item);
     setPointCost(Math.min(sliderMax, Math.max(10, base)));
     closeButtonRef.current?.focus();
 

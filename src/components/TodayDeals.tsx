@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fetchExplore } from "@/lib/exploreApi";
+import { defaultMonitorOrigin, readRememberedOrigin, type MetroOrigins } from "./exploreState";
 import { localCivilDate } from "./format";
 import {
   pickTodayDeals,
@@ -12,7 +13,6 @@ import {
   type TodayDealCard,
 } from "./todayDealsHelpers";
 
-const LAST_ORIGIN = "tv:origem";
 const SKELETON_CARDS = 3;
 
 type State =
@@ -20,23 +20,21 @@ type State =
   | { status: "ready"; origin: string | null; cards: TodayDealCard[] }
   | { status: "error"; origin: string | null };
 
-/** Origem lembrada pela busca (mesma chave de useHomeAirport); só lida no navegador, dentro de efeito. */
-function rememberedOrigin(): string | null {
-  try {
-    const code = localStorage.getItem(LAST_ORIGIN);
-    return code && /^[A-Z]{3}$/.test(code) ? code : null;
-  } catch {
-    return null;
-  }
+/**
+ * Origem lembrada pela busca (mesma chave de useHomeAirport), só lida no navegador, dentro de efeito.
+ * Código de cidade (SAO, RIO, BHZ) vira o aeroporto principal: /api/explore só aceita aeroporto.
+ */
+function rememberedOrigin(metros: MetroOrigins): string | null {
+  return defaultMonitorOrigin({ urlOrigins: null, remembered: readRememberedOrigin(), metros })?.airport ?? null;
 }
 
-export function TodayDeals() {
+export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
   const [state, setState] = useState<State>({ status: "loading", origin: null });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    const origin = rememberedOrigin();
+    const origin = rememberedOrigin(metroOrigins);
     setState({ status: "loading", origin });
     fetchExplore(
       {
@@ -65,7 +63,7 @@ export function TodayDeals() {
         setState({ status: "error", origin });
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, metroOrigins]);
 
   const retry = useCallback(() => setAttempt(n => n + 1), []);
   const exploreHref = todayDealsExploreHref(state.origin);
