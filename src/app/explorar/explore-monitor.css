@@ -1618,3 +1618,6 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .xp-globe-loading p { margin:0; font-size:.85rem; }
 .tv-origin-hint { color:var(--text-muted); font-size:.75rem; }
 .xp-retry-btn { min-height:44px; }
+.xp-map-error { display:grid; place-content:center; justify-items:center; gap:12px; padding:16px; text-align:center; color:var(--text); }
+.xp-map-error p { margin:0; max-width:40ch; }
+.xp-map-error .btn { min-height:44px; }

@@ -9,6 +9,8 @@ import {
   rangeFitSentence,
   readSimulatorScenario,
   reviewedLabel,
+  scenarioCpm,
+  scenarioSearchParams,
   scenarioTitle,
   type SimulatorScenario,
 } from "@/components/simulatorScenario";
@@ -24,7 +26,15 @@ function num(s: string): number {
   return parseDecimalInput(s) ?? 0;
 }
 
-function NumField(props: { id: string; label: string; value: string; onChange: (v: string) => void; suffix?: string; invalid?: boolean }) {
+function NumField(props: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  suffix?: string;
+  invalid?: boolean;
+}) {
   return (
     <div className="field">
       <label htmlFor={props.id}>
@@ -40,6 +50,7 @@ function NumField(props: { id: string; label: string; value: string; onChange: (
         aria-invalid={props.invalid || undefined}
         aria-describedby={props.invalid ? "c-missing" : undefined}
         onChange={(e) => props.onChange(e.target.value)}
+        onBlur={props.onBlur}
       />
     </div>
   );
@@ -61,7 +72,8 @@ const VERDICT_REFERENCE: Record<keyof typeof VERDICT, string> = {
 /** Lê o cenário da URL (?programa=&milhas=&taxas=&ref=&milheiro=); a página envolve em <Suspense>. */
 export function SimulatorFromUrl() {
   const params = useSearchParams();
-  const query = params.toString();
+  // só os parâmetros do cenário: um utm_ ou outro extra na URL não apaga o que foi digitado
+  const query = scenarioSearchParams(params).toString();
   const scenario = useMemo(() => readSimulatorScenario(new URLSearchParams(query)), [query]);
   // outro cenário pela URL recomeça os campos com os valores novos
   return <SimulatorClient key={query} scenario={scenario} />;
@@ -96,6 +108,8 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
   const reference = scenario?.reference ?? null;
   const fromReference = reference !== null || scenario?.miles != null;
   const [cash, setCash] = useState(fromReference ? "" : "3200");
+  // o preço começa vazio no cenário de referência: só marca erro depois que o cliente mexer no campo
+  const [cashTouched, setCashTouched] = useState(false);
   const [miles, setMiles] = useState(() => {
     const value = scenario?.miles ?? reference?.typicalMilesFrom;
     return value != null ? String(value) : "70000";
@@ -104,8 +118,12 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
     const value = scenario?.taxesBrl ?? reference?.estimatedTaxesBrl;
     return value != null ? toDecimalInput(value) : "280";
   });
-  const [myCost, setMyCost] = useState<string | null>(scenario?.cpmBrl != null ? toDecimalInput(scenario.cpmBrl) : null);
+  // Milheiro do cenário: o do cliente (veio no link) ou o de referência do programa, o mesmo do
+  // cartão no Explorar. Sem nenhum dos dois, vale a simulação de transferência logo abaixo.
+  const cpmFromScenario = scenario ? scenarioCpm(scenario) : null;
+  const [myCost, setMyCost] = useState<string | null>(cpmFromScenario ? toDecimalInput(cpmFromScenario.cpmBrl) : null);
   const myCostValue = myCost ?? toDecimalInput(transfer?.costPerThousand ?? 20);
+  const myCostIsBenchmark = cpmFromScenario?.basis === "benchmark" && myCost === toDecimalInput(cpmFromScenario.cpmBrl);
   // Milhas x dinheiro: sem passagem, milhas e taxas válidas não existe veredito (nada de "economia" com campo vazio)
   const cmpInput = { cash: parseDecimalInput(cash), miles: parseDecimalInput(miles), taxes: parseDecimalInput(taxes), myCost: parseDecimalInput(myCostValue) };
   const cmp =
@@ -119,7 +137,8 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
     myCost: cmpInput.myCost === null,
   };
   const cmpMissing = [
-    cmpInvalid.cash && (fromReference ? "o preço em dinheiro da mesma viagem (mesma cabine, só ida)" : "o valor da passagem"),
+    cmpInvalid.cash &&
+      (fromReference ? "o preço em dinheiro da mesma viagem (mesma cabine, só ida, por passageiro)" : "o valor da passagem"),
     cmpInvalid.miles && "as milhas do resgate",
     cmpInvalid.taxes && "as taxas (use 0 se não houver)",
     cmpInvalid.myCost && "o seu custo do milheiro (use 0 se ganhou as milhas)",
@@ -238,7 +257,7 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
           <strong id="c-scenario-title">{scenarioTitle(scenario)}</strong>
           {reference ? (
             <span className="muted">
-              {CABIN_LABEL[reference.cabin]} · {reference.corridor.label} · só ida · taxas estimadas ≈ {brl(reference.estimatedTaxesBrl)}
+              {CABIN_LABEL[reference.cabin]} · {reference.corridor.label} · só ida · por passageiro · taxas estimadas ≈ {brl(reference.estimatedTaxesBrl)}
               {reviewed ? ` · tabela revisada em ${reviewed}` : ""}
             </span>
           ) : null}
@@ -266,8 +285,12 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
           label={fromReference ? "Preço em dinheiro da mesma viagem" : "Passagem paga"}
           suffix="R$"
           value={cash}
-          onChange={setCash}
-          invalid={cmpInvalid.cash}
+          onChange={(v) => {
+            setCash(v);
+            setCashTouched(true);
+          }}
+          onBlur={() => setCashTouched(true)}
+          invalid={cmpInvalid.cash && (!fromReference || cashTouched)}
         />
         <NumField id="c-miles" label="Milhas do resgate" value={miles} onChange={setMiles} invalid={cmpInvalid.miles} />
         <NumField id="c-tax" label="Taxas do resgate" suffix="R$" value={taxes} onChange={setTaxes} invalid={cmpInvalid.taxes} />
@@ -276,6 +299,12 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
       {scenario && myCost === null ? (
         <p className="muted" style={{ marginTop: "var(--space-3)", fontSize: "0.85rem" }}>
           O custo do milheiro veio da simulação de transferência logo abaixo; troque pelo seu, se for outro.
+        </p>
+      ) : null}
+      {myCostIsBenchmark ? (
+        <p className="muted" style={{ marginTop: "var(--space-3)", fontSize: "0.85rem" }}>
+          Custo do milheiro de referência do programa (estimativa, o mesmo usado na referência do Explorar). Troque pelo
+          que você paga nas suas milhas para um resultado do seu caso.
         </p>
       ) : null}
       {cmp ? (

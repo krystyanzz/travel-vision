@@ -3,25 +3,50 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { readRememberedOrigin, routeMapErrorMessage, routeMapOriginParam } from "@/components/exploreState";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from "react";
+import {
+  readRememberedOrigin,
+  routeMapDefaultOrigin,
+  routeMapErrorMessage,
+  routeMapOriginParam,
+  routeMapRecoveryOrigin,
+  type MetroOrigins,
+} from "@/components/exploreState";
 import { duration } from "@/components/format";
-import type { GlobePoint } from "@/components/RouteGlobe";
+import type { GlobePoint, RouteGlobe as RouteGlobeComponent } from "@/components/RouteGlobe";
 import type { AirportInfo } from "@/core/airportsDb";
 import type { RouteMapResult } from "@/core/routes/registry";
 
+/** O pedaço do globo não baixou (rede instável ou aba aberta durante uma atualização do site). */
+function RouteGlobeUnavailable() {
+  return (
+    <div className="globe-wrap xp-globe-loading xp-map-error" role="alert">
+      <p>Não foi possível carregar o mapa. A lista de destinos continua funcionando.</p>
+      <button type="button" className="btn btn-secondary xp-retry-btn" onClick={() => window.location.reload()}>
+        Recarregar a página
+      </button>
+    </div>
+  );
+}
+
 // d3-geo + world-atlas só baixam quando a malha é aberta; o globo é desenhado só no navegador.
 const loadRouteGlobe = () => import("@/components/RouteGlobe");
-const RouteGlobe = dynamic(() => loadRouteGlobe().then((m) => m.RouteGlobe), {
-  ssr: false,
-  loading: () => (
-    <div className="globe-wrap xp-globe-loading">
-      <p className="muted" role="status">
-        Carregando mapa…
-      </p>
-    </div>
-  ),
-});
+const RouteGlobe = dynamic(
+  () =>
+    loadRouteGlobe()
+      .then((m): ComponentType<ComponentProps<typeof RouteGlobeComponent>> => m.RouteGlobe)
+      .catch(() => RouteGlobeUnavailable),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="globe-wrap xp-globe-loading">
+        <p className="muted" role="status">
+          Carregando mapa…
+        </p>
+      </div>
+    ),
+  },
+);
 
 /** Sem ?de= e sem origem buscada antes, a malha abre em Vitória (comportamento anterior). */
 const FALLBACK_MAP_ORIGIN = "VIX";
@@ -157,10 +182,16 @@ function AirportPicker({ value, onPick }: { value: string; onPick: (iata: string
   );
 }
 
-export function RouteMapClient() {
+export function RouteMapClient({ metroOrigins }: { metroOrigins: MetroOrigins }) {
   const params = useSearchParams();
   // ?de=GRU vem dos hubs da Home e da busca; sem ele, a origem sai da última busca (lida em efeito)
   const [origin, setOrigin] = useState<string | null>(() => routeMapOriginParam(params.get("de")));
+  // origem tirada da memória do navegador (não escolhida pelo cliente nesta tela)
+  const originFromMemoryRef = useRef(false);
+  const pickOrigin = (iata: string) => {
+    originFromMemoryRef.current = false;
+    setOrigin(iata);
+  };
   // ?conexoes=1 vem do "veja as conexões" da busca: quem sai do interior precisa ver as conexões já ligadas
   const [connections, setConnections] = useState(params.get("conexoes") === "1");
   const [data, setData] = useState<RouteMapResult | null>(null);
@@ -175,7 +206,12 @@ export function RouteMapClient() {
   // Este componente só monta quando a seção abre: já baixa o globo junto com as rotas
   useEffect(() => {
     loadRouteGlobe().catch(() => {});
-    if (origin === null) setOrigin(readRememberedOrigin() ?? FALLBACK_MAP_ORIGIN);
+    if (origin === null) {
+      // SAO/RIO/BHZ (código de cidade) vira o aeroporto principal: a malha só conhece aeroportos
+      const remembered = readRememberedOrigin();
+      originFromMemoryRef.current = remembered !== null;
+      setOrigin(routeMapDefaultOrigin(remembered, metroOrigins, FALLBACK_MAP_ORIGIN));
+    }
     // só na abertura da seção
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -194,6 +230,18 @@ export function RouteMapClient() {
         if (controller.signal.aborted) return;
         if (body) {
           setData(body);
+          return;
+        }
+        const recovery = routeMapRecoveryOrigin({
+          status: res.status,
+          origin,
+          fromMemory: originFromMemoryRef.current,
+          fallback: FALLBACK_MAP_ORIGIN,
+        });
+        if (recovery) {
+          // código lembrado que a malha não conhece: abre no padrão em vez de culpar o cliente
+          originFromMemoryRef.current = false;
+          setOrigin(recovery);
           return;
         }
         const retryAfter = res.headers.get("Retry-After");
@@ -246,7 +294,7 @@ export function RouteMapClient() {
   return (
     <div className="map-layout">
       <aside className="card map-panel" aria-label="Filtros do mapa">
-        <AirportPicker value={origin ?? ""} onPick={(iata) => setOrigin(iata)} />
+        <AirportPicker value={origin ?? ""} onPick={pickOrigin} />
 
         {data && (
           <div className="map-stats">
@@ -371,7 +419,7 @@ export function RouteMapClient() {
                 <Link className="btn btn-primary btn-sm" href={`/busca?de=${data.origin.iata}&para=${sel.iata}`}>
                   Ver preços
                 </Link>
-                <button className="btn btn-ghost btn-sm" type="button" onClick={() => setOrigin(sel.iata)}>
+                <button className="btn btn-ghost btn-sm" type="button" onClick={() => pickOrigin(sel.iata)}>
                   Explorar a partir de {sel.iata}
                 </button>
               </div>

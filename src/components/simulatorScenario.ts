@@ -1,6 +1,6 @@
 import type { BreakEven } from "@/core/cpm/breakEven";
 import { PROGRAMS } from "@/core/miles/programs";
-import { SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
+import { estimateSweetSpotCost, SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
 
 // Cenário do Simulador vindo de uma referência (faixa típica) do Explorar, via query string.
 // Referência é tabela para planejar, nunca disponibilidade: o texto fica sempre no condicional.
@@ -69,6 +69,31 @@ export function readSimulatorScenario(params: { get(name: string): string | null
   const reference = findReference(params.get("ref")?.trim() || null, programId, milesValue);
   if (!reference && milesValue === null && taxesBrl === null && cpmBrl === null) return null;
   return { reference, programLabel: programLabelFor(programId, reference), miles: milesValue, taxesBrl, cpmBrl };
+}
+
+const SCENARIO_KEYS = ["programa", "milhas", "taxas", "milheiro", "ref"] as const;
+
+/**
+ * Só os parâmetros do cenário, em ordem fixa (repetido = 1º valor). Serve de chave do formulário:
+ * um utm_ ou outro extra na URL não recomeça os campos que o cliente já digitou.
+ */
+export function scenarioSearchParams(params: { get(name: string): string | null }): URLSearchParams {
+  const out = new URLSearchParams();
+  for (const key of SCENARIO_KEYS) {
+    const value = params.get(key);
+    if (value !== null) out.set(key, value);
+  }
+  return out;
+}
+
+/**
+ * Milheiro do cenário: o do cliente, quando veio no link; sem ele, o milheiro de referência do
+ * programa (o mesmo que o cartão do Explorar usou). Sem referência, `null` (nada inventado).
+ */
+export function scenarioCpm(s: SimulatorScenario): { cpmBrl: number; basis: "user" | "benchmark" } | null {
+  if (s.cpmBrl !== null) return { cpmBrl: s.cpmBrl, basis: "user" };
+  if (s.reference) return { cpmBrl: estimateSweetSpotCost(s.reference, null).cpmBrl, basis: "benchmark" };
+  return null;
 }
 
 /** "Cenário da referência <programa> · faixa típica <de>–<até> milhas" (sem referência, não inventa faixa). */

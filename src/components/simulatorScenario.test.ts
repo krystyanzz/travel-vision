@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { breakEvenMiles } from "@/core/cpm/breakEven";
-import { SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
+import { estimateSweetSpotCost, SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
 import {
   breakEvenSentence,
   rangeFit,
   rangeFitSentence,
   readSimulatorScenario,
   reviewedLabel,
+  scenarioCpm,
+  scenarioSearchParams,
   scenarioTitle,
   simulatorHref,
 } from "./simulatorScenario";
@@ -140,5 +142,45 @@ describe("faixa típica diante do ponto de equilíbrio", () => {
     // taxas acima do preço: a frase do equilíbrio já diz tudo
     expect(rangeFitSentence(range, { kind: "never" })).toBeNull();
     expect(rangeFitSentence(range, null)).toBeNull();
+  });
+});
+
+const query = (href: string) => params(href.split("?")[1] ?? "");
+
+describe("chave do cenário (só os parâmetros do Simulador)", () => {
+  it("o link gerado vira o mesmo cenário depois de filtrado", () => {
+    const href = simulatorHref(iberia, 18);
+    expect(readSimulatorScenario(scenarioSearchParams(query(href)))).toEqual(readSimulatorScenario(query(href)));
+  });
+
+  it("extras da URL não mudam a chave (o que foi digitado não se perde)", () => {
+    const plain = scenarioSearchParams(params("programa=avios&milhas=42500&taxas=1500")).toString();
+    const withUtm = scenarioSearchParams(params("utm_source=newsletter&taxas=1500&milhas=42500&programa=avios")).toString();
+    expect(withUtm).toBe(plain);
+  });
+
+  it("parâmetro repetido usa o primeiro valor", () => {
+    expect(scenarioSearchParams(params("milhas=42500&milhas=1&taxas=1500")).toString()).toBe("milhas=42500&taxas=1500");
+  });
+
+  it("sem parâmetros, nada de cenário", () => {
+    expect(scenarioSearchParams(params("")).toString()).toBe("");
+    expect(readSimulatorScenario(scenarioSearchParams(params("")))).toBeNull();
+  });
+});
+
+describe("milheiro usado no cenário", () => {
+  it("o do cliente, quando veio no link", () => {
+    const scenario = readSimulatorScenario(query(simulatorHref(iberia, 18)));
+    expect(scenario && scenarioCpm(scenario)).toEqual({ cpmBrl: 18, basis: "user" });
+  });
+
+  it("sem o do cliente, o milheiro de referência do programa (o mesmo do cartão no Explorar)", () => {
+    const scenario = readSimulatorScenario(query(simulatorHref(iberia)));
+    expect(scenario && scenarioCpm(scenario)).toEqual({ cpmBrl: estimateSweetSpotCost(iberia, null).cpmBrl, basis: "benchmark" });
+  });
+
+  it("sem referência nem milheiro, não inventa (o Simulador usa a simulação de transferência)", () => {
+    expect(scenarioCpm({ reference: null, programLabel: null, miles: 80_000, taxesBrl: null, cpmBrl: null })).toBeNull();
   });
 });

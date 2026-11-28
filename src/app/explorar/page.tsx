@@ -3,9 +3,13 @@ import { Suspense } from "react";
 import { ExploreMonitorClient } from "@/components/ExploreMonitorClient";
 import { LazyDetails } from "@/components/LazyDetails";
 import { PartnerExplorer } from "@/components/PartnerExplorer";
-import { routeMapOriginParam } from "@/components/exploreState";
+import { metroOriginsFrom, routeMapOriginParam } from "@/components/exploreState";
+import { METRO_AREAS } from "@/core/airportsDb";
 import { RouteMapClient } from "./RouteMapClient";
 import "./explore-monitor.css";
+
+// Montado no servidor: o navegador recebe só "SAO → GRU" etc., não a base de aeroportos inteira.
+const METRO_ORIGINS = metroOriginsFrom(METRO_AREAS);
 
 const TITLE = "Explorar destinos";
 const DESCRIPTION =
@@ -43,7 +47,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             </div>
           }
         >
-          <ExploreMonitorClient />
+          <ExploreMonitorClient metroOrigins={METRO_ORIGINS} />
         </Suspense>
 
         <LazyDetails
@@ -62,7 +66,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           }
         >
           <Suspense fallback={<p className="muted">Carregando malha aérea…</p>}>
-            <RouteMapClient />
+            <RouteMapClient metroOrigins={METRO_ORIGINS} />
           </Suspense>
         </LazyDetails>
 
