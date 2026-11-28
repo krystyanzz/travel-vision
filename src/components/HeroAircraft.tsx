@@ -9,17 +9,14 @@ const poster = getImageProps({ src: "/hero-aircraft-poster.png", alt: "", width:
 export function HeroAircraft() {
   const motion = useMedia("(min-width: 960px) and (prefers-reduced-motion: no-preference)");
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [saveData, setSaveData] = useState(true);
-  const userResumedRef = useRef(false);
 
   useEffect(() => {
     const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
     const sync = () => setSaveData(Boolean(connection?.saveData));
     sync();
     connection?.addEventListener("change", sync);
-    try { setPaused(sessionStorage.getItem("tv-video-paused") === "true"); } catch {}
     return () => connection?.removeEventListener("change", sync);
   }, []);
 
@@ -31,11 +28,11 @@ export function HeroAircraft() {
     if (!enabled || !video) { setPlaying(false); return; }
     video.playbackRate = 0.72;
 
+    let settled = false;
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     const freezeSoftly = () => {
-      if (userResumedRef.current) return;
+      settled = true;
       video.pause();
-      setPaused(true);
     };
 
     const onFocusIn = (event: FocusEvent) => {
@@ -45,9 +42,9 @@ export function HeroAircraft() {
     document.addEventListener("focusin", onFocusIn);
 
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !paused) {
+      if (entry.isIntersecting && !settled) {
         void video.play().then(() => {
-          if (!userResumedRef.current && !settleTimer) {
+          if (!settled && !settleTimer) {
             settleTimer = setTimeout(freezeSoftly, 3600);
           }
         }).catch(() => {});
@@ -62,7 +59,7 @@ export function HeroAircraft() {
       document.removeEventListener("focusin", onFocusIn);
       observer.disconnect();
     };
-  }, [enabled, paused]);
+  }, [enabled]);
 
   return <div className={`hero-backdrop${enabled && playing ? " is-video" : ""}`}>
     <link rel="preload" as="image" media="(min-width: 960px)" imageSrcSet={poster.srcSet} imageSizes={poster.sizes} />
@@ -76,17 +73,6 @@ export function HeroAircraft() {
           muted playsInline loop disablePictureInPicture tabIndex={-1} onPlaying={() => setPlaying(true)} onError={() => setPlaying(false)} />}
       </div>
       <div className="hero-grade" />
-      <div className="container hero-hud-rail"><div className="hero-hud">
-        <span className="telemetry" aria-hidden="true"><i className="hero-hud-dot" /> FL380 · MACH 0.85 · HDG 047°</span>
-        {enabled && <button className="video-toggle" type="button" aria-pressed={paused}
-          aria-label={paused ? "Retomar vídeo de fundo" : "Pausar vídeo de fundo"}
-          onClick={() => {
-            const nextPaused = !paused;
-            userResumedRef.current = !nextPaused;
-            setPaused(nextPaused);
-            try { sessionStorage.setItem("tv-video-paused", String(nextPaused)); } catch {}
-          }}><span aria-hidden="true">{paused ? "▶" : "Ⅱ"}</span></button>}
-      </div></div>
     </>
     <div className="hero-horizon" />
   </div>;

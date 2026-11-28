@@ -75,7 +75,7 @@ export function SiteHeader() {
     <header className={`site-header${path === "/" && !scrolled ? " at-home-top" : ""}`}>
       <div className="container site-header-inner">
         <Link href="/" className="brand" aria-label="Travel Vision, página inicial">
-          <Logo size={42} />
+          <Logo size={48} />
           <span className="brand-name" translate="no">
             Travel Vision
           </span>
