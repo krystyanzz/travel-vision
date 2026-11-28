@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Cabin } from "@/core/contracts";
 import { estimateSweetSpotCost, findSweetSpots, SWEET_SPOTS, type SweetSpotMatch } from "@/core/miles/sweetSpots";
 import { CABIN_LABELS, formatBrl } from "./exploreHelpers";
+import { simulatorHref } from "./simulatorScenario";
 
 const milesFormatter = new Intl.NumberFormat("pt-BR");
 const PRICING_LABELS = { fixed_chart: "Tabela fixa de referência", distance_chart: "Tabela por distância", dynamic: "Faixa estimada de referência" } as const;
@@ -75,7 +76,12 @@ function SweetSpotCard({ match, userCpmCostBrl, onCreateAlert }: {
         <a className="tv-ref-link" href={spot.officialSourceUrl} target="_blank" rel="noopener noreferrer">
           Fonte oficial ↗
         </a>
-        <Link className="tv-ref-link" href="/simulador">
+        {/* Abre o Simulador com esta faixa típica preenchida (editável); leva o milheiro só se for o do cliente */}
+        <Link
+          className="tv-ref-link"
+          href={simulatorHref(spot, cost.basis === "user" ? cost.cpmBrl : null)}
+          aria-label={`Simular milheiro: ${spot.programName}, ${CABIN_LABELS[spot.cabin]}, ${spot.corridor.label.replace(/\s*→\s*/g, " para ")}`}
+        >
           Simular milheiro
         </Link>
         {onCreateAlert ? (

@@ -1,12 +1,37 @@
 "use client";
 
-import { useMemo, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useMemo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import type { Cabin, ExploreResponse, FareItem } from "@/core/contracts";
 import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/lib/exploreApi";
 import { FilterPopover } from "./ui/FilterPopover";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
-import { ExplorePriceMap } from "./ExplorePriceMap";
+import type { ExplorePriceMap as ExplorePriceMapComponent } from "./ExplorePriceMap";
+import {
+  autoOriginRejected,
+  cursorForFilters,
+  defaultMonitorOrigin,
+  exploreFiltersKey,
+  filtersForUrl,
+  nextPageFrom,
+  originHint,
+  readOriginDismissed,
+  readRememberedOrigin,
+  rememberOriginDismissed,
+  type MetroOrigins,
+  type NextPage,
+  type RememberedOrigin,
+} from "./exploreState";
 import { exploreUrl } from "./exploreUrl";
 import { SweetSpotsPanel } from "./SweetSpotsPanel";
 import { TelegramConnectSheet, TelegramTrigger } from "./TelegramConnect";
@@ -23,6 +48,45 @@ import {
   QUICK_DESTINATIONS,
   QUICK_ORIGINS,
 } from "./exploreHelpers";
+
+function PriceMapLoading() {
+  return (
+    <div className="xp-map">
+      <p className="xp-map-loading" role="status">
+        Carregando mapa…
+      </p>
+    </div>
+  );
+}
+
+/** O pedaço do mapa não baixou (rede instável ou aba aberta durante uma atualização do site). */
+function PriceMapUnavailable() {
+  return (
+    <div className="xp-map">
+      <div className="xp-map-loading xp-map-error" role="alert">
+        <p>Não foi possível carregar o mapa. A lista de destinos continua funcionando.</p>
+        <button type="button" className="btn btn-secondary" onClick={() => window.location.reload()}>
+          Recarregar a página
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Mapa de preços (d3-geo + world-atlas) só baixa quando a visão Mapa aparece na tela
+const loadPriceMap = () => import("./ExplorePriceMap");
+const ExplorePriceMap = dynamic(
+  () =>
+    loadPriceMap()
+      .then((m): ComponentType<ComponentProps<typeof ExplorePriceMapComponent>> => m.ExplorePriceMap)
+      .catch(() => PriceMapUnavailable),
+  { ssr: false, loading: PriceMapLoading },
+);
+const preloadPriceMap = () => {
+  loadPriceMap().catch(() => {});
+};
+/** Complemento exato do `@media (max-width:1023px)` do CSS (sem buraco em larguras fracionadas com zoom). */
+const WIDE_VIEWPORT_QUERY = "not all and (max-width: 1023px)";
 
 const DEFAULT_EXPLORE_AIRPORTS: { code: string; name: string }[] = [
   { code: "GRU", name: "São Paulo — Guarulhos International Airport" },
@@ -302,7 +366,7 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
   };
 }
 
-export function ExploreMonitorClient() {
+export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrigins }) {
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState<ExploreFilters>(() => readInitialFilters(searchParams));
   const [original, setOriginal] = useState<ExploreFilters | null>(null);
@@ -317,11 +381,20 @@ export function ExploreMonitorClient() {
   const [cpmDraft, setCpmDraft] = useState(() => (filters.userCpmCostBrl != null ? String(filters.userCpmCostBrl) : ""));
   const [view, setView] = useState<"map" | "list">("map");
   const [mobileMap, setMobileMap] = useState(false);
+  // depois de aberto no celular, o mapa fica montado (só escondido) para não perder zoom e posição
+  const [mobileMapOpened, setMobileMapOpened] = useState(false);
+  // null até o efeito medir a tela: o mapa de preços não baixa no celular sem o cliente pedir
+  const [wideViewport, setWideViewport] = useState<boolean | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [telegramOpen, setTelegramOpen] = useState(() => searchParams.get("telegram") === "1");
+  // Origem padrão: com "origins" na URL ela manda; sem isso, a última origem buscada (lida em efeito)
+  const [originReady, setOriginReady] = useState(() => searchParams.get("origins") !== null);
+  const [autoOrigin, setAutoOrigin] = useState<RememberedOrigin | null>(null);
+  const autoOriginCode = autoOrigin?.airport ?? null;
 
   const [response, setResponse] = useState<ExploreResponse | null>(null);
   const [items, setItems] = useState<FareItem[]>([]);
+  const [nextPage, setNextPage] = useState<NextPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [httpError, setHttpError] = useState<{ code: string; message: string; status: number } | null>(null);
@@ -343,9 +416,14 @@ export function ExploreMonitorClient() {
     abortRef.current = controller;
 
     if (append) setLoadingMore(true);
-    else setLoading(true);
+    else {
+      setLoading(true);
+      // filtros novos: o cursor da consulta anterior não vale mais
+      setNextPage(null);
+    }
     setHttpError(null);
 
+    const filterKey = exploreFiltersKey(nextFilters);
     try {
       const outcome = await fetchExplore(nextFilters, controller.signal);
       if (controller.signal.aborted) return;
@@ -359,8 +437,8 @@ export function ExploreMonitorClient() {
       }
       setResponse(outcome.data);
       setItems((prev) => (append ? [...prev, ...outcome.data.items] : outcome.data.items));
+      setNextPage(nextPageFrom(outcome.data.pagination, filterKey));
 
-      const filterKey = buildExploreSearchParams({ ...nextFilters, cursor: null }).toString();
       if (
         !append &&
         allowMissRetry &&
@@ -384,22 +462,85 @@ export function ExploreMonitorClient() {
     }
   }, []);
 
-  // URL reflete filtros e painel do Telegram sem apagar o que é de outras seções (?de=, #mapa)
+  // Origem lembrada (localStorage) só em efeito: o HTML do servidor e a 1ª pintura não dependem dela.
+  // A 1ª consulta espera esta decisão para não buscar todas as origens e logo depois só uma.
   useEffect(() => {
-    const filtersQs = buildExploreSearchParams({ ...appliedFilters, cursor: null, limit: undefined });
-    window.history.replaceState(null, "", exploreUrl({ search: window.location.search, hash: window.location.hash, filters: filtersQs, telegramOpen }));
-  }, [appliedFilters, telegramOpen]);
+    if (originReady) return;
+    const origin = defaultMonitorOrigin({
+      urlOrigins: searchParams.get("origins"),
+      remembered: readRememberedOrigin(),
+      metros: metroOrigins,
+      dismissed: readOriginDismissed(),
+    });
+    if (origin) {
+      setFilters((prev) => (prev.origins.length ? prev : { ...prev, origins: [origin.airport] }));
+      setAutoOrigin(origin);
+    }
+    setOriginReady(true);
+    // só na abertura
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
+    let query: MediaQueryList;
+    try {
+      query = window.matchMedia(WIDE_VIEWPORT_QUERY);
+    } catch {
+      setWideViewport(true);
+      return;
+    }
+    const sync = () => setWideViewport(query.matches);
+    sync();
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", sync);
+      return () => query.removeEventListener("change", sync);
+    }
+    // Safari < 14
+    query.addListener(sync);
+    return () => query.removeListener(sync);
+  }, []);
+
+  // URL reflete filtros e painel do Telegram sem apagar o que é de outras seções (?de=, #mapa).
+  // A origem aplicada sozinha pelo navegador não entra no link compartilhável.
+  useEffect(() => {
+    if (!originReady) return;
+    const filtersQs = buildExploreSearchParams({ ...filtersForUrl(appliedFilters, autoOriginCode), cursor: null, limit: undefined });
+    window.history.replaceState(null, "", exploreUrl({ search: window.location.search, hash: window.location.hash, filters: filtersQs, telegramOpen }));
+  }, [appliedFilters, autoOriginCode, originReady, telegramOpen]);
+
+  // Código lembrado que a consulta não aceita: sai a origem automática e voltam todas as origens
+  const rejectAutoOrigin = autoOriginRejected({ errorCode: httpError?.code ?? null, origins: appliedFilters.origins, autoOrigin: autoOriginCode });
+  useEffect(() => {
+    if (!rejectAutoOrigin || autoOriginCode === null) return;
+    setAutoOrigin(null);
+    setFilters((prev) => ({ ...prev, origins: prev.origins.filter((code) => code !== autoOriginCode) }));
+  }, [rejectAutoOrigin, autoOriginCode]);
+
+  useEffect(() => {
+    if (!originReady) return;
     missRetryKeyRef.current = null;
     void loadExplore({ ...appliedFilters, cursor: null }, false, true);
     return () => {
       abortRef.current?.abort();
       if (missTimerRef.current) clearTimeout(missTimerRef.current);
     };
-  }, [appliedFilters, loadExplore]);
+  }, [appliedFilters, loadExplore, originReady]);
+
+  // Qualquer mexida do cliente nas origens vira escolha dele: entra no link e a origem automática
+  // não volta nesta sessão (nem depois de "Limpar" ou de tirar o chip e recarregar).
+  function markOriginsManual() {
+    if (autoOrigin === null) return;
+    setAutoOrigin(null);
+    rememberOriginDismissed();
+  }
+
+  function clearOrigins() {
+    markOriginsManual();
+    setFilters((prev) => ({ ...prev, origins: [] }));
+  }
 
   function toggleOrigin(code: string) {
+    markOriginsManual();
     setFilters((prev) => ({
       ...prev,
       origins: prev.origins.includes(code)
@@ -420,6 +561,7 @@ export function ExploreMonitorClient() {
   function addCustomOrigins(raw = originDraft) {
     const parsed = parseIataInput(raw);
     if (!parsed.length) return;
+    markOriginsManual();
     setFilters((prev) => ({
       ...prev,
       origins: [...new Set([...prev.origins, ...parsed])].slice(0, MAX_MULTI_IATA),
@@ -478,6 +620,7 @@ export function ExploreMonitorClient() {
   }
 
   function resetFilters() {
+    markOriginsManual();
     setOriginDraft("");
     setDestDraft("");
     setCpmDraft("");
@@ -493,17 +636,22 @@ export function ExploreMonitorClient() {
     cache?.providerStatus === "PROVIDER_ERROR";
   const empty = !loading && !httpError && !isProviderError && groups.length === 0;
   const pointCost = appliedFilters.userCpmCostBrl;
+  // Só oferece a página seguinte quando a resposta trouxe cursor para os filtros que estão valendo
+  const loadMoreCursor = cursorForFilters(nextPage, exploreFiltersKey(appliedFilters));
+  const showOriginHint = autoOrigin !== null && filters.origins.length === 1 && filters.origins[0] === autoOrigin.airport;
+  const showPriceMap = view === "map" && (wideViewport === true || mobileMapOpened);
+  const showErrorBanner = (httpError !== null || isProviderError) && !rejectAutoOrigin;
 
   // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
     ...filters.origins.map((code) => ({
       key: `orig-${code}`,
-      label: `Origem: ${code}`,
+      label: `Saindo de ${code}`,
       onRemove: () => toggleOrigin(code),
     })),
     ...filters.destinations.map((code) => ({
       key: `dest-${code}`,
-      label: `Destino: ${code}`,
+      label: `Indo para ${code}`,
       onRemove: () => toggleDestination(code),
     })),
     ...filters.programs.map((programId) => {
@@ -606,7 +754,7 @@ export function ExploreMonitorClient() {
           <button
             type="button"
             className="btn btn-secondary btn-sm tv-refresh-btn"
-            onClick={() => void loadExplore({ ...filters, cursor: null }, false, false)}
+            onClick={() => void loadExplore({ ...appliedFilters, cursor: null }, false, false)}
             disabled={loading}
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -656,7 +804,7 @@ export function ExploreMonitorClient() {
       {/* Barra de filtros Miles-First (popovers no desktop, <dialog> Sheet no mobile) */}
       <div className="tv-filter-bar" role="toolbar" aria-label="Filtros de ofertas">
         {/* Origens */}
-        <FilterPopover {...sheetEvents} label="Saindo de" onClear={() => setFilters(prev => ({ ...prev, origins: [] }))} activeCount={filters.origins.length} testId="popover-origins">
+        <FilterPopover {...sheetEvents} label="Saindo de" onClear={clearOrigins} activeCount={filters.origins.length} testId="popover-origins">
           {() => (
             <AirportMultiDropdown
               id="origin-iata-input"
@@ -877,10 +1025,11 @@ export function ExploreMonitorClient() {
               </span>
             </button>
           ))}
+          {showOriginHint && autoOrigin ? <span className="tv-origin-hint">{originHint(autoOrigin)}</span> : null}
         </div>
       ) : null}
 
-      {httpError || isProviderError ? <div className="tv-error-banner" role="alert">
+      {showErrorBanner ? <div className="tv-error-banner" role="alert">
         <strong>{isValidationError ? "Confira os filtros informados" : isUnauthorizedError ? "Entre para continuar" : "Não foi possível atualizar as tarifas agora."}</strong>
         <button className="btn btn-secondary" onClick={isValidationError ? resetFilters : () => void loadExplore(appliedFilters)}>Tentar novamente</button>
       </div> : null}
@@ -892,9 +1041,10 @@ export function ExploreMonitorClient() {
       </div>}
       {loading && !groups.length && <p role="status">Buscando destinos…</p>}
       {!!groups.length && <div className="xp-mobile-views">
-        <button className="btn btn-secondary" onClick={() => {
+        <button className="btn btn-secondary" onPointerEnter={preloadPriceMap} onFocus={preloadPriceMap} onClick={() => {
           setView("map");
           setMobileMap(view !== "map" || !mobileMap);
+          setMobileMapOpened(true);
         }}>{view === "map" && mobileMap ? "Ver lista" : `Ver mapa (${groups.length})`}</button>
         <button className="btn btn-secondary" aria-pressed={view === "list"} onClick={() => {
           setView(view === "list" ? "map" : "list");
@@ -905,11 +1055,11 @@ export function ExploreMonitorClient() {
         <div className={`xp-split ${mobileMap ? "xp-mobile-map" : ""}`}>
           <div className="xp-destinations">{groups.map(g => <DestinationCard key={g.destination} group={g} pointCost={pointCost}
             active={g.destination === active} onHighlight={() => setActive(g.destination)} onOpen={setSelectedItem}/>)}</div>
-          <ExplorePriceMap groups={groups} active={active} onOpen={g => setSelectedItem(g.bestItem)} onSelect={code => {
+          {showPriceMap ? <ExplorePriceMap groups={groups} active={active} onOpen={g => setSelectedItem(g.bestItem)} onSelect={code => {
             setActive(code);
             const card = document.getElementById("dest-" + code);
             if (card?.offsetParent) card.parentElement?.scrollTo({ top: card.offsetTop });
-          }}/>
+          }}/> : <PriceMapLoading />}
         </div>
       </>}
       <div className="tv-table-shell" hidden={!groups.length}>
@@ -941,15 +1091,13 @@ export function ExploreMonitorClient() {
           </table>
         </div>}
 
-        {response?.pagination.hasMore && response.pagination.nextCursor ? (
+        {loadMoreCursor ? (
           <div className="tv-load-more">
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               disabled={loadingMore}
-              onClick={() =>
-                void loadExplore({ ...filters, cursor: response.pagination.nextCursor }, true, false)
-              }
+              onClick={() => void loadExplore({ ...appliedFilters, cursor: loadMoreCursor }, true, false)}
             >
               {loadingMore ? "Carregando…" : "Carregar mais ofertas"}
             </button>
