@@ -64,6 +64,10 @@ export default function Home() {
         <HomeMotion />
         <div className="container hero-inner">
           <div className="hero-copy">
+            <p className="hero-kicker">
+              <span className="hero-kicker-dot" aria-hidden="true" />
+              Radar em tempo real · Milhas e tarifas
+            </p>
             <h1 id="hero-title">
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>

@@ -16,10 +16,19 @@ describe("needsFullNavigation", () => {
 });
 
 describe("isCurrentNavLink", () => {
-  it("marks plain section links as current, never query links", () => {
-    expect(isCurrentNavLink("/explorar", "/explorar")).toBe(true);
-    expect(isCurrentNavLink("/carteira", "/carteira/historico")).toBe(true);
-    expect(isCurrentNavLink("/explorar?telegram=1", "/explorar")).toBe(false);
-    expect(isCurrentNavLink("/busca", "/explorar")).toBe(false);
+  const all = ["/busca", "/explorar", "/explorar?telegram=1", "/carteira", "/simulador", "/ferias"];
+
+  it("marks plain section links as current when no sibling query link matches", () => {
+    expect(isCurrentNavLink("/explorar", "/explorar", "", all)).toBe(true);
+    expect(isCurrentNavLink("/carteira", "/carteira/historico", "", all)).toBe(true);
+    expect(isCurrentNavLink("/explorar?telegram=1", "/explorar", "", all)).toBe(false);
+    expect(isCurrentNavLink("/busca", "/explorar", "", all)).toBe(false);
+  });
+
+  it("highlights Alertas (/explorar?telegram=1) instead of Explorar when ?telegram=1 is active", () => {
+    expect(isCurrentNavLink("/explorar?telegram=1", "/explorar", "?telegram=1", all)).toBe(true);
+    expect(isCurrentNavLink("/explorar?telegram=1", "/explorar", "origins=GRU&telegram=1", all)).toBe(true);
+    expect(isCurrentNavLink("/explorar", "/explorar", "?telegram=1", all)).toBe(false);
+    expect(isCurrentNavLink("/explorar", "/explorar", "origins=GRU", all)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import { SiteHeader } from "@/components/SiteHeader";
+import { TelegramFloatingPopup } from "@/components/TelegramFloatingPopup";
 import "./globals.css";
 import "./pages.css";
 
@@ -56,6 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <SiteHeader />
         <main id="conteudo">{children}</main>
+        <TelegramFloatingPopup />
         <footer className="site-footer">
           <div className="container">
             <span>
