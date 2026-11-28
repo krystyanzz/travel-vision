@@ -129,12 +129,12 @@ export const CORPUS: [string, Expect, string?][] = [
   ["so ida pra santiago dia 12/12", { i: "buscar", d: "SCL", tipo: "ida", ida: "2026-12-12" }],
   ["somente ida pra paris em fevereiro", { i: "buscar", d: "PAR", tipo: "ida", jan: "2027-02-01..2027-02-28" }],
   ["executiva pra londres dia 8/1", { i: "buscar", d: "LON", ida: "2027-01-08" }],
-  ["voo pra roma ate R$ 3500", { i: "buscar", d: "ROM", teto: 3500, falta: "data" }],
+  ["voo pra roma ate R$ 3500", { i: "buscar", d: "ROM", teto: 3500, jan: "2026-11-05..2027-02-05", falta: "" }],
   ["com milhas smiles pra lisboa dia 10/12", { i: "buscar", d: "LIS", prog: "smiles", ida: "2026-12-10" }],
   ["latam pass pra santiago em março", { i: "buscar", d: "SCL", prog: "latampass" }],
   ["direto e ate 800 reais pra salvador amanha", { i: "buscar", d: "SSA", dir: true, teto: 800, ida: "2026-11-06" }],
   ["voos diretos para orlando entre 1/7 e 15/7", { i: "buscar", d: "MCO", dir: true, ida: "2027-07-01", volta: "2027-07-15" }],
-  ["passagem barata pra cancun abaixo de 2500", { i: "buscar", d: "CUN", teto: 2500, falta: "data" }],
+  ["passagem barata pra cancun abaixo de 2500", { i: "buscar", d: "CUN", teto: 2500, jan: "2026-11-05..2027-02-05", falta: "" }],
   ["primeira classe pra dubai dia 20/12", { i: "buscar", d: "DXB", ida: "2026-12-20" }],
 
   // ---- qualquer destino ----
@@ -186,11 +186,11 @@ export const CORPUS: [string, Expect, string?][] = [
   ["e ate 3 mil?", { i: "ferias", d: "MAD", teto: 3000, seg: true }, "qual o mês mais barato pra Madri em 2027?"],
   ["mas de 10/1 a 20/1", { i: "buscar", d: "SCL", ida: "2027-01-10", volta: "2027-01-20", seg: true }, "ida e volta pra Santiago de 1 a 4 de dezembro"],
 
-  // ---- faltando algo / ambiguidade ----
+  // ---- faltando algo / ambiguidade (sem destino, a janela só é presumida depois que o destino chega) ----
   ["quero viajar dia 10/12", { i: "buscar", d: null, falta: "destino" }],
-  ["passagem pra lisboa", { i: "buscar", d: "LIS", falta: "data" }],
-  ["quanto fica uma passagem?", { i: "buscar", d: null, falta: "destino" }],
-  ["voos de vitoria", { i: "buscar", o: "VIX", d: null, falta: "destino" }],
+  ["passagem pra lisboa", { i: "buscar", d: "LIS", jan: "2026-11-05..2027-02-05", falta: "" }],
+  ["quanto fica uma passagem?", { i: "buscar", d: null, jan: "", falta: "destino" }],
+  ["voos de vitoria", { i: "buscar", o: "VIX", d: null, jan: "", falta: "destino" }],
   ["mais barato em março", { i: "ferias", d: null, falta: "destino" }],
   ["pra santiago dia 10/12", { i: "buscar", d: "SCL", amb: "" }],
 
@@ -205,4 +205,18 @@ export const CORPUS: [string, Expect, string?][] = [
   ["partindo de Campinas pro Chile em agosto", { i: "buscar", o: "VCP", d: null, falta: "destino" }],
   ["viagem de 5 dias pra Buenos Aires em maio gastando até 2.500", { i: "ferias", d: "BUE", dur: "5-5", teto: 2500 }],
   ["menor preço pra lisboa em março", { i: "ferias", d: "LIS", per: "2027-03..2027-03" }],
+
+  // ---- destino sem data: não pergunta "para quando?", presume os próximos 3 meses (05/11/2026 → 05/02/2027) ----
+  ["milhas pra Lisboa", { i: "buscar", d: "LIS", jan: "2026-11-05..2027-02-05", falta: "" }],
+  ["passagem pra Madri", { i: "buscar", d: "MAD", jan: "2026-11-05..2027-02-05", falta: "" }],
+  ["quanto ta pra recife?", { i: "buscar", d: "REC", jan: "2026-11-05..2027-02-05", falta: "" }],
+  ["voo direto pra salvador", { i: "buscar", d: "SSA", dir: true, jan: "2026-11-05..2027-02-05", falta: "" }],
+  ["e pra Porto?", { i: "buscar", d: "OPO", jan: "2026-11-05..2027-02-05", seg: true }, "passagem pra lisboa"],
+  ["em janeiro", { i: "buscar", d: "LIS", jan: "2027-01-01..2027-01-31", seg: true }, "passagem pra lisboa"],
+  // ida e volta sem data: férias flexíveis sobre a mesma janela (14 a 21 dias), como "ida e volta pra miami em janeiro"
+  ["passagem ida e volta pra lisboa", { i: "ferias", d: "LIS", jan: "2026-11-05..2027-02-05", dur: "14-21", tipo: "ida_e_volta", falta: "" }],
+  ["milhas ida e volta pra lisboa", { i: "ferias", d: "LIS", jan: "2026-11-05..2027-02-05", dur: "14-21", falta: "" }],
+  ["e só ida?", { i: "buscar", d: "LIS", jan: "2026-11-05..2027-02-05", dur: "", tipo: "ida", seg: true }, "passagem ida e volta pra lisboa"],
+  // só a volta depois da janela presumida: pergunta a ida (a janela presumida sai), como na mensagem única
+  ["e a volta dia 30/01?", { i: "buscar", d: "LIS", volta: "2027-01-30", jan: "", dur: "", falta: "data", seg: true }, "passagem pra lisboa"],
 ];

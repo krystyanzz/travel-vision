@@ -1,10 +1,14 @@
-import { flexSearch } from "../flex/load";
-import { findSweetSpots } from "../miles/sweetSpots";
+import { benchmarkForProgram } from "../cpm/benchmarks";
+import { breakEvenMiles } from "../cpm/breakEven";
+import { computeWindows } from "../flex/engine";
+import { loadFlexData } from "../flex/load";
+import { findSweetSpots, type SweetSpot, type SweetSpotMatch } from "../miles/sweetSpots";
 import { airlineName, partnersOf, programsForAirlines } from "../partners/partners";
 import { malha, partnersForRoute, weeklyByAirline } from "../partners/lookup";
+import { toBrl, type FxRate } from "../robots/compare";
 import { exploreAnywhere, exploreDuration } from "../robots/robots/serpapiExplore";
 import type { Store } from "../robots/store";
-import { dayPrices, searchFlights, type Trip } from "../search/flights";
+import { airportsFor, searchFlights, type Trip } from "../search/flights";
 import { assumptions, nextQuestion, summary } from "./describe";
 import type { Parsed } from "./parse";
 
@@ -38,18 +42,31 @@ export interface AssistantReply {
 const brl = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(n);
 const intFmt = new Intl.NumberFormat("pt-BR");
 const CABIN_PT: Record<string, string> = { economy: "Econômica", premium_economy: "Premium", business: "Executiva", first: "Primeira" };
+/** "na executiva": a cabine pedida no meio da frase (econômica é o padrão e não aparece). */
+const CABIN_IN: Record<string, string> = { premium_economy: "na premium", business: "na executiva", first: "na primeira classe" };
+/** Programas que o entendimento escreve de um jeito e a tabela de faixas típicas de outro. */
+const SPOT_PROGRAM: Record<string, string> = { latampass: "latam_pass", azul: "azul_fidelidade" };
 
 interface MilesRef {
   /** Linha à parte, mostrada uma vez na resposta. */
   line: string;
   /** Frase que abre a resposta quando o cliente pediu milhas. */
   lead: string;
+  /** A faixa típica escolhida, base do ponto de equilíbrio. */
+  spot: SweetSpot;
+  /** A faixa vale a partir da própria origem (sem voo extra até outra cidade). */
+  fromOrigin: boolean;
 }
 
 /** Referência honesta de faixa em milhas para a rota (sempre rotulada como referência, nunca disponibilidade ao vivo). */
-function milesRefForRoute(origin: string | null, destination: string, cabin: Parsed["cabin"]): MilesRef | null {
-  const byCabin = findSweetSpots({ origins: origin ? [origin] : [], destinations: [destination], ...(cabin ? { cabin } : {}) });
-  const chosen = byCabin.find((m) => !cabin && m.spot.cabin === "economy") ?? byCabin[0];
+function milesRefForRoute(origin: string | null, destination: string, cabin: Parsed["cabin"], program: string | null): MilesRef | null {
+  // cidade com vários aeroportos (SAO, RIO, PAR…) casa com as faixas dos seus aeroportos, como na busca de voos
+  const filters = { origins: origin ? airportsFor(origin) : [], destinations: airportsFor(destination), ...(cabin ? { cabin } : {}) };
+  const pick = (list: SweetSpotMatch[]) => list.find((m) => !cabin && m.spot.cabin === "economy") ?? list[0];
+  // o programa que o cliente citou vem primeiro (mesmo que só tenha faixa de outra cabine, que fica rotulada);
+  // sem faixa dele na rota, vale a melhor faixa da rota, com o nome do programa à vista
+  const cited = program ? pick(findSweetSpots({ ...filters, programs: [SPOT_PROGRAM[program] ?? program] })) : undefined;
+  const chosen = cited ?? pick(findSweetSpots(filters));
   if (!chosen) return null;
   const s = chosen.spot;
   const cab = cabin || s.cabin !== "economy" ? ` (${(CABIN_PT[s.cabin] ?? s.cabin).toLowerCase()})` : "";
@@ -57,18 +74,54 @@ function milesRefForRoute(origin: string | null, destination: string, cabin: Par
   return {
     line: `Em milhas${cab}: ${range} · ${s.programName} (faixa típica, assento não confirmado).`,
     lead: `Em milhas${cab}, a referência é de ${range} pelo programa ${s.programName} (faixa típica, sem assento confirmado).`,
+    spot: s,
+    fromOrigin: chosen.originMatch === "direct",
   };
 }
 
+/** O preço em dinheiro que a resposta mostra, para comparar com a faixa em milhas. */
+interface CashPrice {
+  brl: number;
+  /** Cabine da tarifa; null quando não dá para saber. */
+  cabin: string | null;
+  roundTrip: boolean;
+}
+
+const cpmBrl = (n: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n);
+/** Arredonda para baixo: é um teto, então "abaixo de ~26 mil" nunca promete mais do que a conta dá. */
+const milesApprox = (n: number) =>
+  n >= 10_000 ? `${intFmt.format(Math.floor(n / 1000))} mil` : n >= 1_000 ? `${(Math.floor(n / 100) / 10).toLocaleString("pt-BR")} mil` : intFmt.format(n);
+
+/**
+ * Uma frase de ponto de equilíbrio com as hipóteses à vista: o milheiro de referência do programa da faixa típica
+ * e as taxas estimadas dela. Só compara o comparável (mesma cabine, saindo da própria origem); senão, null.
+ */
+function breakEvenSentence(ref: MilesRef, cash: CashPrice): string | null {
+  const s = ref.spot;
+  if (!ref.fromOrigin || cash.cabin !== s.cabin) return null;
+  const legs = cash.roundTrip ? 2 : 1;
+  const cpm = benchmarkForProgram(s.issuer ?? s.programId);
+  const be = breakEvenMiles({ cashBrl: cash.brl, taxesBrl: s.estimatedTaxesBrl * legs, cpmBrl: cpm });
+  const perLeg = legs > 1 ? " por trecho" : "";
+  if (be?.kind === "ceiling") {
+    return `Com o milheiro de referência da ${s.programName} (${cpmBrl(cpm)}) e ~${brl(s.estimatedTaxesBrl)} de taxas${perLeg}, ${legs > 1 ? "resgatar a ida e volta" : "o resgate"} só compensa abaixo de ~${milesApprox(Math.floor(be.miles / legs))} milhas por trecho.`;
+  }
+  if (be?.kind === "never") return `Pela referência da ${s.programName}, só as taxas do resgate (~${brl(s.estimatedTaxesBrl)}${perLeg}) já chegam ao preço em dinheiro: o resgate não compensa.`;
+  return null; // "always" só com milheiro zero, o que a referência de programa nunca é
+}
+
 /** Quem pediu milhas lê as milhas primeiro; nos demais casos a referência vira uma linha à parte, uma vez só. */
-function withMiles(r: AssistantReply, p: Parsed, ref: MilesRef | null, cashSentence: string) {
+function withMiles(r: AssistantReply, p: Parsed, ref: MilesRef | null, cashSentence: string, cash: CashPrice | null = null) {
+  // o ponto de equilíbrio entra na mesma linha da referência (ou no texto, para quem pediu milhas): uma frase só
+  const breakEven = ref && cash ? breakEvenSentence(ref, cash) : null;
   if (!p.prefersMiles) {
     r.text = cashSentence;
-    r.milesRef = ref?.line ?? null;
+    r.milesRef = ref ? [ref.line, breakEven].filter(Boolean).join(" ") : null;
     return;
   }
   const lead = ref ? `${ref.lead} Em dinheiro, ` : "Ainda não tenho referência em milhas para esta rota. Em dinheiro, ";
-  r.text = lead + cashSentence.charAt(0).toLowerCase() + cashSentence.slice(1);
+  r.text = lead + cashSentence.charAt(0).toLowerCase() + cashSentence.slice(1) + (breakEven ? ` ${breakEven}` : "");
   r.milesRef = null;
 }
 const WD = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -87,6 +140,43 @@ const monthsOf = (from: string, to: string) => {
   }
   return out;
 };
+const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+/**
+ * Meses da janela para atualizar em segundo plano (o calendário aceita até 3 por vez). Quando a janela pega
+ * 4 meses (ex.: 27/11 a 27/02), fica de fora a ponta com menos dias dentro dela, não sempre a última.
+ */
+const refreshMonths = (from: string, to: string) => {
+  const months = monthsOf(from, to);
+  if (months.length === 4 && daysInMonth(months[0]) - Number(from.slice(8)) + 1 < Number(to.slice(8))) months.shift();
+  return months.slice(0, 3);
+};
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** Sugestões de ida para quem só disse a volta: duas e uma semana antes dela, nunca um dia que já passou. */
+const departuresBefore = (back: string, today: string) =>
+  [14, 7].map((n) => addDays(back, -n)).filter((day) => day >= today).map((day) => `dia ${Number(day.slice(8))}/${day.slice(5, 7)}`);
+
+/**
+ * Menor preço só de ida por dia, de `from` a `to`, só com as tarifas que atendem ao pedido: voo direto e a cabine
+ * pedida (cabine desconhecida passa, como na busca de voos). Mesma base do calendário: preço real em dinheiro,
+ * convertido para reais pelo câmbio mais recente; sem câmbio, a tarifa fica de fora em vez de ganhar um valor chutado.
+ */
+function dayPricesFor(store: Store, o: string, d: string, from: string, to: string, want: Pick<Parsed, "directOnly" | "cabin">): Record<string, number> {
+  const rows = airportsFor(o).flatMap((a) => airportsFor(d).flatMap((b) => store.faresForRoute(a, b, from, to)));
+  const fx: FxRate[] = [...new Set(rows.map((r) => String(r.cash_currency ?? "").toUpperCase()).filter((c) => c && c !== "BRL"))].flatMap((c) => {
+    const x = store.latestFx(c);
+    return x ? [{ currency: c, sell: x.sell as number, quotedAt: x.quoted_at as string, sourceId: x.source_id as string }] : [];
+  });
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.kind !== "cash" || r.return_date || r.cash_amount == null || !r.cash_currency) continue;
+    if (want.directOnly && r.stops !== 0) continue;
+    if (want.cabin && r.cabin && r.cabin !== want.cabin) continue;
+    const value = toBrl(r.cash_amount as number, r.cash_currency as string, fx)?.brl;
+    const day = r.depart_date as string;
+    if (value != null && (out[day] === undefined || value < out[day])) out[day] = value;
+  }
+  return out;
+}
 
 const EXAMPLES = [
   "quanto fica pra Lisboa dia 10/12?",
@@ -113,9 +203,11 @@ function tripCard(t: Trip, origin: string, destination: string): ReplyCard {
   };
 }
 
-export async function buildReply(store: Store, p: Parsed, opts: { rawText?: string; canRefresh?: boolean } = {}): Promise<AssistantReply> {
+export async function buildReply(store: Store, p: Parsed, opts: { rawText?: string; canRefresh?: boolean; now?: () => Date } = {}): Promise<AssistantReply> {
   const r = base(p);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = (opts.now?.() ?? new Date()).toISOString().slice(0, 10);
+  // o menor preço do dia (calendário, férias flexíveis) não diz a cabine: vale como econômica se o cliente não pediu outra
+  const cheapestCabin = !p.cabin || p.cabin === "economy" ? "economy" : null;
 
   if (p.intent === "ajuda") {
     r.text = "Eu acho passagens com preços reais. Me diga para onde quer ir e quando, do seu jeito. Por exemplo:";
@@ -125,9 +217,9 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
   if (r.question) {
     r.text = r.question.text;
     // quem pediu milhas já recebe a faixa do destino enquanto responde o que falta
-    if (p.prefersMiles && p.destination) r.milesRef = milesRefForRoute(p.origin?.code ?? null, p.destination.code, p.cabin)?.line ?? null;
+    if (p.prefersMiles && p.destination) r.milesRef = milesRefForRoute(p.origin?.code ?? null, p.destination.code, p.cabin, p.program)?.line ?? null;
     if (p.missing[0] === "origem") r.suggestions = ["Guarulhos", "Galeão", "Curitiba", "Porto Alegre"];
-    if (p.missing[0] === "data") r.suggestions = ["dia 10/12", "de 10 a 20/12", "em março", "o mais barato em 2027"];
+    if (p.missing[0] === "data") r.suggestions = p.returnDate ? departuresBefore(p.returnDate, today) : ["dia 10/12", "de 10 a 20/12", "em março", "o mais barato em 2027"];
     if (p.intent === null) r.suggestions = EXAMPLES;
     return r;
   }
@@ -207,14 +299,22 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
     const from = p.period?.fromMonth ?? p.dateWindow!.from.slice(0, 7);
     const to = p.period?.toMonth ?? p.dateWindow!.to.slice(0, 7);
     const q = { origin: o, destination: d, fromMonth: from < today.slice(0, 7) ? today.slice(0, 7) : from, toMonth: to, minDays: p.duration!.min, maxDays: p.duration!.max, directOnly: p.directOnly, maxPrice: p.maxPrice };
-    const res = flexSearch(store, q);
+    // janela de dias (os próximos 3 meses presumidos, "fim de ano"…): o motor procura em meses inteiros, então a ida
+    // é limitada aos dias da janela que o resumo mostra
+    const win = p.period ? null : p.dateWindow;
+    const inWin = (day: string) => !win || (day >= win.from && day <= win.to);
+    const data = loadFlexData(store, q);
+    const res = computeWindows(q, { ...data, outbound: data.outbound.filter((f) => inWin(f.date)), roundTrips: data.roundTrips.filter((t) => inWin(t.departDate)) }, today);
     const qs = new URLSearchParams({ de: o, para: d, de_mes: q.fromMonth, ate_mes: q.toMonth, min: String(q.minDays), max: String(q.maxDays) });
     if (q.directOnly) qs.set("direto", "1");
     if (q.maxPrice) qs.set("teto", String(q.maxPrice));
     const best = res.windows[0];
-    withMiles(r, p, milesRefForRoute(o, d, p.cabin), best
-      ? `A melhor janela que encontrei para ficar ${q.minDays === q.maxDays ? `${q.minDays}` : `${q.minDays} a ${q.maxDays}`} dias em ${city(p.destination!.label)} é ${dayLabel(best.departDate)} → ${dayLabel(best.returnDate)} (${best.days} dias): ${brl(best.totalBrl)} ida e volta, ${carriers(best.carrier)}.`
-      : `Ainda não tenho preço real para essa viagem no período.`);
+    // o preço por período não separa a cabine: quem pediu outra que não a econômica precisa saber disso
+    const anyCabin = p.cabin && CABIN_IN[p.cabin] ? ` (menor preço em qualquer cabine, não só ${CABIN_IN[p.cabin]})` : "";
+    withMiles(r, p, milesRefForRoute(o, d, p.cabin, p.program), best
+      ? `A melhor janela que encontrei para ficar ${q.minDays === q.maxDays ? `${q.minDays}` : `${q.minDays} a ${q.maxDays}`} dias em ${city(p.destination!.label)} é ${dayLabel(best.departDate)} → ${dayLabel(best.returnDate)} (${best.days} dias): ${brl(best.totalBrl)} ida e volta, ${carriers(best.carrier)}${anyCabin}.`
+      : `Ainda não tenho preço real para essa viagem no período.`,
+      best ? { brl: best.totalBrl, cabin: cheapestCabin, roundTrip: true } : null);
     r.cards = res.windows.slice(0, 4).map((w) => ({
       title: `${dayLabel(w.departDate)} → ${dayLabel(w.returnDate)}`,
       subtitle: `${w.days} dias · ${carriers(w.carrier)}${stops(w.stops) ? ` · ${stops(w.stops)}` : ""}`,
@@ -230,23 +330,32 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
 
   // ---- buscar ----
   if (!p.departDate && p.dateWindow) {
-    // o dia mais barato da janela
+    // o dia mais barato da janela, só com as tarifas que atendem ao que o resumo diz (voo direto, cabine, teto)
     const from = p.dateWindow.from < today ? today : p.dateWindow.from;
-    const prices = dayPrices(store, o, d, monthsOf(from, p.dateWindow.to));
-    const days = Object.entries(prices).filter(([day]) => day >= from && day <= p.dateWindow!.to).sort((a, b) => a[1] - b[1]);
-    const qsCal = new URLSearchParams({ de: o, para: d, meses: monthsOf(from, p.dateWindow.to).slice(0, 3).join(",") });
+    const to = p.dateWindow.to;
+    const all = Object.entries(dayPricesFor(store, o, d, from, to, p)).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    const withinCap = p.maxPrice ? all.filter(([, price]) => price <= p.maxPrice!) : all;
+    const qsCal = new URLSearchParams({ de: o, para: d, meses: refreshMonths(from, to).join(",") });
     if (opts.canRefresh) r.refresh = { url: `/api/calendario?${qsCal}&atualizar=1`, method: "GET" };
-    const milesRef = milesRefForRoute(o, d, p.cabin);
-    if (!days.length) {
-      withMiles(r, p, milesRef, `Ainda não tenho preço real para ${city(p.destination!.label)} entre ${dayLabel(from)} e ${dayLabel(p.dateWindow.to)}.`);
+    const milesRef = milesRefForRoute(o, d, p.cabin, p.program);
+    const which = `${p.directOnly ? " em voo direto" : ""}${p.cabin && CABIN_IN[p.cabin] ? ` ${CABIN_IN[p.cabin]}` : ""}`;
+    const span = `entre ${dayLabel(from)} e ${dayLabel(to)}`;
+    if (!all.length) {
+      withMiles(r, p, milesRef, `Ainda não tenho preço real para ${city(p.destination!.label)}${which} ${span}.`);
       r.link = { label: "Abrir a busca", href: `/busca?de=${o}&para=${d}&ida=${from}` };
       return r;
     }
+    // nenhum dia dentro do teto: mostra o menor preço que existe, dizendo que ele passa do teto
+    const days = withinCap.length ? withinCap : all;
     const [bestDay, bestPrice] = days[0];
-    withMiles(r, p, milesRef, `O dia mais barato para ir de ${city(p.origin!.label)} a ${city(p.destination!.label)} entre ${dayLabel(from)} e ${dayLabel(p.dateWindow.to)} é ${dayLabel(bestDay)}: a partir de ${brl(bestPrice)} só ida.`);
+    const route = `de ${city(p.origin!.label)} a ${city(p.destination!.label)}${which}`;
+    withMiles(r, p, milesRef, withinCap.length
+      ? `O dia mais barato para ir ${route} ${span} é ${dayLabel(bestDay)}: a partir de ${brl(bestPrice)} só ida.`
+      : `${span.charAt(0).toUpperCase()}${span.slice(1)}, não achei dia por até ${brl(p.maxPrice!)} para ir ${route}: o mais barato é ${dayLabel(bestDay)}, a partir de ${brl(bestPrice)} só ida.`,
+      { brl: bestPrice, cabin: cheapestCabin, roundTrip: false });
     r.cards = days.slice(0, 5).map(([day, price]) => ({
       title: dayLabel(day),
-      subtitle: "menor preço do dia, só ida",
+      subtitle: `menor preço do dia${which}, só ida`,
       price: brl(price),
       href: `/busca?de=${o}&para=${d}&ida=${day}`,
     }));
@@ -263,7 +372,7 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
   if (opts.canRefresh && res.onDemand) r.refresh = { url: `/api/voos/atualizar?${qs}`, method: "POST" };
   r.link = { label: "Ver todos os voos e filtros", href: `/busca?${qs}` };
   const when = p.returnDate ? `de ${dayLabel(p.departDate!)} a ${dayLabel(p.returnDate)}` : `em ${dayLabel(p.departDate!)}`;
-  const milesRef = milesRefForRoute(o, d, p.cabin);
+  const milesRef = milesRefForRoute(o, d, p.cabin, p.program);
   if (!trips.length) {
     const nearby = res.legs[0].nearby.filter((n) => n.lowestBrl !== null);
     withMiles(r, p, milesRef, `Ainda não tenho preço real de ${city(p.origin!.label)} para ${city(p.destination!.label)} ${when}${p.directOnly ? " em voo direto" : ""}.${nearby.length ? " Há preço em datas próximas:" : ""}`);
@@ -277,7 +386,8 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
   }
   const t = trips[0];
   const first = [carriers(t.out.carrier), stops(t.out.stops), t.back ? (dur(t.out.durationMin) ? `ida em ${dur(t.out.durationMin)}` : null) : dur(t.out.durationMin)].filter(Boolean).join(", ");
-  withMiles(r, p, milesRef, `Achei ${trips.length} ${trips.length === 1 ? "opção real" : "opções reais"} de ${city(p.origin!.label)} para ${city(p.destination!.label)} ${when}. A mais barata: ${t.totalBrl != null ? brl(t.totalBrl) : "—"}${p.returnDate ? " ida e volta" : ""} (${first}).`);
+  const cash = t.kind === "cash" && t.totalBrl != null ? { brl: t.totalBrl, cabin: !t.back || t.back.cabin === t.out.cabin ? t.out.cabin : null, roundTrip: !!t.back } : null;
+  withMiles(r, p, milesRef, `Achei ${trips.length} ${trips.length === 1 ? "opção real" : "opções reais"} de ${city(p.origin!.label)} para ${city(p.destination!.label)} ${when}. A mais barata: ${t.totalBrl != null ? brl(t.totalBrl) : "—"}${p.returnDate ? " ida e volta" : ""} (${first}).`, cash);
   r.cards = trips.slice(0, 3).map((x) => tripCard(x, o, d));
   r.suggestions = p.returnDate ? ["e só voo direto?", "e saindo um dia antes?"] : ["e voltando uma semana depois?", "e só voo direto?"];
   return r;
