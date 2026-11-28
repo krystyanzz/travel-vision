@@ -3,10 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AssistantReply } from "@/core/assistant/reply";
-import { useHomeAirport } from "./useHomeAirport";
+import { chatTurnKey } from "./assistantHelpers";
+import { OriginPicker } from "./OriginPicker";
+import { reaskOriginText, shouldReaskForOrigin } from "./originHelpers";
+import { rememberOrigin, useHomeAirport } from "./useHomeAirport";
 
 // Assistente de viagem: o usuário escreve do jeito dele e recebe a resposta com os
 // voos. A conversa fica só no navegador (sessionStorage); o servidor não guarda nada.
+// A origem ("Saindo de") vem da última escolha do cliente; a localização só é pedida
+// quando ele clica em "Usar minha localização". A conversa rola junto com a página.
 
 interface Message {
   id: number;
@@ -27,12 +32,17 @@ const EXAMPLES = [
 
 let nextId = 1;
 
+const lastParsed = (list: Message[]) => [...list].reverse().find((m) => m.reply)?.reply?.parsed ?? null;
+
 export function Assistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [home, setHome] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // a página só acompanha a conversa depois que o cliente pergunta algo nesta visita
+  const follow = useRef(false);
+  const followedTurn = useRef<string | null>(null);
 
   useHomeAirport(true, (code) => setHome(code));
 
@@ -50,22 +60,29 @@ export function Assistant() {
     try {
       sessionStorage.setItem(STORAGE, JSON.stringify(messages.slice(-20)));
     } catch {}
+    // sem rolagem própria: a página mostra a última fala quando a pergunta sai e quando
+    // a resposta chega ("nearest" só rola se ela estiver fora da tela). Nunca ao restaurar.
+    const turn = chatTurnKey(messages);
+    if (!follow.current || !turn || turn === followedTurn.current) return;
+    followedTurn.current = turn;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: reduceMotion ? "auto" : "smooth" });
+    chatRef.current?.lastElementChild?.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
   }, [messages]);
 
   const patch = (id: number, p: Partial<Message>) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...p } : m)));
 
   const send = useCallback(
-    async (raw: string) => {
+    async (raw: string, options: { origin?: string; keepDraft?: boolean } = {}) => {
       const value = raw.trim();
       if (!value) return;
-      setText("");
-      const previous = [...messages].reverse().find((m) => m.reply)?.reply?.parsed ?? null;
+      if (!options.keepDraft) setText("");
+      follow.current = true;
+      const origin = options.origin ?? home;
+      const previous = lastParsed(messages);
       const id = nextId++;
       setMessages((list) => [...list, { id: nextId++, role: "user", text: value }, { id, role: "assistant", pending: true }]);
       try {
-        const res = await fetch("/api/assistente", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: value, previous, home }) });
+        const res = await fetch("/api/assistente", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: value, previous, home: origin }) });
         const reply = (await res.json()) as AssistantReply & { error?: string };
         if (!res.ok) throw new Error(reply.error ?? "Não consegui responder agora.");
         patch(id, { pending: false, reply, updating: !!reply.refresh });
@@ -93,10 +110,20 @@ export function Assistant() {
 
   const pick = (field: "origem" | "destino" | undefined, code: string) => send(field === "origem" ? `e saindo de ${code}` : `e pra ${code}`);
 
+  // "Saindo de": guarda a escolha e passa a mandá-la como origem padrão ("home").
+  // Com uma busca aberta na conversa, refaz a pergunta saindo da nova cidade.
+  // O texto que o cliente estiver digitando no campo principal fica onde está.
+  const chooseOrigin = (code: string) => {
+    setHome(code);
+    rememberOrigin(code);
+    const busy = messages.some((m) => m.pending);
+    if (!busy && shouldReaskForOrigin(lastParsed(messages), code)) void send(reaskOriginText(code), { origin: code, keepDraft: true });
+  };
+
   return (
     <section className={`assistant ${messages.length ? "has-chat" : ""}`} aria-label="Assistente de viagem">
       {messages.length > 0 && (
-        <div className="assistant-chat" ref={listRef} aria-live="polite">
+        <div className="assistant-chat" ref={chatRef} aria-live="polite">
           {messages.map((m) =>
             m.role === "user" ? (
               <p key={m.id} className="bubble is-user">
@@ -120,6 +147,8 @@ export function Assistant() {
           )}
         </div>
       )}
+
+      <OriginPicker value={home} onChange={chooseOrigin} />
 
       <form
         className="assistant-bar"
@@ -156,7 +185,7 @@ export function Assistant() {
         </div>
       ) : (
         <div className="assistant-foot">
-          <span className="muted">Preços reais das fontes conectadas. A conversa fica só no seu navegador.</span>
+          <span className="muted">Preços reais de fontes autorizadas. A conversa fica só no seu navegador.</span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>
             Nova conversa
           </button>
