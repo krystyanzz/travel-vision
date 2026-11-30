@@ -201,7 +201,12 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
   const mode = providerMode(env);
   const synthetic = mode === "mock";
   if (synthetic && !mocksAllowed(env)) throw new MonitoringUnavailable("Dados de demonstração desabilitados neste ambiente.");
-  if (!env.DATABASE_URL && !synthetic && env.NODE_ENV === "production") {
+  if (
+    !env.DATABASE_URL &&
+    !synthetic &&
+    env.NODE_ENV === "production" &&
+    env.ALLOW_EPHEMERAL_MEMORY_REPO !== "true"
+  ) {
     throw new MonitoringUnavailable("Banco de dados de monitoramento não configurado.");
   }
   let subscriber: Parameters<MonitoringRuntime["subscribeSnapshots"]>[0] | undefined;

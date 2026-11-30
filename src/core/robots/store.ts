@@ -129,10 +129,11 @@ CREATE TABLE IF NOT EXISTS refresh_log (
 
 let shared: Store | null = null;
 
-/** Banco padrão em .data/travel-vision.db (fora do controle de versão). */
+/** Banco padrão em .data/travel-vision.db (ou /tmp/travel-vision.db na Vercel, onde o diretório do projeto é somente leitura). */
 export function defaultStore(): Store {
   if (!shared) {
-    const file = process.env.ROBOTS_DB_PATH ?? path.join(process.cwd(), ".data", "travel-vision.db");
+    const defaultDir = process.env.VERCEL ? "/tmp" : path.join(process.cwd(), ".data");
+    const file = process.env.ROBOTS_DB_PATH ?? path.join(defaultDir, "travel-vision.db");
     shared = openStore(file);
   }
   return shared;
