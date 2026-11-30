@@ -166,7 +166,9 @@ export function buildBreakEvenView(
 ): BreakEvenView {
   const cashBrl = confirmedCashBrl(fare);
   const reference = findRouteReference(fare, catalog);
-  const taxesBrl = reference ? reference.spot.estimatedTaxesBrl : 0;
+  // Só desconta taxas de referência quando a tabela é da MESMA cabine (nunca mistura taxas de Executiva em tarifa Econômica).
+  const sameCabinRef = reference?.sameCabin ? reference : null;
+  const taxesBrl = sameCabinRef ? sameCabinRef.spot.estimatedTaxesBrl : 0;
   const result = cashBrl == null ? null : breakEvenMiles({ cashBrl, taxesBrl, cpmBrl });
   if (cashBrl == null || result == null) {
     return {
@@ -183,10 +185,7 @@ export function buildBreakEvenView(
 
   const cash = formatBrlPlain(cashBrl);
   const taxes = formatBrlPlain(taxesBrl);
-  const otherCabin = reference && !reference.sameCabin ? cabinName(reference.spot.cabin) : null;
-  const assumption = reference
-    ? `, considerando ~${taxes} de taxas estimadas${otherCabin ? ` (valor de referência da cabine ${otherCabin})` : ""}`
-    : "";
+  const assumption = sameCabinRef ? `, considerando ~${taxes} de taxas estimadas` : "";
 
   if (result.kind === "never") {
     return {
@@ -194,8 +193,7 @@ export function buildBreakEvenView(
       headline: "Não compensa em milhas",
       sentence:
         `Esta tarifa de ${cash} não passa das taxas estimadas de um resgate nesta rota ` +
-        `(~${taxes}${otherCabin ? `, valor de referência da cabine ${otherCabin}` : ""}): ` +
-        "em milhas não compensa, seja qual for o milheiro.",
+        `(~${taxes}): em milhas não compensa, seja qual for o milheiro.`,
       taxNote: null,
       ceilingMiles: null,
       cashBrl,
@@ -210,7 +208,7 @@ export function buildBreakEvenView(
       headline: "Qualquer resgate",
       sentence:
         `Com milheiro a ${formatBrlPlain(0)} (milhas sem custo para você), qualquer resgate compensa esta tarifa de ${cash}` +
-        (reference ? `${assumption}.` : `, desde que as taxas fiquem abaixo de ${cash}.`),
+        (sameCabinRef ? `${assumption}.` : `, desde que as taxas fiquem abaixo de ${cash}.`),
       taxNote: null,
       ceilingMiles: null,
       cashBrl,
@@ -227,9 +225,11 @@ export function buildBreakEvenView(
     sentence:
       `Com milheiro a ${formatBrlPlain(cpmBrl)}, esta tarifa de ${cash} vale em milhas se o resgate sair por menos de ` +
       `${ceiling} + taxas${assumption}.`,
-    taxNote: reference
+    taxNote: sameCabinRef
       ? `Se as taxas reais forem outras, cada R$ 100 de diferença muda esse limite em ${milesPer100Brl}.`
-      : `Sem estimativa de taxas para esta rota, a conta considera taxa zero: cada R$ 100 de taxas no resgate reduz esse limite em ${milesPer100Brl}.`,
+      : reference
+        ? `Sem estimativa de taxas para a cabine ${cabinName(fare.cabin)} nesta rota, a conta considera taxa zero: cada R$ 100 de taxas no resgate reduz esse limite em ${milesPer100Brl}.`
+        : `Sem estimativa de taxas para esta rota, a conta considera taxa zero: cada R$ 100 de taxas no resgate reduz esse limite em ${milesPer100Brl}.`,
     ceilingMiles: result.miles,
     cashBrl,
     taxesBrl,

@@ -76,7 +76,9 @@ function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
 export async function exploreCached(repo: MonitoringRepository, synthetic: boolean, query: ExploreQuery,
   now = new Date(), trackDemand = false, capabilities: ProviderCapabilities = SYNTHETIC_CAPABILITIES): Promise<ExploreResponse> {
   const today = now.toISOString().slice(0, 10);
-  const request = { ...query, synthetic, today };
+  // Sem departFrom explícito, evita exibir voos de hoje que podem já ter fechado check-in ou falhar na confirmação da Busca.
+  const minBookableDate = query.departFrom ? today : new Date(now.getTime() + DAY_MS).toISOString().slice(0, 10);
+  const request = { ...query, synthetic, today: minBookableDate };
   const fx = await repo.latestFx(now, synthetic);
   const [page, routes] = await Promise.all([
     query.userCpmCostBrl === undefined ? repo.listSnapshots(request) : rescoredPage(repo, request, fx, now),

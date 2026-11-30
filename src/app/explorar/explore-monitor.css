@@ -10,14 +10,18 @@
   gap: 10px;
 }
 
-/* Status inline no cabeçalho de 1 linha */
+/* Status inline no cabeçalho (quebra limpo em telas estreitas como 360px) */
 .tv-meta-inline {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  font-size: 0.78rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--text-xs);
   color: var(--text-muted);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .tv-meta-sep {

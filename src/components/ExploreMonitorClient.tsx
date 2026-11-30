@@ -768,7 +768,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
             {loading
               ? "Consultando destinos…"
               : hasCachedFallback
-                ? `Tarifas em cache · ${groups.length} ${groups.length === 1 ? "destino" : "destinos"} · atualização ao vivo indisponível`
+                ? `Preços salvos em cache · ${groups.length} ${groups.length === 1 ? "destino" : "destinos"}`
                 : isProviderError
                   ? "Atualização indisponível"
                   : [

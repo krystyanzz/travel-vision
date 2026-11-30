@@ -146,12 +146,16 @@ describe("ponto de equilíbrio de tarifa em dinheiro", () => {
     );
   });
 
-  it("referência de outra cabine: diz qual é, usa as taxas como hipótese e não compara a faixa", () => {
+  it("referência de outra cabine: não mistura taxas da outra cabine na conta e não compara a faixa", () => {
     const view = buildBreakEvenView(cashFare({ cabin: "first" }), 25, CATALOG);
     expect(view.kind).toBe("ceiling");
-    expect(view.ceilingMiles).toBe(31_600);
+    expect(view.taxesBrl).toBe(0);
+    expect(view.ceilingMiles).toBe(75_600);
     expect(plain(view.sentence)).toBe(
-      "Com milheiro a R$ 25, esta tarifa de R$ 1.890 vale em milhas se o resgate sair por menos de 31.600 milhas + taxas, considerando ~R$ 1.100 de taxas estimadas (valor de referência da cabine Executiva).",
+      "Com milheiro a R$ 25, esta tarifa de R$ 1.890 vale em milhas se o resgate sair por menos de 75.600 milhas + taxas.",
+    );
+    expect(plain(view.taxNote)).toBe(
+      "Sem estimativa de taxas para a cabine Primeira nesta rota, a conta considera taxa zero: cada R$ 100 de taxas no resgate reduz esse limite em 4.000 milhas.",
     );
     expect(view.reference?.sameCabin).toBe(false);
     expect(plain(view.reference?.title)).toBe("Faixa típica da cabine Executiva nesta rota");
@@ -192,11 +196,11 @@ describe("ponto de equilíbrio de tarifa em dinheiro", () => {
       "Esta tarifa de R$ 900 não passa das taxas estimadas de um resgate nesta rota (~R$ 900): em milhas não compensa, seja qual for o milheiro.",
     );
 
+    // Referência de outra cabine nunca força "never" com taxas de cabine diferente
     const otherCabin = buildBreakEvenView(cashFare({ cabin: "first" }, { cashBrl: 1000 }), 25, CATALOG);
-    expect(otherCabin.kind).toBe("never");
-    expect(plain(otherCabin.sentence)).toBe(
-      "Esta tarifa de R$ 1.000 não passa das taxas estimadas de um resgate nesta rota (~R$ 1.100, valor de referência da cabine Executiva): em milhas não compensa, seja qual for o milheiro.",
-    );
+    expect(otherCabin.kind).toBe("ceiling");
+    expect(otherCabin.taxesBrl).toBe(0);
+    expect(otherCabin.ceilingMiles).toBe(40_000);
   });
 
   it("milheiro com centavos aparece com centavos", () => {

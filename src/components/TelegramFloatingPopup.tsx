@@ -9,8 +9,8 @@ function TelegramFloatingPopupInner() {
   const path = usePathname();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  // /explorar já tem botão dedicado "Alertas no Telegram" na barra superior.
-  if (path === "/explorar") return null;
+  // /explorar e /busca já têm botões contextuais dedicados ("Alertas no Telegram" / "Me avise sobre esta rota").
+  if (path === "/explorar" || path === "/busca") return null;
 
   return (
     <>

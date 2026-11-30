@@ -369,11 +369,12 @@ function Reply({
               {reply.link.label}
             </Link>
           )}
-          {reply.suggestions.map((s) => (
-            <button key={s} type="button" className="chip" onClick={() => onSend(s)}>
-              {s}
-            </button>
-          ))}
+          {inlineChoices.originOptions.length === 0 &&
+            reply.suggestions.map((s) => (
+              <button key={s} type="button" className="chip" onClick={() => onSend(s)}>
+                {s}
+              </button>
+            ))}
         </div>
       )}
     </div>

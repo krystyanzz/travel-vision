@@ -36,7 +36,12 @@ export function HomeSearchSwitcher() {
         </button>
       </div>
 
-      {mode === "assistant" ? <Assistant /> : <QuickSearch />}
+      <div hidden={mode !== "assistant"}>
+        <Assistant />
+      </div>
+      <div hidden={mode !== "dates"}>
+        <QuickSearch />
+      </div>
     </div>
   );
 }
