@@ -3455,65 +3455,122 @@ a.today-deals-card:focus-visible {
 /* ---------- Telegram Connect Sheet global (disponível em todas as rotas) ---------- */
 @media (min-width: 641px) {
   .mobile-sheet.tv-tg-sheet {
-    width: min(460px, calc(100vw - 48px));
+    width: min(410px, calc(100vw - 48px));
     margin: auto;
     inset: 0;
     border-radius: var(--radius-l);
-    padding-bottom: 18px;
+    padding-bottom: 20px;
     box-shadow: var(--glass-highlight), var(--shadow-md);
   }
 }
 .tv-tg-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 12px;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 6px 4px 12px;
 }
-.tv-tg-hero {
+.tv-tg-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.tv-tg-avatar-wrap {
+  position: relative;
+  width: 68px;
+  height: 68px;
+}
+.tv-tg-avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid color-mix(in srgb, #229ed9 55%, var(--border));
+  box-shadow: 0 6px 20px rgba(34, 158, 217, 0.22);
+}
+.tv-tg-avatar-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: #229ed9;
+  color: #ffffff;
+  border: 2px solid var(--surface);
+}
+.tv-tg-bot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, #229ed9 14%, transparent);
+  border: 1px solid color-mix(in srgb, #229ed9 40%, transparent);
+  color: #54b8eb;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+:root[data-theme="light"] .tv-tg-bot-pill {
+  color: #167db0;
 }
 .tv-tg-lead {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 1.2rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
 }
 .tv-tg-sub {
   margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.45;
+  max-width: 34ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
-.tv-tg-examples {
-  list-style: none;
-  margin: 2px 0;
-  padding: 0;
+.tv-tg-chat-hint {
+  width: 100%;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
   gap: 6px;
 }
-.tv-tg-examples li {
-  padding: 6px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  font-size: 0.78rem;
+.tv-tg-chat-label {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.tv-tg-chat-bubble {
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px 16px;
+  border: 1px solid color-mix(in srgb, #229ed9 30%, var(--border));
+  background: color-mix(in srgb, #229ed9 9%, var(--surface-subtle));
+  font-size: 0.86rem;
+  font-weight: 500;
   color: var(--text);
 }
 .tv-tg-cta {
   width: 100%;
-  min-height: 44px;
-  gap: 8px;
+  min-height: 48px;
+  gap: 9px;
+  font-size: 0.95rem;
+  font-weight: 650;
+  background: #229ed9;
+  border-color: #229ed9;
+  color: #ffffff;
+}
+.tv-tg-cta:hover:not(:disabled) {
+  background: #1c8bc0;
+  border-color: #1c8bc0;
 }
 .tv-tg-ready {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .tv-tg-copy {
   display: flex;
@@ -3529,10 +3586,11 @@ a.today-deals-card:focus-visible {
 }
 .tv-tg-note {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   line-height: 1.4;
 }
 .tv-tg-error {
+  width: 100%;
   margin: 0;
   padding: 8px 10px;
   border-radius: var(--radius-s);
@@ -3540,35 +3598,29 @@ a.today-deals-card:focus-visible {
   border: 1px solid var(--warning-border);
   color: var(--text);
   font-size: 0.8rem;
+  text-align: left;
 }
-.tv-tg-draft,
-.tv-tg-preview {
+.tv-tg-draft {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
   border-radius: var(--radius-m);
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface-subtle));
+  border: 1px solid color-mix(in srgb, #229ed9 32%, var(--border));
+  background: color-mix(in srgb, #229ed9 8%, var(--surface-subtle));
   font-size: 0.84rem;
   line-height: 1.45;
+  text-align: left;
 }
-.tv-tg-draft strong,
-.tv-tg-preview strong {
+.tv-tg-draft strong {
   font-family: var(--font-display);
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   color: var(--text);
 }
 .tv-tg-draft span {
   color: var(--text-muted);
   font-size: 0.8rem;
-}
-.tv-tg-preview-eyebrow {
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
 }
 .tv-tg-saved {
   margin: 0;

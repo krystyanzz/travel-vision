@@ -13,9 +13,9 @@ import { isCurrentNavLink, needsFullNavigation } from "./siteHeaderNav";
 const LINKS: { href: string; label: string; mobileLabel?: string }[] = [
   { href: "/busca", label: "Buscar voos" },
   { href: "/explorar", label: "Explorar" },
+  { href: "/carteira", label: "Carteira" },
   // abre o Explorar já com o painel de alertas do Telegram aberto
   { href: "/explorar?telegram=1", label: "Alertas", mobileLabel: "Alertas no Telegram" },
-  { href: "/carteira", label: "Carteira" },
   { href: "/simulador", label: "Simulador" },
   ...(CURATED_PROMOTIONS.length > 0 ? [{ href: "/radar", label: "Promoções" }] : []),
   { href: "/ferias", label: "Férias flexíveis" },

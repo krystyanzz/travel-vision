@@ -12,8 +12,6 @@ type LinkState =
   | { status: "ready"; url: string; botUsername: string; expiresAt: string; ruleSaved: boolean }
   | { status: "error"; message: string; ruleSaved: boolean };
 
-const EXAMPLES = ["Executiva pra Europa até 90k milhas", "GRU → Lisboa em março abaixo de R$ 3.000"];
-
 function safeTelegramUrl(value: string): string | null {
   try {
     const url = new URL(value);
@@ -87,44 +85,43 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
 
   return (
     <div className="tv-tg-body">
-      <div className="tv-tg-hero" aria-hidden="true">
-        <TelegramIcon size={22} />
+      <div className="tv-tg-brand">
+        <div className="tv-tg-avatar-wrap" aria-hidden="true">
+          <img
+            src="/telegram-bot-avatar.png"
+            alt=""
+            width={64}
+            height={64}
+            className="tv-tg-avatar"
+          />
+          <span className="tv-tg-avatar-badge">
+            <TelegramIcon size={16} />
+          </span>
+        </div>
+        <span className="tv-tg-bot-pill">
+          <TelegramIcon size={13} />
+          Bot oficial no Telegram
+        </span>
       </div>
 
       {watchDraft ? (
         <>
+          <p className="tv-tg-lead">Avisar esta rota no Telegram</p>
           <div className="tv-tg-draft" data-testid="telegram-watch-draft">
             <strong>{watchDraft.summary}</strong>
-            <span>Janela: {watchDraft.windowLabel}</span>
-            <span>Gatilho: {watchDraft.thresholdLabel}</span>
+            <span>{watchDraft.windowLabel} · {watchDraft.thresholdLabel}</span>
           </div>
-          <p className="tv-tg-sub muted">
-            Salvamos esta regra no radar e geramos seu link pessoal do bot para você receber o aviso assim que baixar.
-          </p>
         </>
       ) : (
         <>
-          <p className="tv-tg-lead">
-            Acompanhamento contínuo no Telegram: vigiamos milhas e dinheiro por você.
-          </p>
+          <p className="tv-tg-lead">Receba alertas direto no Telegram</p>
           <p className="tv-tg-sub muted">
-            Pesquise livremente no site; no radar contínuo, o bot monitora suas rotas em segundo plano e avisa na hora
-            quando o preço cruza o seu teto, já com o ponto de equilíbrio calculado.
+            Nosso bot vigia milhas e dinheiro em segundo plano e avisa no chat assim que surgir um bom preço.
           </p>
-          <div className="tv-tg-preview" aria-label="Exemplo de alerta entregue pelo bot">
-            <span className="tv-tg-preview-eyebrow mono">Amostra de alerta</span>
-            <strong>GRU → Lisboa · 03 dez · R$ 1.943</strong>
-            <span className="muted">
-              Ponto de equilíbrio: vale em milhas abaixo de ~24.000 mi + taxas · verificado na fonte oficial.
-            </span>
+          <div className="tv-tg-chat-hint" aria-label="Exemplo de mensagem para o bot">
+            <span className="tv-tg-chat-label">Peça no chat em português</span>
+            <p className="tv-tg-chat-bubble">“Executiva pra Europa até 90k milhas”</p>
           </div>
-          <ul className="tv-tg-examples" aria-label="Exemplos de pedidos em português">
-            {EXAMPLES.map((example) => (
-              <li key={example} className="mono">
-                “{example}”
-              </li>
-            ))}
-          </ul>
         </>
       )}
 
@@ -132,11 +129,11 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
         <div className="tv-tg-ready" role="status" data-testid="telegram-link-ready">
           {state.ruleSaved ? (
             <p className="tv-tg-saved">
-              ✓ Regra salva no radar. Falta só abrir o Telegram abaixo e tocar em <strong>Começar</strong> para ativar os avisos.
+              ✓ Rota salva. Abra o Telegram abaixo e toque em <strong>Começar</strong>.
             </p>
           ) : null}
           <a className="btn btn-primary tv-tg-cta" href={state.url} target="_blank" rel="noopener noreferrer">
-            <TelegramIcon />
+            <TelegramIcon size={18} />
             Abrir @{state.botUsername} no Telegram
           </a>
           <label className="tv-tg-copy">
@@ -147,8 +144,7 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
             </button>
           </label>
           <p className="tv-tg-note muted">
-            Link pessoal e de uso único{expires ? `, válido até ${expires}` : ""}. Você pode pausar ou desconectar a
-            qualquer momento com /esquecer.
+            Link pessoal de uso único{expires ? ` (até ${expires})` : ""}. Desconecte quando quiser com /esquecer.
           </p>
         </div>
       ) : (
@@ -160,14 +156,14 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
             disabled={state.status === "loading"}
             data-testid="telegram-connect-btn"
           >
-            <TelegramIcon />
+            <TelegramIcon size={18} />
             {state.status === "loading"
               ? watchDraft
-                ? "Salvando alerta e gerando link…"
-                : "Gerando link…"
+                ? "Salvando e abrindo bot…"
+                : "Gerando link do bot…"
               : watchDraft
-                ? "Salvar alerta e conectar no Telegram"
-                : "Conectar no Telegram"}
+                ? "Salvar rota e abrir no Telegram"
+                : "Abrir bot no Telegram"}
           </button>
           {state.status === "error" ? (
             <p className="tv-tg-error" role="alert">
@@ -177,7 +173,7 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
             </p>
           ) : null}
           <p className="tv-tg-note muted">
-            Guardamos só o seu chat do Telegram e as preferências de alerta. Nada de senha de programa ou banco.
+            Sem senha de banco ou programa. Desconecte quando quiser.
           </p>
         </>
       )}
