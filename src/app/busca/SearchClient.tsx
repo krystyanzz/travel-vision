@@ -868,38 +868,43 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
           </>
         )}
         <div className="muted price-note">{t.back ? "total ida e volta, por adulto" : "por adulto, só ida"}</div>
-        {two && t.kind === "cash" && (
-          <div className="muted price-note">
-            ida {t.offers[0].brl != null ? brl(t.offers[0].brl) : "—"} + volta {t.offers[1].brl != null ? brl(t.offers[1].brl) : "—"}
-          </div>
-        )}
-        {t.offers[0].fx && t.offers[0].cashAmount != null && t.offers[0].cashCurrency && (
-          <div className="muted price-note">
-            {money(t.offers[0].cashAmount, t.offers[0].cashCurrency)} · PTAX {t.offers[0].fx.sell.toFixed(4).replace(".", ",")} de {dateTime(t.offers[0].fx.quotedAt)}
-          </div>
-        )}
         {cost !== null && (
           <div className="muted price-note">
             custo efetivo ≈ {brl(cost)} {userCpm !== null ? `no seu milheiro (${brl2(userCpm)})` : `no milheiro de referência (${brl2(milheiroFor(t, null))})`}
           </div>
         )}
-        {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].length > 0 && (
-          <div className="muted price-note">vendido por {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].join(" e ")}</div>
-        )}
-        <div className="muted price-note">
-          {sourceName(t.offers.map((o) => o.sourceId).join("+"))} · atualizado {ago(t.observedAt)}
-        </div>
-        {t.alsoFrom.length > 0 && (
-          <div className="also-from">
-            <span className="muted">Também em:</span>
-            {t.alsoFrom.map((a, i) => (
-              <span key={i}>
-                {sourceName(a.sourceId)}
-                {a.seller ? ` (${a.seller})` : ""} {a.totalBrl != null ? brl(a.totalBrl) : a.totalMiles != null ? `${int(a.totalMiles)} milhas` : ""}
-              </span>
-            ))}
+        <details className="trip-price-details">
+          <summary>Detalhes do preço</summary>
+          <div className="trip-price-details-body">
+            {two && t.kind === "cash" && (
+              <div className="muted price-note">
+                ida {t.offers[0].brl != null ? brl(t.offers[0].brl) : "—"} + volta {t.offers[1].brl != null ? brl(t.offers[1].brl) : "—"}
+              </div>
+            )}
+            {t.offers[0].fx && t.offers[0].cashAmount != null && t.offers[0].cashCurrency && (
+              <div className="muted price-note">
+                {money(t.offers[0].cashAmount, t.offers[0].cashCurrency)} · PTAX {t.offers[0].fx.sell.toFixed(4).replace(".", ",")} de {dateTime(t.offers[0].fx.quotedAt)}
+              </div>
+            )}
+            {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].length > 0 && (
+              <div className="muted price-note">vendido por {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].join(" e ")}</div>
+            )}
+            <div className="muted price-note">
+              {sourceName(t.offers.map((o) => o.sourceId).join("+"))} · atualizado {ago(t.observedAt)}
+            </div>
+            {t.alsoFrom.length > 0 && (
+              <div className="also-from">
+                <span className="muted">Também em:</span>
+                {t.alsoFrom.map((a, i) => (
+                  <span key={i}>
+                    {sourceName(a.sourceId)}
+                    {a.seller ? ` (${a.seller})` : ""} {a.totalBrl != null ? brl(a.totalBrl) : a.totalMiles != null ? `${int(a.totalMiles)} milhas` : ""}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
-        )}
+        </details>
         <div className="trip-actions">
           {t.offers.map((o, i) =>
             o.url ? (
@@ -912,12 +917,9 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
         {two && <p className="muted price-note trip-warn">Dois bilhetes: compre separadamente; mudanças em um não protegem o outro.</p>}
       </div>
       {breakEven && (
-        // linha inteira do cartão: no celular fica depois do preço, no computador sob as duas colunas
-        <div style={{ gridColumn: "1 / -1", display: "grid", gap: "var(--space-1)", paddingTop: "var(--space-3)", borderTop: "1px dashed var(--border)" }}>
-          <p style={{ margin: 0, fontSize: "0.88rem" }}>{breakEven.text}</p>
-          <p className="muted price-note" style={{ margin: 0 }}>
-            {breakEven.assumption}
-          </p>
+        <div className="trip-breakeven">
+          <p className="trip-breakeven-text">{breakEven.text}</p>
+          <p className="muted price-note trip-breakeven-assumption">{breakEven.assumption}</p>
         </div>
       )}
     </article>

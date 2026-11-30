@@ -367,9 +367,27 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
           <section className="tv-drawer-card" aria-label="Resumo e comparação da oferta">
             {isAward ? (
               <>
+                <div className="tv-verdict-hero" aria-live="polite">
+                  <strong
+                    className={`tv-verdict-hero-label${
+                      simulation.verdict === "MILES"
+                        ? " is-miles"
+                        : simulation.verdict === "CASH"
+                          ? " is-cash"
+                          : ""
+                    }`}
+                    data-testid="drawer-verdict-label"
+                  >
+                    {simulation.verdictLabelPtBr}
+                  </strong>
+                  <p className="tv-sim-explain" data-testid="drawer-verdict-explain">
+                    {simulation.explanation}
+                  </p>
+                </div>
+
                 <div className="tv-sim-grid">
                   <div className="tv-sim-metric">
-                    <span className="tv-sim-label">CPM realizado</span>
+                    <span className="tv-sim-label">Valor obtido por milheiro</span>
                     <strong className="mono" data-testid="drawer-cpm-achieved">
                       {simulation.achievedBrl != null ? `${formatBrl(simulation.achievedBrl)}/1k` : "—"}
                     </strong>
@@ -404,10 +422,6 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                     </strong>
                   </div>
                 </div>
-
-                <p className="tv-sim-explain" aria-live="polite" data-testid="drawer-verdict-explain">
-                  {simulation.explanation}
-                </p>
               </>
             ) : breakEven ? (
               <BreakEvenPanel view={breakEven} />

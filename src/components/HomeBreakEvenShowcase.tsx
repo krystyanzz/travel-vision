@@ -24,8 +24,7 @@ export function HomeBreakEvenShowcase() {
     <section className="section home-breakeven-section" aria-labelledby="home-breakeven-title">
       <div className="container home-breakeven">
         <div className="home-breakeven-copy">
-          <span className="eyebrow">Ponto de equilíbrio</span>
-          <h2 id="home-breakeven-title">Saiba até quantas milhas vale emitir antes de gastar seus pontos</h2>
+          <h2 id="home-breakeven-title">Ponto de equilíbrio: até quantas milhas vale emitir</h2>
           <p className="muted">
             Em qualquer oferta em dinheiro, o Travel Vision calcula o limite exato em milhas para o resgate sair mais
             barato do que pagar a tarifa. Ajuste o custo do seu milheiro ao lado e veja o limite mudar na hora.

@@ -88,12 +88,10 @@ export default function Home() {
 
       <section className="section">
         <div className="container">
-          <span className="eyebrow">Ferramentas</span>
           <h2>Decida com números reais</h2>
           <div className="grid grid-2 features">
             {FEATURES.map((f) => (
               <Link key={f.href} href={f.href} className="card feature">
-                <span className="badge">{f.tag}</span>
                 <h3>{f.title}</h3>
                 <p className="muted">{f.text}</p>
                 <span className="feature-cta" aria-hidden="true">
@@ -102,11 +100,10 @@ export default function Home() {
               </Link>
             ))}
             <Link href="/explorar?telegram=1" className="card feature feature-wide feature-telegram">
-              <span className="badge">
-                <TelegramIcon size={13} />
-                Telegram
-              </span>
-              <h3>Alertas no Telegram</h3>
+              <h3 className="feature-title-with-icon">
+                <TelegramIcon size={18} />
+                Alertas no Telegram
+              </h3>
               <p className="muted">
                 Peça em português, como “Executiva pra Europa até 90k milhas”, e receba na hora quando surgir resgate ou
                 tarifa no seu teto, com o custo do milheiro já calculado.
@@ -122,8 +119,7 @@ export default function Home() {
       <section className="section">
         <div className="container hubs">
           <div>
-            <span className="eyebrow">Fora dos grandes hubs?</span>
-            <h2>Sem voo internacional na sua cidade?</h2>
+            <h2>Fora dos grandes hubs?</h2>
             <p className="muted">
               Sugerimos o melhor hub de conexão para cada destino e somamos o trecho doméstico na comparação, em
               dinheiro ou em milhas.
