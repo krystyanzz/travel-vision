@@ -46,8 +46,8 @@ export interface SweetSpot {
 const LIVELO: TransferPathBr = { from: "livelo", label: "Livelo", ratio: "1:1" };
 const ESFERA: TransferPathBr = { from: "esfera", label: "Esfera", ratio: "1:1" };
 const ITAU: TransferPathBr = { from: "itau", label: "Itaú", ratio: null };
-const C6: TransferPathBr = { from: "c6_atomos", label: "C6 Átomos", ratio: null };
-const conferir = (path: TransferPathBr): TransferPathBr => ({ ...path, ratio: null });
+const C6: TransferPathBr = { from: "c6_atomos", label: "C6 Átomos", ratio: "1:1" };
+const withRatio = (path: TransferPathBr, ratio: string | null): TransferPathBr => ({ ...path, ratio });
 const BR_GATEWAYS_TAP = ["GRU", "GIG", "BSB", "CNF", "SSA", "REC", "FOR", "NAT", "POA", "FLN", "BEL"];
 
 export const SWEET_SPOTS: readonly SweetSpot[] = [
@@ -56,7 +56,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     corridor: { origins: ["GRU"], destinations: ["MAD"], region: "europa", label: "São Paulo → Madri" },
     cabin: "business", programId: "avios", issuer: "iberia", programName: "Iberia Plus (Avios)", operatingAirlines: ["IB"],
     typicalMilesFrom: 42_500, typicalMilesTo: 68_000, estimatedTaxesBrl: 1_500, pricing: "distance_chart",
-    transferPartnersBr: [conferir(LIVELO), conferir(ESFERA)],
+    transferPartnersBr: [withRatio(ESFERA, "2:1"), withRatio(LIVELO, "3,5:1")],
     highlight: "Tabela por distância com datas off-peak: um dos menores custos em Executiva direta Brasil–Europa. A Iberia cobra sobretaxa de combustível.",
     officialSourceUrl: "https://www.iberia.com/br/iberia-plus/", lastReviewed: "2026-11",
   },
@@ -65,7 +65,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     corridor: { origins: ["GRU"], destinations: ["DOH"], region: "oriente_medio", label: "São Paulo → Doha" },
     cabin: "business", programId: "avios", issuer: "qatar", programName: "Qatar Privilege Club (Avios)", operatingAirlines: ["QR"],
     typicalMilesFrom: 70_000, typicalMilesTo: 110_000, estimatedTaxesBrl: 1_300, pricing: "distance_chart",
-    transferPartnersBr: [conferir(LIVELO), conferir(ESFERA)],
+    transferPartnersBr: [withRatio(ESFERA, "2:1"), withRatio(LIVELO, "3,5:1")],
     highlight: "Qsuites direto de Guarulhos. Avios podem ser combinados 1:1 entre Iberia Plus e Privilege Club antes da emissão.",
     officialSourceUrl: "https://www.qatarairways.com/pt-br/Privilege-Club.html", lastReviewed: "2026-11",
   },
@@ -74,7 +74,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     corridor: { origins: BR_GATEWAYS_TAP, destinations: ["LIS", "OPO"], region: "europa", label: "Brasil → Lisboa/Porto" },
     cabin: "business", programId: "tap", programName: "TAP Miles&Go", operatingAirlines: ["TP"],
     typicalMilesFrom: 70_000, typicalMilesTo: 140_000, estimatedTaxesBrl: 1_100, pricing: "fixed_chart",
-    transferPartnersBr: [conferir(LIVELO), conferir(ESFERA)],
+    transferPartnersBr: [C6, withRatio(ESFERA, "2,7:1"), ITAU],
     highlight: "Voos diretos de mais de dez capitais brasileiras e campanhas frequentes com desconto em milhas para Executiva.",
     officialSourceUrl: "https://www.flytap.com/pt-br/miles-and-go", lastReviewed: "2026-11",
   },
@@ -83,7 +83,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     corridor: { origins: BR_GATEWAYS_TAP, destinations: ["LIS", "OPO"], region: "europa", label: "Brasil → Lisboa/Porto" },
     cabin: "economy", programId: "tap", programName: "TAP Miles&Go", operatingAirlines: ["TP"],
     typicalMilesFrom: 22_000, typicalMilesTo: 60_000, estimatedTaxesBrl: 900, pricing: "fixed_chart",
-    transferPartnersBr: [conferir(LIVELO), conferir(ESFERA)],
+    transferPartnersBr: [C6, withRatio(ESFERA, "2,7:1"), ITAU],
     highlight: "Econômica direta para Portugal; promoções de resgate derrubam o custo em milhas várias vezes por ano.",
     officialSourceUrl: "https://www.flytap.com/pt-br/miles-and-go", lastReviewed: "2026-11",
   },
@@ -128,7 +128,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     corridor: { origins: ["GRU", "GIG"], destinations: ["CDG", "AMS"], region: "europa", label: "Brasil → Paris/Amsterdã" },
     cabin: "business", programId: "flyingblue", programName: "Air France-KLM Flying Blue", operatingAirlines: ["AF", "KL"],
     typicalMilesFrom: 72_000, typicalMilesTo: 200_000, estimatedTaxesBrl: 1_800, pricing: "dynamic",
-    transferPartnersBr: [],
+    transferPartnersBr: [withRatio(LIVELO, "3,5:1")],
     highlight: "Preço dinâmico com Promo Rewards mensais de 25% a 50% de desconto em rotas selecionadas.",
     officialSourceUrl: "https://www.flyingblue.com/pt/spend/flights/promo-rewards", lastReviewed: "2026-11",
   },

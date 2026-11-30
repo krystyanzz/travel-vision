@@ -15,7 +15,8 @@ describe("reference sweet spots catalog", () => {
       expect(spot.corridor.destinations.every(code => /^[A-Z]{3}$/.test(code))).toBe(true);
       expect(spot.highlight.length).toBeGreaterThan(20);
       expect(spot.lastReviewed).toMatch(/^\d{4}-\d{2}$/);
-      for (const path of spot.transferPartnersBr) expect(path.ratio === null || /^\d+:\d+$/.test(path.ratio)).toBe(true);
+      for (const path of spot.transferPartnersBr) expect(path.ratio === null || /^\d+(,\d+)?:\d+$/.test(path.ratio)).toBe(true);
+      if (spot.programId === "tap") expect(spot.transferPartnersBr.some(path => path.from === "livelo")).toBe(false);
       // Nunca carrega campos de snapshot ao vivo.
       expect(spot).not.toHaveProperty("seatsAvailable");
       expect(spot).not.toHaveProperty("isSynthetic");
