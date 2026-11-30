@@ -12,10 +12,11 @@ describe("nome acessível do dia no calendário de preços", () => {
   });
 
   it("cada nível vira texto, para a cor não ser a única pista", () => {
-    const label = (level: "baixo" | "normal" | "alto") => calendarDayLabel({ date: "2027-02-24", lowestAmount: 1992, level, selected: false, today });
+    const label = (level: "baixo" | "normal" | "alto" | "insuficiente") => calendarDayLabel({ date: "2027-02-24", lowestAmount: 1992, level, selected: false, today });
     expect(label("baixo")).toBe("quarta-feira, 24 de fevereiro, R$ 1.992, preço baixo");
     expect(label("normal")).toBe("quarta-feira, 24 de fevereiro, R$ 1.992, preço normal");
     expect(label("alto")).toBe("quarta-feira, 24 de fevereiro, R$ 1.992, preço alto");
+    expect(label("insuficiente")).toBe("quarta-feira, 24 de fevereiro, R$ 1.992, poucos dados para comparar");
   });
 
   it("dia sem preço diz que não houve preço observado, sem inventar valor", () => {

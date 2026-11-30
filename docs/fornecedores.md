@@ -78,25 +78,26 @@ Caminhos legítimos propostos:
 2. Programa de afiliados que exponha disponibilidade ou links profundos para a busca do programa.
 3. Enquanto isso, links diretos para a busca oficial do programa com os parâmetros preenchidos (sem coletar dados).
 
-### B2. APIs comerciais de dados de resgate (exceto Seats.aero) — `a investigar`
+### B2. APIs comerciais de dados de resgate — `investigado e implementado (dependente de credenciais)`
 
-Pesquisa de 2026-10-30. Nenhum fornecedor confirmou ainda cobertura de Smiles, LATAM Pass ou Azul Fidelidade.
+> **Atualização (2026-11-30):** Veja o registro completo das PoCs isoladas ao vivo, arquitetura multi-provedor e avaliação de conformidade em [`docs/AUDITORIA-E-BENCHMARKING.md`](./AUDITORIA-E-BENCHMARKING.md).
 
-| Fornecedor | O que foi encontrado | Próximo passo |
+| Fornecedor | O que foi confirmado em PoC (2026-11-30) | Status técnico no repositório |
 |---|---|---|
-| AwardTool | Vende API empresarial, licenciada por programa (cerca de 28 programas) | Pedir lista de programas, termos e preço |
-| AwardWallet | API de busca de resgates (rotas, cabine, milhas, taxas); termos comerciais não encontrados | Contato comercial |
-| AwardClaw, Award Flight Daily, Award Travel Finder | APIs anunciadas; licença não encontrada | Verificar termos e origem dos dados |
-| PointsYeah, Point.me, AwardFares, ExpertFlyer, Roame, Flightpoints | Nenhuma API comercial encontrada | Contato direto |
+| **EconoMilha API** | Página oficial `/integracao-api` (`HTTP 200`); cobre Smiles, LATAM Pass, Azul, TAP, AA, Delta, Turkish, Copa, Livelo e Esfera. Sem OpenAPI público; requer contrato comercial B2B. | Adaptador `src/core/providers/award/economilha.ts` **implementado**, aguardando credenciais (`ECONOMILHA_API_KEY` + `ECONOMILHA_BASE_URL`). |
+| **Seats.aero Partner API** | `GET /partnerapi/search` (`HTTP 401 missing_partner_key`); cobre Smiles, Azul, LATAM, Aeroplan, Avios, TAP, Flying Blue, AA, United e LifeMiles. Pro `US$ 9,99/mês` (dev/pessoal); uso comercial exige aprovação escrita. | Adaptador `src/core/providers/award/seatsAero.ts` **implementado**, bloqueado em produção sem `SEATS_AERO_PRODUCTION_APPROVED=true`. |
+| **AwardClaw API** | OpenAPI 3.1.0 verificado ao vivo (`HTTP 200` em `/api/v1/openapi.json`; `HTTP 401` em `/api/v1/drops`). Foco em Business/First saver (`US$ 15/mês` Pro+, 1.000 req/dia). | Adaptador `src/core/providers/award/awardClaw.ts` **implementado**, bloqueado em produção sem `AWARDCLAW_PRODUCTION_APPROVED=true`. |
+| **Award Travel Finder MCP/API** | `POST /mcp` (`HTTP 401`, OAuth 2.1 Bearer); cobre 27+ companhias (inclui Smiles, TAP, Iberia, Aeroplan; não cobre LATAM/Azul). Builder API `US$ 49/mês`. | Candidato comercial futuro (não implementado por exigir OAuth interativo/plano pago). |
+| **AwardTool / AwardWallet / PointsYeah** | APIs Enterprise/B2B sob contrato comercial; cobertura BR e termos exigem negociação direta. | Candidatos para escala comercial futura. |
+| **AwardSecrets MCP** | PoC retornou `HTTP 200` sem chave, porém com `"availability_checked": false` (somente tabela fixa/estimativa). | **Descartado** como fonte de disponibilidade real. |
+| **Scrapers OSS (`AwardWiz`, `Flightplan`, `avios-cli`, Apify)** | Dependem de scraping headless / cookies autenticados. | **Descartados** por regra de conformidade (`AGENTS.md` §2). |
 
-Ponto de atenção: confirmar **como cada fornecedor obtém os dados**. Se ele mesmo faz scraping dos programas, a
-licença dele não resolve o risco (regras 1 e 4).
+Ponto de atenção mantido: confirmar **contrato comercial e origem dos dados** de cada fornecedor antes de habilitar flags `*_PRODUCTION_APPROVED=true` em produção.
 
-Observação: o Seats.aero oferece uso comercial da API **mediante acordo por escrito**, e por isso a ressalva vale
-a pena, mas a regra 2 da diretriz o exclui. Só reavaliar se a diretriz mudar.
-
-Fontes: [AwardTool Enterprise API](https://www.awardtool.com/enterprise-api),
-[AwardWallet API](https://awardwallet.com/api/main), [AwardClaw](https://www.awardclaw.com/developers),
+Fontes: [EconoMilha Integração API](https://www.economilha.com/integracao-api),
+[AwardClaw OpenAPI](https://www.awardclaw.com/api/v1/openapi.json),
+[AwardTool Enterprise API](https://www.awardtool.com/enterprise-api),
+[AwardWallet API](https://awardwallet.com/api/main),
 [Award Travel Finder](https://awardtravelfinder.com/developers/api), [termos do Seats.aero](https://seats.aero/terms).
 
 ### B3. Outros fornecedores de disponibilidade de resgate com licença comercial — `a investigar`

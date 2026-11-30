@@ -57,4 +57,4 @@ export interface CalendarDay {
   currency: string;
 }
 
-export type PriceLevel = "baixo" | "normal" | "alto";
+export type PriceLevel = "baixo" | "normal" | "alto" | "insuficiente";

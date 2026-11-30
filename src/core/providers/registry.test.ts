@@ -59,4 +59,21 @@ describe("provider registry (miles-first hybrid)", () => {
       activeAwardProvider: null, activeCashProviders: [],
     });
   });
+
+  it("composes multiple configured award providers into composite_award with live capability", () => {
+    const env = {
+      ...live,
+      SEATS_AERO_API_KEY: "seats-key",
+      ECONOMILHA_API_KEY: "em-key",
+      ECONOMILHA_BASE_URL: "https://api.economilha.com/v1",
+      AWARDCLAW_API_KEY: "ac_live_key",
+      TRAVELPAYOUTS_TOKEN: "tp",
+    };
+    const providers = createProviders(env);
+    expect(providers.award.id).toBe("composite_award");
+    expect(describeProviderCapabilities(providers, "live")).toMatchObject({
+      awardLive: true,
+      activeAwardProvider: "composite_award",
+    });
+  });
 });

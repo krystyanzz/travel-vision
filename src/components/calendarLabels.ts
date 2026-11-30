@@ -5,7 +5,12 @@ import { int } from "./format";
 const dayFmt = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const monthFmt = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
 
-const LEVEL_LABEL: Record<PriceLevel, string> = { baixo: "preço baixo", normal: "preço normal", alto: "preço alto" };
+const LEVEL_LABEL: Record<PriceLevel, string> = {
+  baixo: "preço baixo",
+  normal: "preço normal",
+  alto: "preço alto",
+  insuficiente: "poucos dados para comparar",
+};
 
 function civilDate(date: string): Date {
   const [y, m, d] = date.split("-").map(Number);

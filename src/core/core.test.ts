@@ -156,10 +156,15 @@ describe("promoções", () => {
 
 describe("priceLevel", () => {
   const ref = [100, 200, 300, 400, 500, 600, 700, 800];
-  it("classifica por quartis", () => {
+  it("classifica por quartis quando há amostras suficientes", () => {
     expect(priceLevel(150, ref)).toBe("baixo");
     expect(priceLevel(450, ref)).toBe("normal");
     expect(priceLevel(790, ref)).toBe("alto");
+  });
+
+  it("retorna insuficiente com menos de 4 amostras em vez de sugerir normalidade", () => {
+    expect(priceLevel(450, [400, 450, 500])).toBe("insuficiente");
+    expect(priceLevel(450, [])).toBe("insuficiente");
   });
 });
 

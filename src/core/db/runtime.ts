@@ -6,10 +6,10 @@ import { SeatsAeroProvider } from "../providers/award/seatsAero";
 import { GoogleFlightsProvider } from "../providers/cash/googleFlights";
 import { TravelpayoutsCashProvider } from "../providers/cash/travelpayouts";
 import { mockFx, mocksAllowed, MOCK_CABINS, MOCK_ROUTES } from "../providers/mock/mockFlightProvider";
-import { createProviders, describeProviderCapabilities, providerMode, type ProviderSet } from "../providers/registry";
+import { createProviders, describeProviderCapabilities, isUsableAwardProvider, providerMode, type ProviderSet } from "../providers/registry";
 import { MonitoringWorker } from "../scheduler/worker";
 import { historyStats } from "../scheduler/history";
-import { LiveSearchCoordinator, type LiveSearchOptions } from "./liveSearch";
+import { LiveSearchCoordinator, type AwardExplorer, type LiveSearchOptions } from "./liveSearch";
 import { MemoryMonitoringRepository } from "./memoryRepo";
 import { createPostgresRepository } from "./postgresRepo";
 import type { HistorySample, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
@@ -183,7 +183,11 @@ const runtimeGlobal = globalThis as typeof globalThis & { travelVisionMonitoring
 /** Liga o coordenador híbrido às fontes reais configuradas (sem fonte configurada = coordenador inerte). */
 function liveCoordinator(repo: MonitoringRepository, providers: ProviderSet,
   onSnapshots: (snapshots: SnapshotRecord[]) => Promise<void>) {
-  const award = providers.award instanceof SeatsAeroProvider && providers.award.isUsable ? providers.award : undefined;
+  const awardCandidate = providers.award as Partial<AwardExplorer>;
+  const award =
+    isUsableAwardProvider(providers.award) && typeof awardCandidate.fetchExploreAwards === "function"
+      ? (providers.award as unknown as AwardExplorer)
+      : undefined;
   const economyCash = providers.cash instanceof TravelpayoutsCashProvider && providers.cash.isConfigured ? providers.cash : undefined;
   const premium = providers.premiumCash ?? (providers.cash instanceof GoogleFlightsProvider ? providers.cash : undefined);
   return new LiveSearchCoordinator({ repo, award, economyCash, premiumCash: premium?.isConfigured ? premium : undefined,

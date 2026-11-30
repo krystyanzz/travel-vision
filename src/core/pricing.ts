@@ -7,10 +7,10 @@ function quantile(sorted: number[], q: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
-/** Classifica um preço contra a distribuição observada (quartis). */
+/** Classifica um preço contra a distribuição observada (quartis); com menos de 4 amostras evita sugerir normalidade. */
 export function priceLevel(price: number, reference: number[]): PriceLevel {
   const s = reference.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-  if (s.length < 4) return "normal";
+  if (s.length < 4) return "insuficiente";
   if (price <= quantile(s, 0.25)) return "baixo";
   if (price >= quantile(s, 0.75)) return "alto";
   return "normal";
