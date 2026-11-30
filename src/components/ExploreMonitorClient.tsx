@@ -653,7 +653,9 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
   const loadMoreCursor = cursorForFilters(nextPage, exploreFiltersKey(appliedFilters));
   const showOriginHint = autoOrigin !== null && filters.origins.length === 1 && filters.origins[0] === autoOrigin.airport;
   const showPriceMap = view === "map" && (wideViewport === true || mobileMapOpened);
-  const showErrorBanner = (httpError !== null || isProviderError) && !rejectAutoOrigin;
+  const hasCachedFallback =
+    isProviderError && !httpError && !isValidationError && !isUnauthorizedError && groups.length > 0;
+  const showErrorBanner = (httpError !== null || (isProviderError && !hasCachedFallback)) && !rejectAutoOrigin;
 
   // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
@@ -742,19 +744,34 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
           <span className="tv-meta-inline" aria-live="polite">
             <span
               className={`tv-dot ${
-                isProviderError
-                  ? "is-danger"
-                  : isValidationError || isUnauthorizedError
-                    ? "is-warn"
-                    : cache?.status === "fresh"
-                      ? "is-ok"
-                      : "is-muted"
+                hasCachedFallback
+                  ? "is-warn"
+                  : isProviderError
+                    ? "is-danger"
+                    : isValidationError || isUnauthorizedError
+                      ? "is-warn"
+                      : cache?.status === "fresh"
+                        ? "is-ok"
+                        : "is-muted"
               }`}
               aria-hidden="true"
             />
-            {loading ? "Consultando destinos…" : isProviderError ? "Atualização indisponível" :
-              [cache?.isSynthetic ? "Demonstração" : cache?.cacheAgeSec != null ? "Atualizado " + formatCacheAge(cache.cacheAgeSec) : null,
-              groups.length + (groups.length === 1 ? " destino encontrado" : " destinos encontrados")].filter(Boolean).join(" · ")}
+            {loading
+              ? "Consultando destinos…"
+              : hasCachedFallback
+                ? `Tarifas em cache · ${groups.length} ${groups.length === 1 ? "destino" : "destinos"} · atualização ao vivo indisponível`
+                : isProviderError
+                  ? "Atualização indisponível"
+                  : [
+                      cache?.isSynthetic
+                        ? "Demonstração"
+                        : cache?.cacheAgeSec != null
+                          ? "Atualizado " + formatCacheAge(cache.cacheAgeSec)
+                          : null,
+                      groups.length + (groups.length === 1 ? " destino encontrado" : " destinos encontrados"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
           </span>
         </div>
 

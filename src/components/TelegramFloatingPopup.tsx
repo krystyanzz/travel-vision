@@ -1,17 +1,16 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { TelegramConnectSheet } from "./TelegramConnect";
 import { TelegramIcon } from "./TelegramIcon";
 
 function TelegramFloatingPopupInner() {
   const path = usePathname();
-  const searchParams = useSearchParams();
-  const exploreSheetActive = path === "/explorar" && searchParams.get("telegram") === "1";
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  if (exploreSheetActive) return null;
+  // /explorar já tem botão dedicado "Alertas no Telegram" na barra superior.
+  if (path === "/explorar") return null;
 
   return (
     <>

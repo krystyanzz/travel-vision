@@ -151,6 +151,7 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
                         {card.dateLabel}
                       </span>
                       {card.milesLabel && <span className="today-deals-miles">{card.milesLabel}</span>}
+                      {card.upgradeLabel && <span className="today-deals-upgrade">{card.upgradeLabel}</span>}
                     </Link>
                   </li>
                 ))}

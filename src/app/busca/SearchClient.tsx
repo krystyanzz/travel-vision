@@ -8,14 +8,19 @@ import { createQueryGate, type AppliedQuery } from "@/components/appliedQuery";
 import { cashBreakEvenNote, parseUserCpm, type CashBreakEvenNote } from "@/components/cashBreakEven";
 import { DateRangeField, shortLabel } from "@/components/DatePicker";
 import { ago, AvailabilityBadge, dateTime, FreshBadge, money, OpportunityBadge } from "@/components/FareBadges";
-import { brl, brl2, duration, int } from "@/components/format";
+import { brl, brl2, duration, int, toDecimalInput } from "@/components/format";
 import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
 import { PriceCalendar } from "@/components/PriceCalendar";
 import { RouteLoader } from "@/components/RouteLoader";
 import { shouldShowSortTabs } from "@/components/searchHelpers";
+import { TelegramConnectSheet } from "@/components/TelegramConnect";
+import { TelegramIcon } from "@/components/TelegramIcon";
+import type { AssistantWatchDraft } from "@/components/assistantAlertDraft";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
+import { MAX_MILHEIRO_BRL, MIN_MILHEIRO_BRL, useSavedMilheiro } from "@/components/userMilheiro";
+import { airport } from "@/core/airportsDb";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
@@ -50,8 +55,14 @@ const STATUS_LABEL: Record<Modality["status"], string> = {
   indisponivel: "Fonte temporariamente indisponível",
 };
 const STATUS_CLASS: Record<Modality["status"], string> = { com_resultados: "is-ok", sem_resultados: "is-empty", sem_fonte: "is-off", indisponivel: "is-down" };
-const SOURCE_NAME: Record<string, string> = { travelpayouts: "Aviasales", "serpapi-google": "Google Flights" };
+const SOURCE_NAME: Record<string, string> = { travelpayouts: "Tarifa parceira", "serpapi-google": "Google Flights" };
 const sourceName = (id: string) => id.split("+").map((s) => SOURCE_NAME[s] ?? s).filter((v, i, a) => a.indexOf(v) === i).join(" + ");
+
+function addCivilDays(civilDate: string, days: number): string {
+  const d = new Date(`${civilDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 function inDays(n: number): string {
   const d = new Date();
@@ -145,9 +156,18 @@ export function SearchClient() {
   const [singleTicket, setSingleTicket] = useState(false);
   const [confirmedOnly, setConfirmedOnly] = useState(false);
   const [sort, setSort] = useState<Sort>("melhor");
-  // vazio = cliente não informou: as contas usam o milheiro de referência de cada programa
-  const [milheiroText, setMilheiroText] = useState("");
+  const { savedMilheiro, setSavedMilheiro } = useSavedMilheiro();
+  // null = usa o milheiro salvo do viajante (se existir); string = valor digitado nesta página
+  const [milheiroDraft, setMilheiroDraft] = useState<string | null>(null);
+  const milheiroText = milheiroDraft ?? (savedMilheiro != null ? toDecimalInput(savedMilheiro) : "");
+  const usingSavedMilheiro = milheiroDraft === null && savedMilheiro != null;
   const userCpm = parseUserCpm(milheiroText);
+  const canSaveUserCpm =
+    userCpm != null &&
+    userCpm >= MIN_MILHEIRO_BRL &&
+    userCpm <= MAX_MILHEIRO_BRL &&
+    (savedMilheiro == null || Math.abs(savedMilheiro - userCpm) >= 0.01);
+  const [watchOpen, setWatchOpen] = useState(false);
 
   const queryString = useCallback((f: Form) => {
     const q = new URLSearchParams({ de: f.origin, para: f.destination, ida: f.departDate });
@@ -307,6 +327,54 @@ export function SearchClient() {
   const idaFrom = ida?.results.filter((f) => f.brl).map((f) => f.brl!.amount).sort((a, b) => a - b)[0] ?? null;
   const voltaHasAny = !!volta?.calendar.days.some((d) => d.lowestAmount !== null);
 
+  const searchWatchDraft = useMemo<AssistantWatchDraft | null>(() => {
+    if (!data || !ida) return null;
+    const origin = ida.origin;
+    const destination = ida.destination;
+    if (!/^[A-Z]{3}$/.test(origin) || !/^[A-Z]{3}$/.test(destination) || origin === destination) return null;
+    const today = inDays(0);
+    const departFrom = data.query.departDate < today ? today : data.query.departDate;
+    const departTo =
+      data.query.returnDate && data.query.returnDate >= departFrom
+        ? data.query.returnDate
+        : addCivilDays(departFrom, 7);
+    const cabin: Cabin = shownForm.cabin === "any" ? "economy" : shownForm.cabin;
+    const cheapestCash = trips
+      .filter((t) => t.kind === "cash" && t.totalBrl != null && t.totalBrl > 0)
+      .map((t) => t.totalBrl!)
+      .sort((a, b) => a - b)[0] ?? idaFrom;
+    const maxCashBrl = cheapestCash ? Math.round(cheapestCash * 0.95) : undefined;
+    const originCity = airport(origin)?.city ?? origin;
+    const destCity = airport(destination)?.city ?? destination;
+    const windowLabel = `${departFrom.slice(8)}/${departFrom.slice(5, 7)} a ${departTo.slice(8)}/${departTo.slice(5, 7)}`;
+    const thresholdLabel = maxCashBrl
+      ? `abaixo de ${brl(maxCashBrl)} (ou resgate vantajoso)`
+      : "qualquer queda relevante em milhas ou dinheiro";
+    return {
+      summary: `${originCity} (${origin}) → ${destCity} (${destination}) · ${CABIN_LABEL[cabin]}`,
+      windowLabel,
+      thresholdLabel,
+      samplePrompt: `${origin} pra ${destCity} · ${windowLabel}`,
+      draft: {
+        name: `${origin} → ${destination} (${CABIN_LABEL[cabin]})`,
+        originIatas: [origin],
+        destinationIatas: [destination],
+        departFrom,
+        departTo,
+        cabins: [cabin],
+        mode: "both",
+        programs: [],
+        maxCashBrl,
+        directOnly: stopsMax === 0,
+        minSeats: 1,
+        minDealScore: 60,
+        verdictFilter: [],
+        cooldownSeconds: 86_400,
+        isActive: true,
+      },
+    };
+  }, [data, ida, idaFrom, shownForm.cabin, stopsMax, trips]);
+
   return (
     <>
       <form className="card search-form search-form-v3" onSubmit={submit}>
@@ -373,11 +441,23 @@ export function SearchClient() {
                     : "nenhuma opção completa com preço real"}
                 </p>
               </div>
-              {data.onDemand && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={refreshNow} disabled={loading || !!refreshing?.running}>
-                  Atualizar agora
-                </button>
-              )}
+              <div className="results-head-actions">
+                {searchWatchDraft && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm reply-watch-btn"
+                    onClick={() => setWatchOpen(true)}
+                  >
+                    <TelegramIcon size={14} />
+                    Vigiar esta rota no Telegram
+                  </button>
+                )}
+                {data.onDemand && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={refreshNow} disabled={loading || !!refreshing?.running}>
+                    Atualizar agora
+                  </button>
+                )}
+              </div>
             </div>
             {refreshing && (
               <p className="muted refresh-status" role="status">
@@ -404,16 +484,31 @@ export function SearchClient() {
                       placeholder="Ex.: 20"
                       aria-describedby="milheiro-hint"
                       value={milheiroText}
-                      onChange={(e) => setMilheiroText(e.target.value)}
+                      onChange={(e) => setMilheiroDraft(e.target.value)}
                     />
                   </label>
                   <p id="milheiro-hint" className="muted price-note" style={{ margin: "var(--space-1) 0 0" }}>
-                    {userCpm !== null
-                      ? "Usado nas contas de milhas desta página."
-                      : milheiroText.trim()
-                        ? "Digite só o valor em reais, por exemplo 20 ou 18,50."
-                        : "Vazio: usamos o milheiro de referência de cada programa."}
+                    {usingSavedMilheiro
+                      ? "Usando seu milheiro salvo em todo o site."
+                      : userCpm !== null
+                        ? "Usado nas contas de milhas desta página."
+                        : milheiroText.trim()
+                          ? "Digite só o valor em reais, por exemplo 20 ou 18,50."
+                          : "Vazio: usamos o milheiro de referência de cada programa."}
                   </p>
+                  {canSaveUserCpm && userCpm !== null ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginTop: "var(--space-2)" }}
+                      onClick={() => {
+                        const saved = setSavedMilheiro(userCpm);
+                        if (saved != null) setMilheiroDraft(null);
+                      }}
+                    >
+                      Salvar {brl2(userCpm)} no site
+                    </button>
+                  ) : null}
                 </fieldset>
               )}
               <fieldset>
@@ -570,6 +665,9 @@ export function SearchClient() {
               <RoutePartners origin={ida.origin} destination={ida.destination} />
             </div>
           </div>
+          {watchOpen && searchWatchDraft ? (
+            <TelegramConnectSheet watchDraft={searchWatchDraft} onClose={() => setWatchOpen(false)} />
+          ) : null}
         </>
       )}
     </>

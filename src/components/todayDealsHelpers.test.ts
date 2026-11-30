@@ -129,10 +129,11 @@ describe("pickTodayDeals", () => {
     expect(ssa.milesLabel).toBeNull();
   });
 
-  it("names the cabin when the reference is for a different cabin than the fare", () => {
+  it("separates cross-cabin references into upgradeLabel instead of mixing cabins in milesLabel", () => {
     // GRU → MAD só tem faixa de Executiva cadastrada (Iberia)
     const [mad] = pickTodayDeals([cash({ destination: "MAD", cabin: "economy" })], { today: TODAY, now });
-    expect(mad.milesLabel).toMatch(/^Executiva em milhas: [\d.]+–[\d.]+ mi · Iberia.* · faixa típica$/);
+    expect(mad.milesLabel).toBeNull();
+    expect(mad.upgradeLabel).toMatch(/^Executiva em milhas: [\d.]+–[\d.]+ mi · Iberia.* · faixa típica$/);
   });
 
   it("shows a found award on the same route instead of the typical range", () => {

@@ -1773,6 +1773,7 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .xp-arc { fill:none; stroke:var(--xp-accent); opacity:.58; stroke-width:1.5; }
 .xp-arc.active { opacity:1; stroke-width:3; }
 .xp-hub { fill:var(--xp-accent); }
+.xp-pin-stem { stroke:var(--xp-accent); stroke-opacity:.55; stroke-width:1.25; stroke-dasharray:3 3; pointer-events:none; }
 .xp-controls,.xp-preview,.xp-pin { position:absolute; box-shadow:0 3px 12px #0003; }
 .xp-controls { right:12px; top:12px; }
 .xp-preview { bottom:16px; left:16px; display:grid; padding:12px 16px; background:var(--xp-panel); border-radius:12px; }
@@ -1836,6 +1837,17 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 }
 .tv-milheiro-save .tv-ref-link {
   min-height: 34px;
+}
+.tv-drawer-history-note {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.tv-drawer-cta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* Mapas sob demanda (malha e preços) e origem padrão do monitor */

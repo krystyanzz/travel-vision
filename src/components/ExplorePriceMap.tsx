@@ -55,11 +55,40 @@ export function ExplorePriceMap({ groups, active, onSelect, onOpen }: {
     })) };
   }, [groups, size]);
   const selected = groups.find(g => g.destination === picked);
-  const occupied: { x: number; y: number }[] = [];
-  const pins = [...chart.routes].sort((a,b) => Number(b.g.destination === active) - Number(a.g.destination === active));
+  const sortedRoutes = [...chart.routes].sort((a, b) => Number(b.g.destination === active) - Number(a.g.destination === active));
   const { width, height } = size;
   const offsetX = width / 2 * (1 - view.zoom) + view.x;
   const offsetY = height / 2 * (1 - view.zoom) + view.y;
+  const CANDIDATE_OFFSETS: readonly [number, number][] = [
+    [0, 0],
+    [0, -48],
+    [0, 48],
+    [118, 0],
+    [-118, 0],
+    [112, -46],
+    [-112, -46],
+    [112, 46],
+    [-112, 46],
+    [0, -96],
+    [0, 96],
+    [136, -86],
+    [-136, -86],
+  ];
+  const occupied: { x: number; y: number }[] = [];
+  const placedPins = sortedRoutes.flatMap(({ g, point }) => {
+    const anchorX = point[0] * view.zoom + offsetX;
+    const anchorY = point[1] * view.zoom + offsetY;
+    if (anchorX < -20 || anchorX > width + 20 || anchorY < -20 || anchorY > height + 20) return [];
+    for (const [dx, dy] of CANDIDATE_OFFSETS) {
+      const cx = Math.max(72, Math.min(width - 72, anchorX + dx));
+      const cy = Math.max(26, Math.min(height - 26, anchorY + dy));
+      if (occupied.every((p) => Math.abs(p.x - cx) > 136 || Math.abs(p.y - cy) > 46)) {
+        occupied.push({ x: cx, y: cy });
+        return [{ g, anchorX, anchorY, left: cx, top: cy, nudged: Math.hypot(cx - anchorX, cy - anchorY) > 22 }];
+      }
+    }
+    return [];
+  });
   function zoom(factor: number) {
     setView(v => ({ ...v, zoom: Math.min(8, Math.max(.6, v.zoom * factor)) }));
   }
@@ -82,21 +111,25 @@ export function ExplorePriceMap({ groups, active, onSelect, onOpen }: {
           <circle cx={point[0]} cy={point[1]} r={3/view.zoom} className="xp-hub"/>
         </g>)}
       </g>
+      {placedPins.filter((p) => p.nudged).map((p) => (
+        <line
+          key={`stem-${p.g.destination}`}
+          x1={p.anchorX}
+          y1={p.anchorY}
+          x2={p.left}
+          y2={p.top}
+          className="xp-pin-stem"
+        />
+      ))}
     </svg>
     {chart.routes.filter((route, index, all) => route.hub && all.findIndex(r => r.g.origin === route.g.origin) === index).map(({g, hub}) =>
       <span key={g.origin} className="xp-origin" style={{left:hub![0]*view.zoom+offsetX,top:hub![1]*view.zoom+offsetY}}>{g.origin}</span>)}
-    {pins.map(({ g, point }) => {
-      const x = point[0]*view.zoom + offsetX, baseY = point[1]*view.zoom + offsetY;
-      if (x < 0 || x > width || baseY < 0 || baseY > height) return null;
-      const left = Math.max(64, Math.min(width-64,x));
-      const y = [0,-46,46,-92,92].map(n => baseY+n).find(y => y>23 && y<height-23 && occupied.every(p => Math.abs(p.x-left)>132 || Math.abs(p.y-y)>44));
-      if (y == null) return null;
-      occupied.push({ x:left,y });
-      return <button key={g.destination} className="xp-pin" aria-pressed={active===g.destination}
-        style={{ left, top:y }} onClick={() => {setPicked(g.destination); onSelect(g.destination);}}>
+    {placedPins.map(({ g, left, top }) => (
+      <button key={g.destination} className="xp-pin" aria-pressed={active===g.destination}
+        style={{ left, top }} onClick={() => {setPicked(g.destination); onSelect(g.destination);}}>
         {g.destination} · {g.bestAward ? (g.bestAward.pricing.miles! / 1000).toLocaleString("pt-BR")+"k mi" : formatBrl(g.bestCash?.pricing.cashBrl,true)}
-      </button>;
-    })}
+      </button>
+    ))}
     <div className="xp-controls"><button aria-label="Aproximar" onClick={() => zoom(1.35)}>+</button>
       <button aria-label="Afastar" onClick={() => zoom(1/1.35)}>−</button>
       <button onClick={() => setView(initialView)}>Centralizar</button></div>

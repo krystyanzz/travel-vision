@@ -93,7 +93,6 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
 
       {watchDraft ? (
         <>
-          <p className="tv-tg-lead">Vigiar esta rota no Telegram</p>
           <div className="tv-tg-draft" data-testid="telegram-watch-draft">
             <strong>{watchDraft.summary}</strong>
             <span>Janela: {watchDraft.windowLabel}</span>

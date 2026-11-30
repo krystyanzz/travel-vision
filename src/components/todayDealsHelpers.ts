@@ -19,8 +19,10 @@ export interface TodayDealCard {
   routeLabel: string;
   cabinLabel: string;
   tripLabel: "só ida" | "ida e volta";
-  /** "Em milhas: … · faixa típica" ou o resgate encontrado na mesma data e sentido; `null` sem referência. */
+  /** Referência em milhas na MESMA cabine do cartão (ou resgate encontrado na mesma data/sentido); `null` sem referência na mesma cabine. */
   milesLabel: string | null;
+  /** Referência separada de cabine superior (ex.: Executiva) quando a tarifa é Econômica e não mistura cabines na mesma linha. */
+  upgradeLabel: string | null;
   href: string;
   isSynthetic: boolean;
 }
@@ -54,23 +56,34 @@ function sameTrip(a: FareItem, b: FareItem): boolean {
   );
 }
 
-function milesLabel(fare: FareItem, awards: FareItem[]): string | null {
-  // Resgate encontrado só vale para a MESMA viagem do cartão (data e sentido): um resgate de outro dia
-  // ao lado da data da tarifa pareceria assento em milhas naquela data. Prefere a mesma cabine.
+function milesLabels(fare: FareItem, awards: FareItem[]): { milesLabel: string | null; upgradeLabel: string | null } {
+  // Resgate encontrado só vale para a MESMA viagem do cartão (data e sentido) e mesma cabine.
   const sameDay = awards
     .filter(a => sameTrip(a, fare))
     .sort((a, b) => (a.pricing.miles ?? 0) - (b.pricing.miles ?? 0));
-  const found = sameDay.find(a => a.cabin === fare.cabin) ?? sameDay[0];
-  if (found?.pricing.miles != null) {
-    const program = found.programName ?? found.program;
-    return `${milesPrefix(found.cabin, fare.cabin)}: ${integer.format(found.pricing.miles)} milhas + taxas${program ? ` · ${program}` : ""}`;
-  }
+  const foundSameCabin = sameDay.find(a => a.cabin === fare.cabin);
   const refs = SWEET_SPOTS.filter(s => s.corridor.origins.includes(fare.origin) && s.corridor.destinations.includes(fare.destination));
-  const ref = refs.find(s => s.cabin === fare.cabin) ?? refs[0];
-  if (!ref) return null;
-  // a faixa do catálogo é por trecho; num cartão de ida e volta isso precisa ficar explícito
   const scope = fare.returnDate ? " (só ida)" : "";
-  return `${milesPrefix(ref.cabin, fare.cabin)}: ${integer.format(ref.typicalMilesFrom)}–${integer.format(ref.typicalMilesTo)} mi · ${ref.programName} · faixa típica${scope}`;
+
+  let milesLabel: string | null = null;
+  if (foundSameCabin?.pricing.miles != null) {
+    const program = foundSameCabin.programName ?? foundSameCabin.program;
+    milesLabel = `Em milhas: ${integer.format(foundSameCabin.pricing.miles)} milhas + taxas${program ? ` · ${program}` : ""}`;
+  } else {
+    const sameCabinRef = refs.find(s => s.cabin === fare.cabin);
+    if (sameCabinRef) {
+      milesLabel = `Em milhas: ${integer.format(sameCabinRef.typicalMilesFrom)}–${integer.format(sameCabinRef.typicalMilesTo)} mi · ${sameCabinRef.programName} · faixa típica${scope}`;
+    }
+  }
+
+  let upgradeLabel: string | null = null;
+  const premiumRef =
+    fare.cabin === "economy" ? refs.find(s => s.cabin === "business" || s.cabin === "first") : undefined;
+  if (!milesLabel && premiumRef) {
+    upgradeLabel = `${milesPrefix(premiumRef.cabin, fare.cabin)}: ${integer.format(premiumRef.typicalMilesFrom)}–${integer.format(premiumRef.typicalMilesTo)} mi · ${premiumRef.programName} · faixa típica${scope}`;
+  }
+
+  return { milesLabel, upgradeLabel };
 }
 
 function observedRecently(item: FareItem, now: Date, maxAgeHours: number): boolean {
@@ -111,6 +124,7 @@ export function pickTodayDeals(
       const place = airport(fare.destination);
       const cashBrl = cashOf(fare)!;
       const params = new URLSearchParams({ origins: fare.origin, destinations: fare.destination });
+      const { milesLabel, upgradeLabel } = milesLabels(fare, awards);
       return {
         destination: fare.destination,
         origin: fare.origin,
@@ -123,7 +137,8 @@ export function pickTodayDeals(
         routeLabel: `${fare.origin} → ${fare.destination}`,
         cabinLabel: CABIN_LABELS[fare.cabin],
         tripLabel: fare.returnDate ? "ida e volta" : "só ida",
-        milesLabel: milesLabel(fare, awards),
+        milesLabel,
+        upgradeLabel,
         href: `/explorar?${params.toString()}`,
         isSynthetic: fare.isSynthetic,
       };

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { FareItem, ParsedAlertDraft } from "@/core/contracts";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
+import { airlineName } from "@/core/partners/partners";
 import {
   createExploreAlert,
   ensureOwnerSession,
@@ -231,8 +233,20 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   const isAward = item.kind === "award";
   // Tarifa em dinheiro não tem milhas reais: no lugar de campos vazios, o teto em milhas que faria o resgate valer.
   const breakEven = isAward ? null : buildBreakEvenView(item, pointCost);
+  const carrierNames = [...new Set(item.operatingCarriers.map((c) => airlineName(c)).filter(Boolean))];
+  const flightCodes = item.flightNumbers.length > 0 ? item.flightNumbers.join(" + ") : item.operatingCarriers.join(", ");
   const flightLabel =
-    item.flightNumbers.length > 0 ? item.flightNumbers.join(" + ") : item.operatingCarriers.join(", ");
+    carrierNames.length > 0 && flightCodes && !carrierNames.every((n) => flightCodes.includes(n))
+      ? `${carrierNames.join(", ")} · ${flightCodes}`
+      : flightCodes;
+  const searchParams = new URLSearchParams({
+    de: item.origin,
+    para: item.destination,
+    ida: item.departDate,
+  });
+  if (item.returnDate) searchParams.set("volta", item.returnDate);
+  if (item.cabin && item.cabin !== "economy") searchParams.set("cabine", item.cabin);
+  const searchHref = `/busca?${searchParams.toString()}`;
 
   // O resumo mostrado é gerado do mesmo rascunho que vai para a API; durante o envio, do rascunho enviado.
   const alertDraft =
@@ -536,67 +550,71 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
           ) : null}
 
           {/* Histórico de Preço */}
-          <section className="tv-drawer-card" aria-label="Histórico de preço da rota">
-            <div className="tv-history-head">
-              <h3>Histórico recente ({item.kind === "award" ? "Milhas" : "Dinheiro"})</h3>
-              <span className="muted mono">{historyChart?.points.length ?? 0} obs.</span>
-            </div>
-
-            {historyChart && historyChart.points.length >= 2 ? (
-              <>
-                <svg
-                  className="tv-sparkline"
-                  viewBox="0 0 360 96"
-                  role="img"
-                  aria-label={`Histórico de ${historyChart.points.length} amostras, mínimo ${
-                    item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min)
-                  } e máximo ${item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max)}`}
-                >
-                  <path d={historyChart.area} className="tv-spark-area" />
-                  <path d={historyChart.path} className="tv-spark-line" />
-                </svg>
-                <div className="tv-history-stats mono">
-                  <span>
-                    Mín:{" "}
-                    <strong>
-                      {item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min, true)}
-                    </strong>
-                  </span>
-                  <span>
-                    Mediana:{" "}
-                    <strong>
-                      {item.kind === "award"
-                        ? formatMiles(historyChart.median)
-                        : formatBrl(historyChart.median, true)}
-                    </strong>
-                  </span>
-                  <span>
-                    Máx:{" "}
-                    <strong>
-                      {item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max, true)}
-                    </strong>
-                  </span>
-                </div>
-              </>
-            ) : (
-              <p className="muted" style={{ margin: 0 }}>
-                Ainda coletando amostras históricas para esta rota e cabine.
-              </p>
-            )}
-          </section>
-
-          {/* Alerta no Telegram: resumo do que será salvo antes da confirmação */}
-          <section className="tv-drawer-card" aria-label="Alerta no Telegram">
-            {alertFlow.step === "idle" ? (
-              <button
-                ref={createAlertButtonRef}
-                type="button"
-                className="btn btn-primary tv-telegram-btn"
-                onClick={openAlertPreview}
-                data-testid="create-telegram-alert-btn"
+          {historyChart && historyChart.points.length >= 2 ? (
+            <section className="tv-drawer-card" aria-label="Histórico de preço da rota">
+              <div className="tv-history-head">
+                <h3>Histórico recente ({item.kind === "award" ? "Milhas" : "Dinheiro"})</h3>
+                <span className="muted mono">{historyChart.points.length} obs.</span>
+              </div>
+              <svg
+                className="tv-sparkline"
+                viewBox="0 0 360 96"
+                role="img"
+                aria-label={`Histórico de ${historyChart.points.length} amostras, mínimo ${
+                  item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min)
+                } e máximo ${item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max)}`}
               >
-                Criar alerta no Telegram
-              </button>
+                <path d={historyChart.area} className="tv-spark-area" />
+                <path d={historyChart.path} className="tv-spark-line" />
+              </svg>
+              <div className="tv-history-stats mono">
+                <span>
+                  Mín:{" "}
+                  <strong>
+                    {item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min, true)}
+                  </strong>
+                </span>
+                <span>
+                  Mediana:{" "}
+                  <strong>
+                    {item.kind === "award"
+                      ? formatMiles(historyChart.median)
+                      : formatBrl(historyChart.median, true)}
+                  </strong>
+                </span>
+                <span>
+                  Máx:{" "}
+                  <strong>
+                    {item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max, true)}
+                  </strong>
+                </span>
+              </div>
+            </section>
+          ) : (
+            <p className="tv-drawer-history-note muted">
+              Histórico recente ({historyChart?.points.length ?? 0} obs.): ainda coletando amostras para esta rota e cabine.
+            </p>
+          )}
+
+          {/* Ações diretas: seguir para a busca + alerta no Telegram */}
+          <section className="tv-drawer-card" aria-label="Próximo passo">
+            {alertFlow.step === "idle" ? (
+              <div className="tv-drawer-cta-stack">
+                {!isAward ? (
+                  <Link href={searchHref} className="btn btn-primary tv-telegram-btn" onClick={onClose}>
+                    Ver voos de {formatShortDate(item.departDate)} na Busca →
+                  </Link>
+                ) : null}
+                <button
+                  ref={createAlertButtonRef}
+                  type="button"
+                  className={`btn ${isAward ? "btn-primary" : "btn-secondary"} tv-telegram-btn`}
+                  onClick={openAlertPreview}
+                  data-testid="create-telegram-alert-btn"
+                >
+                  Criar alerta no Telegram
+                </button>
+              </div>
             ) : null}
 
             {alertFlow.step === "preview" || alertFlow.step === "saving" || alertFlow.step === "error" ? (

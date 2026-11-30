@@ -133,6 +133,9 @@
 .hero .hero-form {
   max-width: min(620px, 100%);
 }
+.hero .assistant.has-chat {
+  max-width: min(920px, 100%);
+}
 .hero-proof {
   list-style: none;
   margin: 20px 0 0;
@@ -3027,13 +3030,8 @@ a.reply-card:hover {
 .hero-copy:has(.assistant.has-chat) {
   max-width: none;
 }
-.hero-copy:has(.assistant.has-chat) > :is(h1, .hero-form) {
+.hero-copy:has(.assistant.has-chat) > .hero-form {
   max-width: 620px;
-}
-@media (min-width: 960px) {
-  .hero-copy:has(.assistant.has-chat) > :is(h1, .hero-form) {
-    max-width: min(560px, 43vw);
-  }
 }
 /* com a conversa aberta o texto não some ao rolar (a resposta fica legível até o fim) */
 .hero:has(.assistant.has-chat) .hero-copy {
@@ -3337,8 +3335,18 @@ input.place-input { padding-right: 48px; font-size: var(--input-font); }
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: var(--space-3);
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+}
+@media (min-width: 640px) {
+  .today-deals-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .today-deals-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .today-deals-grid > li {
   min-width: 0;
@@ -3400,6 +3408,22 @@ a.today-deals-card:focus-visible {
   font-size: 0.82rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+.today-deals-upgrade {
+  margin-top: auto;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 0.78rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.results-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 .today-deals-skeleton {
   justify-content: center;
