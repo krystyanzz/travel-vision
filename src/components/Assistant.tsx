@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Parsed, PlaceRef } from "@/core/assistant/parse";
 import type { AssistantReply } from "@/core/assistant/reply";
-import { chatTurnKey } from "./assistantHelpers";
+import { chatTurnKey, DEFAULT_ASSISTANT_EXAMPLES, pickAssistantExamples } from "./assistantHelpers";
 import { buildAssistantAlertDraft, type AssistantWatchDraft } from "./assistantAlertDraft";
 import { OriginPicker } from "./OriginPicker";
 import { conversationOrigin, originChangePlan, previousForHome, rebuildOriginText, withOrigin } from "./originConversation";
@@ -29,11 +29,6 @@ interface Message {
 }
 
 const STORAGE = "tv:assistente";
-const EXAMPLES = [
-  "Lisboa em dezembro",
-  "mês mais barato pra Madri",
-  "milhas pra Lisboa",
-];
 
 let nextId = 1;
 
@@ -60,6 +55,7 @@ const placeRef = async (code: string): Promise<PlaceRef> => {
 
 export function Assistant() {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [examples, setExamples] = useState<readonly string[]>(DEFAULT_ASSISTANT_EXAMPLES);
   const [text, setText] = useState("");
   const [home, setHome] = useState<string | null>(null);
   const [watchDraft, setWatchDraft] = useState<AssistantWatchDraft | null>(null);
@@ -72,6 +68,10 @@ export function Assistant() {
   const deferredOrigin = useRef<string | null>(null);
 
   useHomeAirport(true, (code) => setHome(code));
+
+  useEffect(() => {
+    setExamples(pickAssistantExamples());
+  }, []);
 
   // conversa da sessão (só neste navegador)
   useEffect(() => {
@@ -240,7 +240,7 @@ export function Assistant() {
 
       {messages.length === 0 ? (
         <div className="assistant-examples">
-          {EXAMPLES.map((e) => (
+          {examples.map((e) => (
             <button key={e} type="button" className="chip" onClick={() => send(e)}>
               {e}
             </button>

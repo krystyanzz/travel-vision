@@ -2,6 +2,7 @@ import Link from "next/link";
 import { HomeMotion } from "@/components/HomeMotion";
 import { Assistant } from "@/components/Assistant";
 import { HeroAircraft } from "@/components/HeroAircraft";
+import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
 import { QuickSearch } from "@/components/QuickSearch";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import { TodayDeals } from "@/components/TodayDeals";
@@ -17,6 +18,7 @@ const PROMOTIONS_CARD = {
   title: "Radar de bônus",
   text: "Bônus de transferência, compras bonificadas e compra de pontos, sempre com a fonte oficial.",
   href: "/radar",
+  cta: "Ver radar de bônus →",
 };
 
 const EXPLORE_CARD = {
@@ -24,6 +26,7 @@ const EXPLORE_CARD = {
   title: "Explorar destinos no mapa",
   text: "Veja os destinos com preço real no mapa e filtre por origem, cabine e programa de milhas.",
   href: "/explorar",
+  cta: "Explorar no mapa →",
 };
 
 const FEATURES = [
@@ -32,18 +35,21 @@ const FEATURES = [
     title: "Busca com calendário de preços",
     text: "Compare o mês inteiro, veja se o preço está baixo, normal ou alto e siga para a compra no parceiro.",
     href: "/busca",
+    cta: "Ver calendário de preços →",
   },
   {
     tag: "Milhas",
     title: "Carteira e o que dá para emitir",
     text: "Informe seus saldos e validades. Nós cruzamos com a disponibilidade e os caminhos de transferência.",
     href: "/carteira",
+    cta: "Cadastrar meus pontos →",
   },
   {
     tag: "Custo",
     title: "Simulador do milheiro",
     text: "Transferências com bônus, compra de pontos e milhas x dinheiro: saiba quanto vale cada resgate.",
     href: "/simulador",
+    cta: "Calcular meu milheiro →",
   },
   // sem campanha oficial cadastrada, o espaço vai para algo que já entrega valor
   CURATED_PROMOTIONS.length > 0 ? PROMOTIONS_CARD : EXPLORE_CARD,
@@ -83,6 +89,8 @@ export default function Home() {
 
       <TodayDeals metroOrigins={METRO_ORIGINS} />
 
+      <HomeBreakEvenShowcase />
+
       <section className="section">
         <div className="container">
           <span className="eyebrow">Ferramentas</span>
@@ -94,7 +102,7 @@ export default function Home() {
                 <h3>{f.title}</h3>
                 <p className="muted">{f.text}</p>
                 <span className="feature-cta" aria-hidden="true">
-                  Abrir →
+                  {f.cta}
                 </span>
               </Link>
             ))}
@@ -119,7 +127,7 @@ export default function Home() {
       <section className="section">
         <div className="container hubs">
           <div>
-            <span className="eyebrow">Saindo do interior</span>
+            <span className="eyebrow">Fora dos grandes hubs?</span>
             <h2>Sem voo internacional na sua cidade?</h2>
             <p className="muted">
               Sugerimos o melhor hub de conexão para cada destino e somamos o trecho doméstico na comparação, em

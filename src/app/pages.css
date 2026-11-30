@@ -3882,3 +3882,182 @@ a.today-deals-card:focus-visible {
     transform: none;
   }
 }
+
+/* Destaque interativo de Ponto de Equilíbrio na página inicial */
+.home-breakeven {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 48px);
+  align-items: center;
+}
+.home-breakeven-copy h2 {
+  margin-top: var(--space-2);
+  max-width: 19ch;
+}
+.home-breakeven-copy p {
+  max-width: 52ch;
+  line-height: 1.65;
+}
+.home-breakeven-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+.home-breakeven-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: clamp(20px, 2.8vw, 28px);
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border));
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--accent) 6%, var(--surface)),
+    var(--surface) 58%
+  );
+}
+.home-breakeven-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.home-breakeven-route {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.home-breakeven-codes {
+  font-size: 0.78rem;
+}
+.home-breakeven-pill {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed color-mix(in srgb, var(--border-strong) 70%, var(--accent));
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.home-breakeven-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.home-breakeven-facts > div {
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
+}
+.home-breakeven-facts dt {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.home-breakeven-facts dd {
+  margin: 3px 0 0;
+  font-size: 1.08rem;
+  font-weight: 650;
+}
+.home-breakeven-control {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-breakeven-control-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.home-breakeven-control-head label {
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.home-breakeven-control-head strong {
+  font-size: 1.12rem;
+  color: var(--accent);
+}
+.home-breakeven-slider {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.home-breakeven-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.home-breakeven-preset {
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 0.78rem var(--font-mono), monospace;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), color 140ms var(--ease), background-color 140ms var(--ease);
+}
+.home-breakeven-preset:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.home-breakeven-preset.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.home-breakeven-result {
+  padding: 14px 16px;
+  border-radius: var(--radius-m);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev));
+}
+.home-breakeven-result-kicker {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.home-breakeven-result-value {
+  margin: 4px 0 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.home-breakeven-result-value strong {
+  font-size: clamp(1.25rem, 2.2vw, 1.5rem);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.home-breakeven-result-value span {
+  font-size: 0.82rem;
+}
+.home-breakeven-result-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+@media (max-width: 860px) {
+  .home-breakeven {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Estado de confirmação automática na Busca */
+.confirming-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.confirming-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}

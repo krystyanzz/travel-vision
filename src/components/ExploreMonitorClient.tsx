@@ -1316,7 +1316,10 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
       const equivalent = awardEquivalent(award, pointCost);
       return <button className="xp-award" key={award.id} onClick={() => onOpen(award)}>
         <span>{award.programName ?? award.program} · {award.origin} · {CABIN_LABELS[award.cabin]} · {formatShortDate(award.departDate)}</span>
-        <strong>{formatCompactMiles(award.pricing.miles)} {equivalent?.taxesKnown ? "+ " + formatBrl(award.pricing.taxesBrl,true) : "+ taxas a confirmar"}</strong>
+        <div className="xp-award-headline">
+          <strong>{formatCompactMiles(award.pricing.miles)} {equivalent?.taxesKnown ? "+ " + formatBrl(award.pricing.taxesBrl,true) : "+ taxas a confirmar"}</strong>
+          <span className="xp-award-status">Resgate disponível</span>
+        </div>
         {equivalent?.totalBrl != null && <span>≈ {formatBrl(equivalent.totalBrl,true)}</span>}
         {award.pricing.cashReferenceBrl != null && <span>Em dinheiro {formatBrl(award.pricing.cashReferenceBrl,true)}</span>}
         {equivalent?.savingsBrl != null && equivalent.savingsBrl > 0 && <span>Economiza {formatBrl(equivalent.savingsBrl,true)}</span>}
@@ -1325,10 +1328,18 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
     {g.bestCash && <div className="xp-fare"><small>Em dinheiro</small><strong>{formatBrl(g.bestCash.pricing.cashBrl,true)}</strong>
       <span>{[g.bestCash.flightNumbers[0],formatDuration(g.bestCash.durationMin),...(g.bestAward ? [g.bestCash.origin,CABIN_LABELS[g.bestCash.cabin],formatShortDate(g.bestCash.departDate)] : [])].filter(t => t && t !== "—").join(" · ")}</span></div>}
     {/* Compara mesma cabine por padrão; referência de Executiva/Primeira aparece como ação própria */}
-    {ref && !g.bestAward && <p className="xp-ref">Em milhas ({CABIN_LABELS[ref.cabin]}): {ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi · {ref.programName} · faixa típica</p>}
+    {ref && !g.bestAward && (
+      <div className="xp-ref">
+        <div className="xp-ref-top">
+          <strong className="mono">{ref.typicalMilesFrom.toLocaleString("pt-BR")}–{ref.typicalMilesTo.toLocaleString("pt-BR")} mi</strong>
+          <span className="xp-ref-kind">Faixa estimada · sem assento garantido</span>
+        </div>
+        <span className="xp-ref-meta">{ref.programName} · {CABIN_LABELS[ref.cabin]}</span>
+      </div>
+    )}
     {premiumRef && !g.bestAward && (
       <button type="button" className="xp-ref-upgrade" onClick={() => onPlanPremium(premiumRef)}>
-        <span>Planejar {CABIN_LABELS[premiumRef.cabin]} com {premiumRef.programName} ({premiumRef.typicalMilesFrom.toLocaleString("pt-BR")}–{premiumRef.typicalMilesTo.toLocaleString("pt-BR")} mi)</span>
+        <span>Planejar {CABIN_LABELS[premiumRef.cabin]} com {premiumRef.programName} · {premiumRef.typicalMilesFrom.toLocaleString("pt-BR")}–{premiumRef.typicalMilesTo.toLocaleString("pt-BR")} mi (faixa estimada)</span>
         <span aria-hidden="true">→</span>
       </button>
     )}

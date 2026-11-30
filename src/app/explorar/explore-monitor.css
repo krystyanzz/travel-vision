@@ -1859,3 +1859,57 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .xp-map-error { display:grid; place-content:center; justify-items:center; gap:12px; padding:16px; text-align:center; color:var(--text); }
 .xp-map-error p { margin:0; max-width:40ch; }
 .xp-map-error .btn { min-height:44px; }
+
+/* Distinção imediata junto ao número: faixa estimada vs. resgate disponível */
+.tv-ref-estimate-tag,
+.xp-ref-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-sans), sans-serif;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--warning, #d97706);
+  background: color-mix(in srgb, var(--warning, #d97706) 11%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--warning, #d97706) 42%, var(--border));
+}
+.xp-award-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.xp-award-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-sans), sans-serif;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--success, #10b981);
+  background: color-mix(in srgb, var(--success, #10b981) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success, #10b981) 36%, transparent);
+}
+.xp-ref {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.xp-ref-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.xp-ref-top strong {
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.xp-ref-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}

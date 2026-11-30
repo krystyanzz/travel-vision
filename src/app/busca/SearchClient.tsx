@@ -13,7 +13,7 @@ import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
 import { PriceCalendar } from "@/components/PriceCalendar";
 import { RouteLoader } from "@/components/RouteLoader";
-import { shouldShowSortTabs } from "@/components/searchHelpers";
+import { isConfirmingTariff, shouldAutoConfirmTariff, shouldShowSortTabs } from "@/components/searchHelpers";
 import { TelegramConnectSheet } from "@/components/TelegramConnect";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import type { AssistantWatchDraft } from "@/components/assistantAlertDraft";
@@ -105,12 +105,13 @@ async function fetchSearch(qs: string): Promise<SearchResponse> {
   return body;
 }
 
-/** Pede às fontes preços novos de `qs` e, se vieram, relê o resultado. Não toca a tela. */
+/** Pede às fontes preços novos de `qs` e usa a busca já devolvida na resposta (ou relê se vier sem payload). */
 async function collectAndReload(qs: string): Promise<{ message: string | null; data: SearchResponse | null }> {
   const res = await fetch(`/api/voos/atualizar?${qs}`, { method: "POST" });
-  const body = (await res.json()) as { refreshed?: boolean; message?: string; error?: string };
+  const body = (await res.json()) as { refreshed?: boolean; message?: string; error?: string; search?: SearchResponse };
   if (!res.ok) throw new Error(body.error ?? "Não foi possível atualizar agora.");
-  return { message: body.message ?? null, data: body.refreshed ? await fetchSearch(qs) : null };
+  const data = body.search ?? (body.refreshed ? await fetchSearch(qs) : null);
+  return { message: body.message ?? null, data };
 }
 
 /** Resultado na tela, sempre junto da consulta aplicada a que pertence. */
@@ -184,10 +185,12 @@ export function SearchClient() {
 
   // coleta em segundo plano da consulta aplicada; se outra for aplicada no meio, a resposta é descartada
   const collectInBackground = useCallback(
-    async (query: AppliedQuery<Form>) => {
-      setRefreshing({ running: true, message: "Procurando mais preços para esta viagem…" });
+    async (query: AppliedQuery<Form>, options?: { confirming?: boolean }) => {
+      const message = options?.confirming ? "Confirmando a tarifa…" : "Procurando mais preços para esta viagem…";
+      setRefreshing({ running: true, message });
       const out = await gate.settle(query, collectAndReload(query.qs));
       if (out.status === "stale") return;
+      autoTried.current.add(query.qs);
       if (out.status === "current" && out.value.data) setResult({ query, data: out.value.data });
       setRefreshing(null);
     },
@@ -208,14 +211,13 @@ export function SearchClient() {
         setResult(null);
         return;
       }
-      // mostra já o que está no banco e consulta as fontes ao vivo em segundo plano (uma vez por busca)
+      // mostra já o que está no banco e confirma nas fontes ao vivo automaticamente (uma vez por busca)
       setResult({ query, data: out.value });
       setMonth(f.departDate.slice(0, 7));
       setCarriers(new Set());
       setPrograms(new Set());
-      if (out.value.onDemand && !autoTried.current.has(query.qs)) {
-        autoTried.current.add(query.qs);
-        void collectInBackground(query);
+      if (shouldAutoConfirmTariff({ onDemand: out.value.onDemand, alreadyTried: autoTried.current.has(query.qs) })) {
+        void collectInBackground(query, { confirming: out.value.trips.length === 0 });
       }
     },
     [gate, queryString, collectInBackground],
@@ -267,6 +269,7 @@ export function SearchClient() {
   }
 
   const trips = data?.trips ?? [];
+  const confirmingTariff = isConfirmingTariff({ tripsCount: trips.length, refreshingRunning: !!refreshing?.running });
   const roundTrip = !!data?.query.returnDate;
   const ida = data?.legs[0] ?? null;
   const volta = data?.legs[1] ?? null;
@@ -438,7 +441,9 @@ export function SearchClient() {
                   {data.query.returnDate ? ` – ${shortLabel(data.query.returnDate)}` : ""} ·{" "}
                   {trips.length
                     ? `${trips.length} ${trips.length === 1 ? "opção real" : "opções reais"}`
-                    : "nenhuma opção completa com preço real"}
+                    : confirmingTariff
+                      ? "Confirmando a tarifa…"
+                      : "nenhuma opção completa com preço real"}
                 </p>
               </div>
               <div className="results-head-actions">
@@ -464,7 +469,7 @@ export function SearchClient() {
                 {refreshing.running && <span className="live-dot" aria-hidden />} {refreshing.message}
               </p>
             )}
-            <ModalitySummary modalities={data.modalities} />
+            <ModalitySummary modalities={data.modalities} confirmingCash={confirmingTariff} />
           </section>
 
           <div className="search-layout">
@@ -609,9 +614,16 @@ export function SearchClient() {
                 </div>
               )}
 
-              <section aria-label="Resultados" aria-busy={loading}>
+              <section aria-label="Resultados" aria-busy={loading || confirmingTariff}>
                 {list.length > 0 ? (
                   list.map((t) => <TripCard key={t.id} t={t} userCpm={userCpm} breakEven={breakEvens.get(t.id) ?? null} />)
+                ) : confirmingTariff ? (
+                  <div className="card empty-state confirming-state" role="status" aria-live="polite">
+                    <p className="confirming-title">
+                      <span className="live-dot" aria-hidden /> Confirmando a tarifa…
+                    </p>
+                    <p className="muted">Verificando o preço real e as datas próximas para esta rota.</p>
+                  </div>
                 ) : trips.length > 0 ? (
                   <div className="card empty-state">
                     <p>Nenhuma opção com esses filtros.</p>
@@ -658,7 +670,11 @@ export function SearchClient() {
                       go({ ...shownForm, departDate: `${m}-01` < inDays(0) ? inDays(0) : `${m}-01` });
                     }}
                   />
-                  {!calendarHasData && <p className="muted calendar-note">Ainda não há preços reais coletados neste mês.</p>}
+                  {!calendarHasData && (
+                    <p className="muted calendar-note">
+                      {confirmingTariff ? "Confirmando os preços do mês…" : "Ainda não há preços reais coletados neste mês."}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -675,18 +691,21 @@ export function SearchClient() {
 }
 
 /** Dinheiro e programas com fonte aparecem um a um; os sem fonte viram uma linha só, com detalhes ao clicar. */
-function ModalitySummary({ modalities }: { modalities: Modality[] }) {
+function ModalitySummary({ modalities, confirmingCash = false }: { modalities: Modality[]; confirmingCash?: boolean }) {
   const shown = modalities.filter((m) => m.kind === "cash" || m.status !== "sem_fonte");
   const off = modalities.filter((m) => m.kind === "award" && m.status === "sem_fonte");
   return (
     <div className="modality-summary">
       <ul className="modality-list">
-        {shown.map((m) => (
-          <li key={m.id} className={`modality ${STATUS_CLASS[m.status]}`} title={m.detail}>
-            <span className="modality-name">{m.kind === "award" ? `Milhas · ${m.label}` : m.label}</span>
-            <span className="modality-status">{STATUS_LABEL[m.status]}</span>
-          </li>
-        ))}
+        {shown.map((m) => {
+          const isConfirming = confirmingCash && m.kind === "cash" && m.status === "sem_resultados";
+          return (
+            <li key={m.id} className={`modality ${isConfirming ? "is-ok" : STATUS_CLASS[m.status]}`} title={m.detail}>
+              <span className="modality-name">{m.kind === "award" ? `Milhas · ${m.label}` : m.label}</span>
+              <span className="modality-status">{isConfirming ? "Confirmando a tarifa…" : STATUS_LABEL[m.status]}</span>
+            </li>
+          );
+        })}
         {off.length > 0 && (
           <li className="modality is-off">
             <span className="modality-name">Milhas</span>

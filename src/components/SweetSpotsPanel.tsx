@@ -8,7 +8,7 @@ import { CABIN_LABELS, formatBrl } from "./exploreHelpers";
 import { simulatorHref } from "./simulatorScenario";
 
 const milesFormatter = new Intl.NumberFormat("pt-BR");
-const PRICING_LABELS = { fixed_chart: "Tabela fixa de referência", distance_chart: "Tabela por distância", dynamic: "Faixa estimada de referência" } as const;
+const PRICING_LABELS = { fixed_chart: "Tabela fixa", distance_chart: "Tabela por distância", dynamic: "Tarifa dinâmica" } as const;
 
 interface SweetSpotsPanelProps {
   origins: string[];
@@ -47,6 +47,7 @@ function SweetSpotCard({ match, userCpmCostBrl, onCreateAlert }: {
         <strong>
           {milesFormatter.format(spot.typicalMilesFrom)}–{milesFormatter.format(spot.typicalMilesTo)} mi
         </strong>
+        <span className="tv-ref-estimate-tag">Faixa estimada · sem assento garantido</span>
         <span className="tv-taxes-sub">+ ≈ {formatBrl(spot.estimatedTaxesBrl, true)} taxas</span>
       </p>
       <p className="tv-ref-cost">
