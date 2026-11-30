@@ -141,6 +141,9 @@ export function SearchClient() {
   const router = useRouter();
   // `form` é o que o cliente está editando; `result.query` é a consulta aplicada que a tela mostra
   const [form, setForm] = useState<Form>(() => formFromParams(params));
+  const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(
+    () => !(params.get("de") && params.get("para") && params.get("ida")),
+  );
   const [gate] = useState(() => createQueryGate<Form>());
   const [result, setResult] = useState<ShownResult | null>(null);
   const data = result?.data ?? null;
@@ -252,6 +255,7 @@ export function SearchClient() {
       setError("Escolha a data de volta, ou mude para só ida.");
       return;
     }
+    setMobileFormOpen(false);
     go(form);
   }
 
@@ -507,9 +511,34 @@ export function SearchClient() {
     };
   }, [data, ida, idaFrom, shownForm.cabin, stopsMax, trips]);
 
+  const canCollapseMobileForm = Boolean(!mobileFormOpen && form.origin && form.destination && form.departDate);
+
   return (
     <>
-      <form className="card search-form search-form-v3" onSubmit={submit}>
+      {canCollapseMobileForm ? (
+        <div className="card search-mobile-summary" aria-label="Resumo da busca atual">
+          <div className="search-mobile-summary-copy">
+            <strong className="mono">
+              {form.origin} → {form.destination}
+            </strong>
+            <span className="muted">
+              {shortLabel(form.departDate)}
+              {form.roundTrip && form.returnDate ? ` – ${shortLabel(form.returnDate)}` : " · só ida"}
+              {form.cabin !== "any" ? ` · ${CABIN_LABEL[form.cabin]}` : ""}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setMobileFormOpen(true)}
+            aria-expanded={false}
+          >
+            Editar
+          </button>
+        </div>
+      ) : null}
+
+      <form className={`card search-form search-form-v3${canCollapseMobileForm ? " is-mobile-collapsed" : ""}`} onSubmit={submit}>
         <div className="trip-type" role="radiogroup" aria-label="Tipo de viagem">
           {[
             [true, "Ida e volta"],

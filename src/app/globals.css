@@ -514,6 +514,13 @@ main {
   cursor: not-allowed;
   transform: none;
 }
+:root[data-theme="light"] .btn-primary:disabled {
+  opacity: 1;
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  box-shadow: none;
+}
 
 .theme-toggle {
   width: 38px;
@@ -1024,6 +1031,14 @@ html { scroll-padding-top: calc(var(--header-h) + 8px); }
   .brand { font-size: 21px; gap: 11px; }
   .brand svg { width: 38px; height: 38px; }
   .menu-trigger { display: grid; place-content: center; width: 44px; height: 44px; font-size: 11px; }
+}
+@media (max-width: 768px) {
+  :root { --header-h: 60px; }
+  .brand { font-size: 19px; gap: 9px; }
+  .brand svg { width: 34px; height: 34px; }
+  .theme-toggle, .sheet-heading button { width: 44px; height: 44px; }
+  .btn { font-size: 0.9375rem; }
+  .card, .panel { padding: 14px; }
 }
 
 :root[data-theme="light"] { --bg: #f8fafc; }

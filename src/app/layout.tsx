@@ -37,8 +37,9 @@ export const viewport: Viewport = {
   themeColor: "#000000",
 };
 
-// Aplica o tema antes da primeira pintura para evitar flash: respeita escolha salva ou preferência do sistema.
-const themeScript = `(function(){var d=document.documentElement,t="dark";try{var s=localStorage.getItem("tv-theme");if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches){t="light"}}catch(e){}d.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"#f8fafc":"#000000")})()`;
+// Aplica o tema antes da primeira pintura para evitar flash:
+// respeita escolha salva; sem escolha salva, celular (<= 768px) abre no modo claro e desktop segue sistema/escuro.
+const themeScript = `(function(){var d=document.documentElement,t="dark";try{var s=localStorage.getItem("tv-theme");if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&(window.matchMedia("(max-width: 768px)").matches||window.matchMedia("(prefers-color-scheme: light)").matches)){t="light"}}catch(e){}d.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"#f5f7fa":"#000000")})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

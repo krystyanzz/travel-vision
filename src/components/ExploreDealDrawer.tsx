@@ -86,8 +86,8 @@ function BreakEvenPanel({ view }: { view: BreakEvenView }) {
             <p className="tv-breakeven-ref-title">{view.reference.title}</p>
             <p>{view.reference.range}</p>
             {view.reference.fit ? <p>{view.reference.fit}</p> : null}
-            <p className="tv-breakeven-ref-meta">
-              {view.reference.caveat}{" "}
+            <p className="tv-breakeven-ref-meta">{view.reference.caveat}</p>
+            <p className="tv-breakeven-ref-link-row">
               <a
                 href={view.reference.sourceUrl}
                 target="_blank"
@@ -102,8 +102,8 @@ function BreakEvenPanel({ view }: { view: BreakEvenView }) {
           <details className="tv-breakeven-ref tv-other-cabin-ref">
             <summary className="tv-breakeven-ref-title">{view.reference.title}</summary>
             <p>{view.reference.range}</p>
-            <p className="tv-breakeven-ref-meta">
-              {view.reference.caveat}{" "}
+            <p className="tv-breakeven-ref-meta">{view.reference.caveat}</p>
+            <p className="tv-breakeven-ref-link-row">
               <a
                 href={view.reference.sourceUrl}
                 target="_blank"
@@ -602,39 +602,51 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                 <h3>Histórico recente ({item.kind === "award" ? "Milhas" : "Dinheiro"})</h3>
                 <span className="muted mono">{historyChart.points.length} obs.</span>
               </div>
-              <svg
-                className="tv-sparkline"
-                viewBox="0 0 360 96"
-                role="img"
-                aria-label={`Histórico de ${historyChart.points.length} amostras, mínimo ${
-                  item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min)
-                } e máximo ${item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max)}`}
-              >
-                <path d={historyChart.area} className="tv-spark-area" />
-                <path d={historyChart.path} className="tv-spark-line" />
-              </svg>
-              <div className="tv-history-stats mono">
-                <span>
-                  Mín:{" "}
-                  <strong>
+              {historyChart.min === historyChart.max ? (
+                <p className="tv-drawer-history-note muted">
+                  Preço estável em{" "}
+                  <strong className="mono">
                     {item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min, true)}
-                  </strong>
-                </span>
-                <span>
-                  Mediana:{" "}
-                  <strong>
-                    {item.kind === "award"
-                      ? formatMiles(historyChart.median)
-                      : formatBrl(historyChart.median, true)}
-                  </strong>
-                </span>
-                <span>
-                  Máx:{" "}
-                  <strong>
-                    {item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max, true)}
-                  </strong>
-                </span>
-              </div>
+                  </strong>{" "}
+                  nas últimas {historyChart.points.length} coletas.
+                </p>
+              ) : (
+                <>
+                  <svg
+                    className="tv-sparkline"
+                    viewBox="0 0 360 96"
+                    role="img"
+                    aria-label={`Histórico de ${historyChart.points.length} amostras, mínimo ${
+                      item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min)
+                    } e máximo ${item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max)}`}
+                  >
+                    <path d={historyChart.area} className="tv-spark-area" />
+                    <path d={historyChart.path} className="tv-spark-line" />
+                  </svg>
+                  <div className="tv-history-stats mono">
+                    <span>
+                      Mín:{" "}
+                      <strong>
+                        {item.kind === "award" ? formatMiles(historyChart.min) : formatBrl(historyChart.min, true)}
+                      </strong>
+                    </span>
+                    <span>
+                      Mediana:{" "}
+                      <strong>
+                        {item.kind === "award"
+                          ? formatMiles(historyChart.median)
+                          : formatBrl(historyChart.median, true)}
+                      </strong>
+                    </span>
+                    <span>
+                      Máx:{" "}
+                      <strong>
+                        {item.kind === "award" ? formatMiles(historyChart.max) : formatBrl(historyChart.max, true)}
+                      </strong>
+                    </span>
+                  </div>
+                </>
+              )}
             </section>
           ) : (
             <p className="tv-drawer-history-note muted">
