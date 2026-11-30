@@ -60,3 +60,52 @@ export function pickAssistantExamples(rng: () => number = Math.random): [string,
     pickOne(ASSISTANT_EXAMPLE_POOLS.domesticBudget, rng),
   ];
 }
+
+export interface AssistantInlineChoices {
+  originOptions: { code: string; label: string }[];
+  tripTypeOptions: { label: string; prompt: string }[];
+}
+
+const QUICK_ORIGIN_CHOICES: { code: string; label: string }[] = [
+  { code: "GRU", label: "São Paulo (GRU)" },
+  { code: "GIG", label: "Rio de Janeiro (GIG)" },
+  { code: "BSB", label: "Brasília (BSB)" },
+  { code: "CNF", label: "Belo Horizonte (CNF)" },
+  { code: "FLN", label: "Florianópolis (FLN)" },
+  { code: "CWB", label: "Curitiba (CWB)" },
+];
+
+const QUICK_ROUND_TRIP_CHOICES: { label: string; prompt: string }[] = [
+  { label: "Ida e volta (7 dias)", prompt: "ida e volta por 7 dias" },
+  { label: "Ida e volta (10 dias)", prompt: "ida e volta por 10 dias" },
+];
+
+/**
+ * Quando origem ou tipo de viagem (só ida × ida e volta) forem decisivos, devolve
+ * escolhas clicáveis para renderizar direto dentro da resposta do assistente.
+ */
+export function assistantInlineChoices(p: {
+  parsed: {
+    origin: { code: string } | null;
+    destination: { code: string } | null;
+    returnDate: string | null;
+    tripType: "ida" | "ida_e_volta" | null;
+    missing: readonly string[];
+  };
+  hasQuestion: boolean;
+  hasQuestionOptions: boolean;
+}): AssistantInlineChoices {
+  const needsOrigin = (p.parsed.missing.includes("origem") || !p.parsed.origin) && p.hasQuestion && !p.hasQuestionOptions;
+  if (needsOrigin) {
+    return { originOptions: QUICK_ORIGIN_CHOICES, tripTypeOptions: [] };
+  }
+  const assumedOneWay =
+    !p.hasQuestion &&
+    p.parsed.destination !== null &&
+    p.parsed.returnDate === null &&
+    p.parsed.tripType !== "ida_e_volta";
+  return {
+    originOptions: [],
+    tripTypeOptions: assumedOneWay ? QUICK_ROUND_TRIP_CHOICES : [],
+  };
+}

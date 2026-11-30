@@ -364,90 +364,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
         </div>
 
         <div className="tv-drawer-body">
-          <section className="tv-drawer-card" aria-label="Simulador de custo do milheiro">
-            <div className="tv-slider-head">
-              <label htmlFor={sliderId} className="tv-slider-label">
-                Seu custo do milheiro (R$/1.000 mi)
-              </label>
-              <strong className="tv-slider-value mono" data-testid="drawer-point-cost">
-                {formatBrl(pointCost)}
-              </strong>
-            </div>
-
-            <input
-              id={sliderId}
-              name="pointCostBrl"
-              type="range"
-              min={10}
-              max={sliderMax}
-              step={0.5}
-              value={pointCost}
-              onChange={(event) => setPointCost(Number(event.target.value))}
-              className="tv-range"
-              aria-valuemin={10}
-              aria-valuemax={sliderMax}
-              aria-valuenow={pointCost}
-              aria-valuetext={`${formatBrl(pointCost)} por milheiro`}
-            />
-
-            <div className="tv-slider-presets">
-              {savedMilheiro != null ? (
-                <button
-                  type="button"
-                  className={`tv-pop-chip mono${Math.abs(pointCost - savedMilheiro) < 0.01 ? " is-active" : ""}`}
-                  onClick={() => setPointCost(savedMilheiro)}
-                >
-                  Meu milheiro ({formatBrl(savedMilheiro)})
-                </button>
-              ) : null}
-              {programBenchmark != null ? (
-                <button
-                  type="button"
-                  className={`tv-pop-chip mono${Math.abs(pointCost - programBenchmark) < 0.01 ? " is-active" : ""}`}
-                  onClick={() => setPointCost(programBenchmark)}
-                >
-                  Ref. {item.programName} ({formatBrl(programBenchmark)})
-                </button>
-              ) : null}
-              {SLIDER_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={`tv-pop-chip mono${Math.abs(pointCost - preset) < 0.01 ? " is-active" : ""}`}
-                  onClick={() => setPointCost(preset)}
-                >
-                  {formatBrl(preset)}
-                </button>
-              ))}
-            </div>
-
-            <div className="tv-milheiro-save">
-              {savedMilheiro != null && Math.abs(pointCost - savedMilheiro) < 0.01 ? (
-                <>
-                  <span className="muted">Usando seu milheiro salvo em todo o site.</span>
-                  <button
-                    type="button"
-                    className="tv-ref-link"
-                    onClick={() => {
-                      setSavedMilheiro(null);
-                      setPointCost(defaultDrawerPointCost(item));
-                    }}
-                  >
-                    Restaurar referência
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="tv-ref-link"
-                  onClick={() => setSavedMilheiro(pointCost)}
-                  data-testid="drawer-save-milheiro"
-                >
-                  Salvar {formatBrl(pointCost)} como meu milheiro no site
-                </button>
-              )}
-            </div>
-
+          <section className="tv-drawer-card" aria-label="Resumo e comparação da oferta">
             {isAward ? (
               <>
                 <div className="tv-sim-grid">
@@ -489,12 +406,103 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                 </div>
 
                 <p className="tv-sim-explain" aria-live="polite" data-testid="drawer-verdict-explain">
-                  O custo estimado do resgate considera o valor do milheiro escolhido e as taxas da emissão.
+                  {simulation.explanation}
                 </p>
               </>
             ) : breakEven ? (
               <BreakEvenPanel view={breakEven} />
             ) : null}
+
+            <details className="tv-milheiro-adjust">
+              <summary className="tv-milheiro-adjust-summary">
+                <span>Ajustar meu custo do milheiro</span>
+                <strong className="tv-slider-value mono" data-testid="drawer-point-cost">
+                  {formatBrl(pointCost)}
+                </strong>
+              </summary>
+
+              <div className="tv-milheiro-adjust-body">
+                <div className="tv-slider-head">
+                  <label htmlFor={sliderId} className="tv-slider-label">
+                    Seu custo do milheiro (R$/1.000 mi)
+                  </label>
+                </div>
+
+                <input
+                  id={sliderId}
+                  name="pointCostBrl"
+                  type="range"
+                  min={10}
+                  max={sliderMax}
+                  step={0.5}
+                  value={pointCost}
+                  onChange={(event) => setPointCost(Number(event.target.value))}
+                  className="tv-range"
+                  aria-valuemin={10}
+                  aria-valuemax={sliderMax}
+                  aria-valuenow={pointCost}
+                  aria-valuetext={`${formatBrl(pointCost)} por milheiro`}
+                />
+
+                <div className="tv-slider-presets">
+                  {savedMilheiro != null ? (
+                    <button
+                      type="button"
+                      className={`tv-pop-chip mono${Math.abs(pointCost - savedMilheiro) < 0.01 ? " is-active" : ""}`}
+                      onClick={() => setPointCost(savedMilheiro)}
+                    >
+                      Meu milheiro ({formatBrl(savedMilheiro)})
+                    </button>
+                  ) : null}
+                  {programBenchmark != null ? (
+                    <button
+                      type="button"
+                      className={`tv-pop-chip mono${Math.abs(pointCost - programBenchmark) < 0.01 ? " is-active" : ""}`}
+                      onClick={() => setPointCost(programBenchmark)}
+                    >
+                      Ref. {item.programName} ({formatBrl(programBenchmark)})
+                    </button>
+                  ) : null}
+                  {SLIDER_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`tv-pop-chip mono${Math.abs(pointCost - preset) < 0.01 ? " is-active" : ""}`}
+                      onClick={() => setPointCost(preset)}
+                    >
+                      {formatBrl(preset)}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="tv-milheiro-save">
+                  {savedMilheiro != null && Math.abs(pointCost - savedMilheiro) < 0.01 ? (
+                    <>
+                      <span className="muted">Usando seu milheiro salvo em todo o site.</span>
+                      <button
+                        type="button"
+                        className="tv-ref-link"
+                        onClick={() => {
+                          setSavedMilheiro(null);
+                          setPointCost(defaultDrawerPointCost(item));
+                        }}
+                      >
+                        Restaurar referência
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="tv-ref-link"
+                      onClick={() => setSavedMilheiro(pointCost)}
+                      data-testid="drawer-save-milheiro"
+                    >
+                      Salvar {formatBrl(pointCost)} como meu milheiro no site
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
           </section>
 
           {/* Detalhes da Oferta */}
@@ -612,7 +620,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                   onClick={openAlertPreview}
                   data-testid="create-telegram-alert-btn"
                 >
-                  Criar alerta no Telegram
+                  Me avise sobre esta rota
                 </button>
               </div>
             ) : null}

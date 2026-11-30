@@ -326,3 +326,27 @@ export function groupOffersByDestination(items: FareItem[]) {
 }
 
 export type DestinationGroup = ReturnType<typeof groupOffersByDestination>[number];
+
+/** Conta filtros ativos dentro do painel mobile de Filtros (exclui origem, exibida separadamente no topo). */
+export function countExploreSheetFilters(filters: {
+  origins: readonly string[];
+  destinations: readonly string[];
+  cabin: string;
+  mode: string;
+  programs: readonly string[];
+  directOnly: boolean;
+  minSeats?: number | null;
+  maxMiles?: number | null;
+  userCpmCostBrl?: number | null;
+}): number {
+  return (
+    (filters.destinations.length > 0 ? 1 : 0) +
+    (filters.cabin ? 1 : 0) +
+    (filters.mode !== "both" ? 1 : 0) +
+    (filters.programs.length > 0 ? 1 : 0) +
+    (filters.directOnly ? 1 : 0) +
+    (filters.minSeats != null ? 1 : 0) +
+    (filters.maxMiles != null ? 1 : 0) +
+    (filters.userCpmCostBrl != null ? 1 : 0)
+  );
+}

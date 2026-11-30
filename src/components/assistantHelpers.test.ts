@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "@/core/assistant/parse";
 import {
   ASSISTANT_EXAMPLE_POOLS,
+  assistantInlineChoices,
   chatTurnKey,
   DEFAULT_ASSISTANT_EXAMPLES,
   pickAssistantExamples,
@@ -73,5 +74,28 @@ describe("chips de exemplo do assistente", () => {
       expect(parsed.destination, `destino ausente em: ${prompt}`).not.toBeNull();
       expect(parsed.missing, `campos faltando em: ${prompt}`).toEqual([]);
     }
+  });
+});
+
+describe("escolhas rápidas inline na resposta do assistente", () => {
+  const today = new Date("2026-11-30T12:00:00Z");
+
+  it("oferece botões de origem quando a pergunta precisa da cidade de partida", () => {
+    const parsed = parse("Lisboa em dezembro", { today });
+    const choices = assistantInlineChoices({ parsed, hasQuestionOptions: false, hasQuestion: true });
+    expect(choices.originOptions.length).toBeGreaterThanOrEqual(4);
+    expect(choices.originOptions.some((o) => o.code === "GRU")).toBe(true);
+    expect(choices.tripTypeOptions).toEqual([]);
+  });
+
+  it("oferece alternância para ida e volta na resposta quando assumiu só ida", () => {
+    const parsed = parse("Lisboa em dezembro", { today, home: "GRU" });
+    const choices = assistantInlineChoices({ parsed, hasQuestionOptions: false, hasQuestion: false });
+    expect(choices.originOptions).toEqual([]);
+    expect(choices.tripTypeOptions.map((t) => t.label)).toContain("Ida e volta (7 dias)");
+
+    const followUp = parse(choices.tripTypeOptions[0].prompt, { today, home: "GRU", previous: parsed });
+    expect(followUp.destination?.code).toBe("LIS");
+    expect(followUp.tripType).toBe("ida_e_volta");
   });
 });

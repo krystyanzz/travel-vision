@@ -15,6 +15,7 @@ import { useSearchParams } from "next/navigation";
 import type { Cabin, ExploreResponse, FareItem } from "@/core/contracts";
 import { buildExploreSearchParams, fetchExplore, type ExploreFilters } from "@/lib/exploreApi";
 import { FilterPopover } from "./ui/FilterPopover";
+import { Sheet } from "./ui/Sheet";
 import { ExploreDealDrawer } from "./ExploreDealDrawer";
 import type { ExplorePriceMap as ExplorePriceMapComponent } from "./ExplorePriceMap";
 import {
@@ -37,7 +38,7 @@ import { SweetSpotsPanel } from "./SweetSpotsPanel";
 import { TelegramConnectSheet, TelegramTrigger } from "./TelegramConnect";
 import { readSavedMilheiro, saveUserMilheiro } from "./userMilheiro";
 import {
-  awardEquivalent, groupOffersByDestination, type DestinationGroup,
+  awardEquivalent, countExploreSheetFilters, groupOffersByDestination, type DestinationGroup,
   CABIN_LABELS,
   formatBrl,
   formatCacheAge,
@@ -384,6 +385,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
   const [mobileMap, setMobileMap] = useState(false);
   // depois de aberto no celular, o mapa fica montado (só escondido) para não perder zoom e posição
   const [mobileMapOpened, setMobileMapOpened] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   // null até o efeito medir a tela: o mapa de preços não baixa no celular sem o cliente pedir
   const [wideViewport, setWideViewport] = useState<boolean | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -734,6 +736,13 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
     (filters.directOnly ? 1 : 0) +
     (filters.minSeats != null ? 1 : 0) +
     (filters.maxMiles != null ? 1 : 0);
+  const mobileFilterCount = countExploreSheetFilters(filters);
+  const mobileOriginSummary =
+    filters.origins.length === 1
+      ? filters.origins[0]
+      : filters.origins.length > 1
+        ? `${filters.origins[0]} +${filters.origins.length - 1}`
+        : null;
 
   return (
     <section className="tv-explore-shell" aria-label="Radar de resgates em milhas e tarifas em dinheiro">
@@ -1038,6 +1047,57 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
         ) : null}
       </div>
 
+      {/* Barra compacta no mobile: Origem, Filtros com contador e Ver mapa logo acima dos resultados */}
+      <div className="xp-mobile-bar" role="toolbar" aria-label="Controles rápidos">
+        <FilterPopover
+          {...sheetEvents}
+          label="Origem"
+          activeSummary={mobileOriginSummary}
+          onClear={clearOrigins}
+          testId="mobile-popover-origins"
+        >
+          {() => (
+            <AirportMultiDropdown
+              id="mobile-origin-iata-input"
+              title="Aeroportos de Origem"
+              placeholder="Buscar cidade ou código (ex.: GRU, Vitória)"
+              quickCodes={QUICK_ORIGINS}
+              selected={filters.origins}
+              onToggle={toggleOrigin}
+              onAddCustom={addCustomOrigins}
+              chipTestPrefix="mobile-origin-chip"
+            />
+          )}
+        </FilterPopover>
+
+        <button
+          type="button"
+          className={`btn btn-secondary xp-mobile-filter-btn${mobileFilterCount > 0 ? " is-active" : ""}`}
+          onClick={() => setMobileFiltersOpen(true)}
+          aria-expanded={mobileFiltersOpen}
+          data-testid="mobile-filters-trigger"
+        >
+          <span>Filtros</span>
+          {mobileFilterCount > 0 ? <span className="xp-filter-count mono">{mobileFilterCount}</span> : null}
+        </button>
+
+        {groups.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-secondary xp-mobile-map-btn"
+            onPointerEnter={preloadPriceMap}
+            onFocus={preloadPriceMap}
+            onClick={() => {
+              setView("map");
+              setMobileMap(view !== "map" || !mobileMap);
+              setMobileMapOpened(true);
+            }}
+          >
+            {view === "map" && mobileMap ? "Ver lista" : `Ver mapa (${groups.length})`}
+          </button>
+        ) : null}
+      </div>
+
       {/* Chips removíveis: renderizados SOMENTE quando há filtro selecionado */}
       {activeChips.length > 0 ? (
         <div className="tv-active-chips" aria-label="Filtros ativos">
@@ -1070,17 +1130,6 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
         <button className="btn btn-secondary" onClick={appliedFilters.cabin ? () => selectCabin("") : resetFilters}>{appliedFilters.cabin ? "Ver todas as cabines" : "Limpar filtros"}</button>
       </div>}
       {loading && !groups.length && <p role="status">Buscando destinos…</p>}
-      {!!groups.length && <div className="xp-mobile-views">
-        <button className="btn btn-secondary" onPointerEnter={preloadPriceMap} onFocus={preloadPriceMap} onClick={() => {
-          setView("map");
-          setMobileMap(view !== "map" || !mobileMap);
-          setMobileMapOpened(true);
-        }}>{view === "map" && mobileMap ? "Ver lista" : `Ver mapa (${groups.length})`}</button>
-        <button className="btn btn-secondary" aria-pressed={view === "list"} onClick={() => {
-          setView(view === "list" ? "map" : "list");
-          setMobileMap(false);
-        }}>{view === "list" ? "Ver destinos" : "Tabela de tarifas"}</button>
-      </div>}
       {!!groups.length && view === "map" && <>
         <div className={`xp-split ${mobileMap ? "xp-mobile-map" : ""}`}>
           <div className="xp-destinations">{groups.map(g => <DestinationCard key={g.destination} group={g} pointCost={pointCost}
@@ -1160,6 +1209,155 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
         initialPointCost={filters.userCpmCostBrl}
         onClose={() => setSelectedItem(null)}
       />
+
+      {mobileFiltersOpen ? (
+        <Sheet id="mobile-explore-filters" label="Filtros" onClose={() => setMobileFiltersOpen(false)}>
+          <div className="tv-mobile-sheet-filters">
+            <div className="tv-pop-group">
+              <span className="tv-pop-title">Cabine</span>
+              <div className="tv-mobile-cabin-grid" role="radiogroup" aria-label="Cabine">
+                {CABIN_STRIP.map((choice) => {
+                  const selected = filters.cabin === choice.value;
+                  return (
+                    <button
+                      key={choice.value || "all"}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`tv-pop-chip${selected ? " is-active" : ""}`}
+                      onClick={() => selectCabin(choice.value)}
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="tv-pop-group">
+              <span className="tv-pop-title">Modalidade</span>
+              <div className="tv-pop-seg" role="radiogroup" aria-label="Modalidade">
+                {MODE_CHOICES.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={filters.mode === opt.value}
+                    className={filters.mode === opt.value ? "is-active" : ""}
+                    onClick={() => setFilters((prev) => ({ ...prev, mode: opt.value }))}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="tv-pop-group">
+              <AirportMultiDropdown
+                id="mobile-dest-iata-input"
+                title="Destinos"
+                placeholder="Buscar cidade ou código (ex.: LIS, Paris)"
+                quickCodes={QUICK_DESTINATIONS}
+                selected={filters.destinations}
+                onToggle={toggleDestination}
+                onAddCustom={addCustomDestinations}
+                chipTestPrefix="mobile-dest-chip"
+              />
+            </div>
+
+            <div className="tv-pop-group">
+              <span className="tv-pop-title">Programas de fidelidade</span>
+              <div className="tv-pop-chips" role="group" aria-label="Programas">
+                {PROGRAM_OPTIONS.map((program) => {
+                  const activeProg = filters.programs.includes(program.id);
+                  return (
+                    <button
+                      key={program.id}
+                      type="button"
+                      aria-pressed={activeProg}
+                      className={`tv-pop-chip${activeProg ? " is-active" : ""}`}
+                      onClick={() => toggleProgram(program.id)}
+                    >
+                      {program.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="tv-pop-group">
+              <span className="tv-pop-title">Seu milheiro (R$/1.000 mi)</span>
+              <div className="tv-pop-chips" role="radiogroup" aria-label="Custo do milheiro">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={filters.userCpmCostBrl == null}
+                  className={`tv-pop-chip${filters.userCpmCostBrl == null ? " is-active" : ""}`}
+                  onClick={() => setPointCost(null)}
+                >
+                  Ref. do programa
+                </button>
+                {CPM_PRESETS.map((preset) => {
+                  const activePreset = filters.userCpmCostBrl != null && Math.abs(filters.userCpmCostBrl - preset) < 0.001;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      role="radio"
+                      aria-checked={activePreset}
+                      className={`tv-pop-chip mono${activePreset ? " is-active" : ""}`}
+                      onClick={() => setPointCost(preset)}
+                    >
+                      {formatBrl(preset)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="tv-pop-group">
+              <span className="tv-pop-title">Teto de milhas</span>
+              <div className="tv-pop-chips" role="radiogroup" aria-label="Teto de milhas">
+                {MILES_CAPS.map((cap) => {
+                  const activeCap = filters.maxMiles === cap;
+                  return (
+                    <button
+                      key={cap ?? "none"}
+                      type="button"
+                      role="radio"
+                      aria-checked={activeCap}
+                      className={`tv-pop-chip${activeCap ? " is-active" : ""}`}
+                      onClick={() => setFilters((prev) => ({ ...prev, maxMiles: cap }))}
+                    >
+                      {cap == null ? "Sem limite" : `até ${formatMilesCap(cap)}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="tv-pop-check tv-pop-divider">
+              <input
+                type="checkbox"
+                checked={filters.directOnly}
+                onChange={(event) => setFilters((prev) => ({ ...prev, directOnly: event.target.checked }))}
+              />
+              <span>Só voo direto</span>
+            </label>
+
+            <div className="tv-mobile-sheet-actions">
+              {activeChips.length > 0 ? (
+                <button type="button" className="btn btn-ghost" onClick={resetFilters}>
+                  Limpar filtros
+                </button>
+              ) : null}
+              <button type="button" className="btn btn-primary" onClick={() => setMobileFiltersOpen(false)}>
+                Ver {groups.length} {groups.length === 1 ? "destino" : "destinos"}
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      ) : null}
 
       {telegramOpen ? <TelegramConnectSheet onClose={() => setTelegramOpen(false)} /> : null}
 
@@ -1344,6 +1542,6 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
       </button>
     )}
     <footer><span>{g.datesCount} {g.datesCount === 1 ? "data disponível" : "datas disponíveis"}</span>
-      <button onClick={() => onOpen(item)}>Explorar oferta →</button></footer>
+      <button onClick={() => onOpen(item)}>Ver detalhes e comparar →</button></footer>
   </article>;
 }

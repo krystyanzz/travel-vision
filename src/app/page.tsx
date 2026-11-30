@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { HomeMotion } from "@/components/HomeMotion";
-import { Assistant } from "@/components/Assistant";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
-import { QuickSearch } from "@/components/QuickSearch";
+import { HomeSearchSwitcher } from "@/components/HomeSearchSwitcher";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import { TodayDeals } from "@/components/TodayDeals";
 import { metroOriginsFrom } from "@/components/exploreState";
@@ -78,11 +77,7 @@ export default function Home() {
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>
             <p className="lead">Compare preços reais e descubra quando vale usar milhas ou dinheiro.</p>
-            <Assistant />
-            <details className="hero-form">
-              <summary>Prefere preencher o formulário?</summary>
-              <QuickSearch />
-            </details>
+            <HomeSearchSwitcher />
           </div>
         </div>
       </section>

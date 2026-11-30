@@ -10,11 +10,11 @@ import { ThemeToggle } from "./ThemeToggle";
 import { isCurrentNavLink, needsFullNavigation } from "./siteHeaderNav";
 
 // "Promoções" só entra no menu quando há campanha oficial cadastrada: item de menu nunca leva a uma tela vazia.
-const LINKS = [
+const LINKS: { href: string; label: string; mobileLabel?: string }[] = [
   { href: "/busca", label: "Buscar voos" },
   { href: "/explorar", label: "Explorar" },
   // abre o Explorar já com o painel de alertas do Telegram aberto
-  { href: "/explorar?telegram=1", label: "Alertas" },
+  { href: "/explorar?telegram=1", label: "Alertas", mobileLabel: "Alertas no Telegram" },
   { href: "/carteira", label: "Carteira" },
   { href: "/simulador", label: "Simulador" },
   ...(CURATED_PROMOTIONS.length > 0 ? [{ href: "/radar", label: "Promoções" }] : []),
@@ -23,37 +23,38 @@ const LINKS = [
 
 const ALL_HREFS = LINKS.map((link) => link.href);
 
-function renderNavLinks(path: string, search: string, onNavigate: () => void) {
+function renderNavLinks(path: string, search: string, onNavigate: () => void, mobile = false) {
   return LINKS.map((link) => {
     const current = isCurrentNavLink(link.href, path, search, ALL_HREFS);
     const ariaCurrent = current ? ("page" as const) : undefined;
+    const text = mobile ? (link.mobileLabel ?? link.label) : link.label;
     return needsFullNavigation(link.href, path) ? (
       // mesma página com outra query: <a> comum para recarregar e abrir o painel pedido
       <a key={link.href} href={link.href} onClick={onNavigate} aria-current={ariaCurrent}>
-        {link.label}
+        {text}
       </a>
     ) : (
       <Link key={link.href} href={link.href} onClick={onNavigate} aria-current={ariaCurrent}>
-        {link.label}
+        {text}
       </Link>
     );
   });
 }
 
-function HeaderNav({ path, className, onNavigate }: { path: string; className: string; onNavigate: () => void }) {
+function HeaderNav({ path, className, onNavigate, mobile = false }: { path: string; className: string; onNavigate: () => void; mobile?: boolean }) {
   const searchParams = useSearchParams();
   const search = searchParams.toString();
   return (
     <nav className={className} aria-label="Principal">
-      {renderNavLinks(path, search, onNavigate)}
+      {renderNavLinks(path, search, onNavigate, mobile)}
     </nav>
   );
 }
 
-function HeaderNavFallback({ path, className, onNavigate }: { path: string; className: string; onNavigate: () => void }) {
+function HeaderNavFallback({ path, className, onNavigate, mobile = false }: { path: string; className: string; onNavigate: () => void; mobile?: boolean }) {
   return (
     <nav className={className} aria-label="Principal">
-      {renderNavLinks(path, "", onNavigate)}
+      {renderNavLinks(path, "", onNavigate, mobile)}
     </nav>
   );
 }
@@ -92,8 +93,8 @@ export function SiteHeader() {
             <span aria-hidden="true">☰</span> Menu
           </button>
           {menu && !desktop && <Sheet id="mobile-navigation" label="Menu" onClose={closeMenu}>
-            <Suspense fallback={<HeaderNavFallback path={path} className="menu-links" onNavigate={closeMenu} />}>
-              <HeaderNav path={path} className="menu-links" onNavigate={closeMenu} />
+            <Suspense fallback={<HeaderNavFallback path={path} className="menu-links" onNavigate={closeMenu} mobile />}>
+              <HeaderNav path={path} className="menu-links" onNavigate={closeMenu} mobile />
             </Suspense>
           </Sheet>}
         </div>

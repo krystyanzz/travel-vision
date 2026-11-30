@@ -454,7 +454,7 @@ export function SearchClient() {
                     onClick={() => setWatchOpen(true)}
                   >
                     <TelegramIcon size={14} />
-                    Vigiar esta rota no Telegram
+                    Me avise sobre esta rota
                   </button>
                 )}
                 {data.onDemand && (

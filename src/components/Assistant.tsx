@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Parsed, PlaceRef } from "@/core/assistant/parse";
 import type { AssistantReply } from "@/core/assistant/reply";
-import { chatTurnKey, DEFAULT_ASSISTANT_EXAMPLES, pickAssistantExamples } from "./assistantHelpers";
+import {
+  assistantInlineChoices,
+  chatTurnKey,
+  DEFAULT_ASSISTANT_EXAMPLES,
+  pickAssistantExamples,
+} from "./assistantHelpers";
 import { buildAssistantAlertDraft, type AssistantWatchDraft } from "./assistantAlertDraft";
 import { OriginPicker } from "./OriginPicker";
 import { conversationOrigin, originChangePlan, previousForHome, rebuildOriginText, withOrigin } from "./originConversation";
@@ -275,6 +280,13 @@ function Reply({
   const amb = reply.parsed.ambiguous[0];
   const searchingFresh = updating && reply.cards.length === 0;
   const watchDraft = !searchingFresh ? buildAssistantAlertDraft(reply) : null;
+  const inlineChoices = !searchingFresh
+    ? assistantInlineChoices({
+        parsed: reply.parsed,
+        hasQuestion: !!reply.question,
+        hasQuestionOptions: !!reply.question?.options?.length,
+      })
+    : { originOptions: [], tripTypeOptions: [] };
   return (
     <div className="reply">
       {reply.summary && <p className="reply-summary">{reply.summary}</p>}
@@ -289,6 +301,15 @@ function Reply({
         <div className="chip-row">
           {reply.question.options.map((o) => (
             <button key={o.code} type="button" className="chip" onClick={() => onPick(amb?.field, o.code)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {!searchingFresh && inlineChoices.originOptions.length > 0 && (
+        <div className="chip-row" aria-label="Escolher cidade de partida">
+          {inlineChoices.originOptions.map((o) => (
+            <button key={o.code} type="button" className="chip" onClick={() => onPick("origem", o.code)}>
               {o.label}
             </button>
           ))}
@@ -318,6 +339,18 @@ function Reply({
         </p>
       )}
       {!searchingFresh && reply.assumptions && <p className="muted reply-assumed">{reply.assumptions}</p>}
+      {!searchingFresh && inlineChoices.tripTypeOptions.length > 0 && (
+        <div className="chip-row reply-trip-choices" aria-label="Tipo de viagem">
+          <span className="chip is-current" aria-current="true">
+            Só ida
+          </span>
+          {inlineChoices.tripTypeOptions.map((opt) => (
+            <button key={opt.label} type="button" className="chip" onClick={() => onSend(opt.prompt)}>
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
       {!searchingFresh && (
         <div className="reply-actions">
           {watchDraft && (
@@ -328,7 +361,7 @@ function Reply({
               data-testid="assistant-watch-route-btn"
             >
               <TelegramIcon size={14} />
-              Vigiar esta rota no Telegram
+              Me avise sobre esta rota
             </button>
           )}
           {reply.link && (

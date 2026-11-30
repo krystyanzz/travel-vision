@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { FareItem, NormalizedAwardFare, NormalizedCashFare } from "@/core/contracts";
 import { DealScoringEngine } from "@/core/cpm/engine";
 import { buildExploreSearchParams } from "@/lib/exploreApi";
-import { groupOffersByDestination, awardEquivalent, formatCacheAge, parseIataInput, simulateCpmForItem } from "./exploreHelpers";
+import {
+  awardEquivalent,
+  countExploreSheetFilters,
+  formatCacheAge,
+  groupOffersByDestination,
+  parseIataInput,
+  simulateCpmForItem,
+} from "./exploreHelpers";
 
 const now = new Date("2026-11-26T12:00:00Z");
 
@@ -169,4 +176,33 @@ it("mantém referência na mesma cabine e separa sweet spot de Executiva para ta
   const [mad] = groupOffersByDestination([econMadrid]);
   expect(mad.referenceSweetSpot).toBeUndefined();
   expect(mad.premiumSweetSpot?.id).toBe("iberia-gru-mad-business");
+});
+
+it("conta filtros ativos do painel mobile sem contar a origem (que fica ao lado no topo)", () => {
+  expect(
+    countExploreSheetFilters({
+      origins: ["GRU"],
+      destinations: [],
+      cabin: "",
+      mode: "both",
+      programs: [],
+      directOnly: false,
+      minSeats: null,
+      maxMiles: null,
+      userCpmCostBrl: null,
+    }),
+  ).toBe(0);
+  expect(
+    countExploreSheetFilters({
+      origins: ["GRU"],
+      destinations: ["LIS", "MAD"],
+      cabin: "business",
+      mode: "award",
+      programs: ["smiles"],
+      directOnly: true,
+      minSeats: 2,
+      maxMiles: 90_000,
+      userCpmCostBrl: 20,
+    }),
+  ).toBe(8);
 });

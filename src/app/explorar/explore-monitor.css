@@ -1913,3 +1913,106 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
   font-size: 0.76rem;
   color: var(--text-muted);
 }
+
+/* Painel lateral da oferta: conclusão primeiro; ajuste do milheiro em disclosure limpo */
+.tv-milheiro-adjust {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.tv-milheiro-adjust-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.tv-milheiro-adjust-summary::-webkit-details-marker {
+  display: none;
+}
+.tv-milheiro-adjust-summary::before {
+  content: "▸";
+  margin-right: 6px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  transition: transform 140ms var(--ease);
+}
+.tv-milheiro-adjust[open] > .tv-milheiro-adjust-summary::before {
+  content: "▾";
+}
+.tv-milheiro-adjust-summary > span {
+  flex: 1 1 auto;
+}
+.tv-milheiro-adjust-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+/* Barra compacta do radar no celular: Origem, Filtros (contador) e Ver mapa logo acima da lista */
+.xp-mobile-bar {
+  display: none;
+}
+.xp-mobile-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.xp-mobile-filter-btn.is-active {
+  border-color: var(--xp-accent);
+  color: var(--xp-accent);
+}
+.xp-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--xp-accent);
+  color: var(--xp-panel);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.tv-mobile-sheet-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+.tv-mobile-cabin-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tv-mobile-sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 1023px) {
+  .tv-cabin-strip,
+  .tv-filter-bar {
+    display: none;
+  }
+  .xp-mobile-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .xp-mobile-bar .tv-filter-trigger,
+  .xp-mobile-bar .btn {
+    min-height: 44px;
+  }
+}
