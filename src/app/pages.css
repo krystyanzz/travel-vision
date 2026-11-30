@@ -97,8 +97,17 @@
 .hero h1 .accent-text {
   display: inline;
   white-space: nowrap;
-  color: var(--accent);
+  background: linear-gradient(135deg, #7dd3fc 0%, var(--accent) 55%, #0ea5e9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   text-shadow: none;
+}
+:root[data-theme="light"] .hero h1 .accent-text {
+  background: linear-gradient(135deg, #0284c7 0%, var(--accent) 60%, #0369a1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 @media (max-width: 640px) {
   .hero h1 .accent-text {
@@ -290,11 +299,33 @@
   height: 6px;
   margin-right: 2px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+}
+.hero-hud-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid var(--success);
+  opacity: 0;
+  animation: hero-hud-ping 2.4s var(--ease) infinite;
+}
+@keyframes hero-hud-ping {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hero-still,
+  .hero-hud-dot::after,
   .hero h1,
   .hero .lead,
   .hero .assistant,
@@ -381,9 +412,23 @@
     transform 0.3s var(--ease-out),
     box-shadow 0.3s var(--ease);
 }
+.feature::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 80% at 0% 0%, var(--accent-soft), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+  pointer-events: none;
+}
 .feature:hover {
   color: inherit;
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  transform: translateY(-3px);
+  box-shadow: var(--glass-highlight), var(--glow);
+}
+.feature:hover::before {
+  opacity: 1;
 }
 .feature h3 {
   margin: 0;
@@ -3198,18 +3243,25 @@ input.place-input { padding-right: 48px; font-size: var(--input-font); }
 .mobile-sheet .date-pop-foot { padding-bottom: 8px; }
 
 @keyframes aircraft-dolly { from { transform: translateY(0) scale(1.08); opacity: 1; } to { transform: translateY(80px) scale(1); opacity: .12; } }
+@keyframes copy-lift { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-32px); opacity: 0; } }
 @media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
   .hero { view-timeline: --flight block; }
   .hero-media { transform: translateY(calc(var(--dolly,0) * 80px)) scale(calc(1.08 - .08 * var(--dolly,0))); opacity: calc(1 - .88 * var(--dolly,0)); }
+  .hero-copy { transform: translateY(calc(-32px * var(--lift,0))); opacity: calc(1 - var(--lift,0)); }
   @supports (animation-timeline: view()) {
     .hero-media { animation: aircraft-dolly linear both; animation-timeline: --flight; animation-range: exit 0% exit 70%; }
+    .hero-copy { animation: copy-lift linear both; animation-timeline: --flight; animation-range: exit 35% exit 70%; }
   }
-  .feature,.hubs,.trust { transition: transform var(--dur-long) var(--ease-out), opacity var(--dur-long) var(--ease-out); }
-  .feature:nth-child(2) { transition-delay: 50ms; }
-  .feature:nth-child(3) { transition-delay: 100ms; }
-  .feature:nth-child(n+4) { transition-delay: 150ms; }
-  .await-reveal { transform: translateY(16px); opacity: 0; }
-  :is(.feature,.hubs,.trust):focus-within { transform: none; opacity: 1; transition: none; }
+  .hero-copy:focus-within { animation: none; transform: none; opacity: 1; }
+  .home-breakeven,.feature,.hubs,.trust { transition: transform 650ms cubic-bezier(.16,1,.3,1), opacity 650ms cubic-bezier(.16,1,.3,1); }
+  .feature:nth-child(2) { transition-delay: 60ms; }
+  .feature:nth-child(3) { transition-delay: 120ms; }
+  .feature:nth-child(n+4) { transition-delay: 180ms; }
+  .await-reveal { transform: translateY(24px); opacity: 0; }
+  :is(.home-breakeven,.feature,.hubs,.trust):focus-within { transform: none; opacity: 1; transition: none; }
+}
+@media (min-width: 960px) and (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .feature:hover { background-image: radial-gradient(180px circle at var(--spot-x,50%) var(--spot-y,50%),var(--accent-soft),transparent); }
 }
 
 @media (max-width: 959px) {
