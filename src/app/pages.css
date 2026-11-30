@@ -3817,23 +3817,24 @@ a.today-deals-card:focus-visible {
 .tg-float-fab {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  min-height: 46px;
-  padding: 0 16px 0 12px;
+  gap: 11px;
+  min-height: 54px;
+  padding: 0 22px 0 18px;
   border-radius: var(--radius-pill);
-  border: 1px solid color-mix(in srgb, var(--accent) 46%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--accent) 52%, var(--border));
   background: var(--glass-strong);
   -webkit-backdrop-filter: blur(20px) saturate(1.5);
   backdrop-filter: blur(20px) saturate(1.5);
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 0.86rem;
+  font-size: 0.96rem;
   font-weight: 600;
+  letter-spacing: -0.01em;
   cursor: pointer;
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, #ffffff 18%, transparent),
-    0 14px 36px -12px rgba(0, 0, 0, 0.65),
-    0 0 24px -10px color-mix(in srgb, var(--accent) 48%, transparent);
+    0 16px 40px -12px rgba(0, 0, 0, 0.7),
+    0 0 28px -10px color-mix(in srgb, var(--accent) 52%, transparent);
   transition: transform 160ms var(--ease-out), border-color 160ms var(--ease);
 }
 :root[data-theme="light"] .tg-float-fab {

@@ -25,7 +25,7 @@ function TelegramFloatingPopupInner() {
             data-testid="telegram-fab-btn"
           >
             <span className="tg-float-fab-icon" aria-hidden="true">
-              <TelegramIcon size={18} />
+              <TelegramIcon size={22} />
               <span className="tg-float-dot" />
             </span>
             <span className="tg-float-fab-text">Alertas no Telegram</span>
