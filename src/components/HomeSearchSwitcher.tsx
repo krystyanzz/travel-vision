@@ -23,7 +23,7 @@ export function HomeSearchSwitcher() {
           className={`home-search-tab${mode === "assistant" ? " is-active" : ""}`}
           onClick={() => setMode("assistant")}
         >
-          Perguntar ao assistente
+          Assistente
         </button>
         <button
           type="button"

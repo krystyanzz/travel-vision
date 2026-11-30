@@ -4189,3 +4189,43 @@ a.today-deals-card:focus-visible {
   align-items: center;
   gap: 8px;
 }
+
+/* Filtros da /busca no mobile: voos primeiro + botão Filtros abrindo Sheet */
+.search-mobile-filters-bar {
+  display: none;
+}
+.search-mobile-sheet-filters {
+  padding-bottom: 12px;
+}
+.search-mobile-sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 959px) {
+  .search-mobile-filters-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: var(--space-4);
+  }
+  .search-layout > .filters {
+    display: none;
+  }
+  .search-layout {
+    margin-top: var(--space-3);
+  }
+}
+
+.home-breakeven-saved-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+}

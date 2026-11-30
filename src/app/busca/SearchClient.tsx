@@ -18,6 +18,7 @@ import { TelegramConnectSheet } from "@/components/TelegramConnect";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import type { AssistantWatchDraft } from "@/components/assistantAlertDraft";
 import { SelectPopover } from "@/components/ui/SelectPopover";
+import { Sheet } from "@/components/ui/Sheet";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
 import { MAX_MILHEIRO_BRL, MIN_MILHEIRO_BRL, useSavedMilheiro } from "@/components/userMilheiro";
 import { airport } from "@/core/airportsDb";
@@ -169,6 +170,7 @@ export function SearchClient() {
     userCpm <= MAX_MILHEIRO_BRL &&
     (savedMilheiro == null || Math.abs(savedMilheiro - userCpm) >= 0.01);
   const [watchOpen, setWatchOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const queryString = useCallback((f: Form) => {
     const q = new URLSearchParams({ de: f.origin, para: f.destination, ida: f.departDate });
@@ -319,6 +321,133 @@ export function SearchClient() {
   }, [filtered, userCpm]);
   const list = sorted[sort];
   const hasAward = trips.some((t) => t.kind === "award");
+  const hasDirectTrip = trips.some((t) => t.out.stops === 0);
+  const activeSearchFilterCount =
+    (stopsMax < 2 ? 1 : 0) +
+    (singleTicket ? 1 : 0) +
+    (kinds.size > 0 ? 1 : 0) +
+    (programs.size > 0 ? 1 : 0) +
+    (parts.size > 0 ? 1 : 0) +
+    (carriers.size > 0 ? 1 : 0) +
+    (confirmedOnly ? 1 : 0);
+  const renderFilterFields = () => (
+    <>
+      {(hasAward || hasReference) && (
+        <fieldset>
+          <legend>Seu custo do milheiro</legend>
+          <label className="milheiro">
+            R$ por 1.000 milhas (para comparar com dinheiro)
+            <input
+              className="input"
+              type="text"
+              name="milheiro"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Ex.: 20"
+              aria-describedby="milheiro-hint"
+              value={milheiroText}
+              onChange={(e) => setMilheiroDraft(e.target.value)}
+            />
+          </label>
+          <p id="milheiro-hint" className="muted price-note" style={{ margin: "var(--space-1) 0 0" }}>
+            {usingSavedMilheiro
+              ? "Usando seu milheiro salvo em todo o site."
+              : userCpm !== null
+                ? "Usado nas contas de milhas desta página."
+                : milheiroText.trim()
+                  ? "Digite só o valor em reais, por exemplo 20 ou 18,50."
+                  : "Vazio: usamos o milheiro de referência de cada programa."}
+          </p>
+          {canSaveUserCpm && userCpm !== null ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: "var(--space-2)" }}
+              onClick={() => {
+                const saved = setSavedMilheiro(userCpm);
+                if (saved != null) setMilheiroDraft(null);
+              }}
+            >
+              Salvar {brl2(userCpm)} no site
+            </button>
+          ) : null}
+        </fieldset>
+      )}
+      <fieldset>
+        <legend>Escalas</legend>
+        {[
+          [0, "Somente diretos"],
+          [1, "Até 1 escala"],
+          [2, "Qualquer"],
+        ].map(([v, l]) => (
+          <label key={v} className="check">
+            <input type="radio" name="stops" checked={stopsMax === v} onChange={() => setStopsMax(v as number)} />
+            {l}
+          </label>
+        ))}
+      </fieldset>
+      {roundTrip && (
+        <fieldset>
+          <legend>Bilhete</legend>
+          <label className="check">
+            <input type="checkbox" checked={singleTicket} onChange={(e) => setSingleTicket(e.target.checked)} />
+            Só bilhete único de ida e volta
+          </label>
+        </fieldset>
+      )}
+      <fieldset>
+        <legend>Modalidade</legend>
+        {[
+          ["cash", "Dinheiro"],
+          ["award", "Milhas"],
+        ].map(([v, l]) => (
+          <label key={v} className="check">
+            <input type="checkbox" checked={kinds.has(v as "cash" | "award")} onChange={() => setKinds(toggle(kinds, v as "cash" | "award"))} />
+            {l}
+          </label>
+        ))}
+      </fieldset>
+      {allPrograms.length > 0 && (
+        <fieldset>
+          <legend>Programa</legend>
+          {allPrograms.map(([id, name]) => (
+            <label key={id} className="check">
+              <input type="checkbox" checked={programs.has(id)} onChange={() => setPrograms(toggle(programs, id))} />
+              {name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <fieldset>
+        <legend>Horário de partida{roundTrip ? " (ida)" : ""}</legend>
+        {DAY_PARTS.map((p) => (
+          <label key={p.id} className="check">
+            <input type="checkbox" checked={parts.has(p.id)} onChange={() => setParts(toggle(parts, p.id))} />
+            {p.label}
+          </label>
+        ))}
+      </fieldset>
+      {allCarriers.length > 0 && (
+        <fieldset>
+          <legend>Companhias</legend>
+          {allCarriers.map(([code, name]) => (
+            <label key={code} className="check">
+              <input type="checkbox" checked={carriers.has(code)} onChange={() => setCarriers(toggle(carriers, code))} />
+              {name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <fieldset>
+        <legend>Disponibilidade</legend>
+        <label className="check">
+          <input type="checkbox" checked={confirmedOnly} onChange={(e) => setConfirmedOnly(e.target.checked)} />
+          Só assento confirmado
+        </label>
+      </fieldset>
+    </>
+  );
   // ponto de equilíbrio de cada cartão em dinheiro cuja rota tem faixa típica de referência
   const breakEvens = useMemo(() => new Map(trips.map((t) => [t.id, cashBreakEvenNote(t, userCpm)])), [trips, userCpm]);
   const hasReference = [...breakEvens.values()].some((note) => note !== null);
@@ -472,122 +601,20 @@ export function SearchClient() {
             <ModalitySummary modalities={data.modalities} confirmingCash={confirmingTariff} />
           </section>
 
+          <div className="search-mobile-filters-bar">
+            <button
+              type="button"
+              className={`btn btn-secondary btn-sm${activeSearchFilterCount > 0 ? " is-active" : ""}`}
+              onClick={() => setMobileFiltersOpen(true)}
+              aria-expanded={mobileFiltersOpen}
+            >
+              Filtros{activeSearchFilterCount > 0 ? ` (${activeSearchFilterCount})` : ""}
+            </button>
+          </div>
+
           <div className="search-layout">
             <aside className="card filters" aria-label="Filtros">
-              {(hasAward || hasReference) && (
-                <fieldset>
-                  <legend>Seu custo do milheiro</legend>
-                  <label className="milheiro">
-                    R$ por 1.000 milhas (para comparar com dinheiro)
-                    <input
-                      className="input"
-                      type="text"
-                      name="milheiro"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="Ex.: 20"
-                      aria-describedby="milheiro-hint"
-                      value={milheiroText}
-                      onChange={(e) => setMilheiroDraft(e.target.value)}
-                    />
-                  </label>
-                  <p id="milheiro-hint" className="muted price-note" style={{ margin: "var(--space-1) 0 0" }}>
-                    {usingSavedMilheiro
-                      ? "Usando seu milheiro salvo em todo o site."
-                      : userCpm !== null
-                        ? "Usado nas contas de milhas desta página."
-                        : milheiroText.trim()
-                          ? "Digite só o valor em reais, por exemplo 20 ou 18,50."
-                          : "Vazio: usamos o milheiro de referência de cada programa."}
-                  </p>
-                  {canSaveUserCpm && userCpm !== null ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ marginTop: "var(--space-2)" }}
-                      onClick={() => {
-                        const saved = setSavedMilheiro(userCpm);
-                        if (saved != null) setMilheiroDraft(null);
-                      }}
-                    >
-                      Salvar {brl2(userCpm)} no site
-                    </button>
-                  ) : null}
-                </fieldset>
-              )}
-              <fieldset>
-                <legend>Escalas</legend>
-                {[
-                  [0, "Somente diretos"],
-                  [1, "Até 1 escala"],
-                  [2, "Qualquer"],
-                ].map(([v, l]) => (
-                  <label key={v} className="check">
-                    <input type="radio" name="stops" checked={stopsMax === v} onChange={() => setStopsMax(v as number)} />
-                    {l}
-                  </label>
-                ))}
-              </fieldset>
-              {roundTrip && (
-                <fieldset>
-                  <legend>Bilhete</legend>
-                  <label className="check">
-                    <input type="checkbox" checked={singleTicket} onChange={(e) => setSingleTicket(e.target.checked)} />
-                    Só bilhete único de ida e volta
-                  </label>
-                </fieldset>
-              )}
-              <fieldset>
-                <legend>Modalidade</legend>
-                {[
-                  ["cash", "Dinheiro"],
-                  ["award", "Milhas"],
-                ].map(([v, l]) => (
-                  <label key={v} className="check">
-                    <input type="checkbox" checked={kinds.has(v as "cash" | "award")} onChange={() => setKinds(toggle(kinds, v as "cash" | "award"))} />
-                    {l}
-                  </label>
-                ))}
-              </fieldset>
-              {allPrograms.length > 0 && (
-                <fieldset>
-                  <legend>Programa</legend>
-                  {allPrograms.map(([id, name]) => (
-                    <label key={id} className="check">
-                      <input type="checkbox" checked={programs.has(id)} onChange={() => setPrograms(toggle(programs, id))} />
-                      {name}
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              <fieldset>
-                <legend>Horário de partida{roundTrip ? " (ida)" : ""}</legend>
-                {DAY_PARTS.map((p) => (
-                  <label key={p.id} className="check">
-                    <input type="checkbox" checked={parts.has(p.id)} onChange={() => setParts(toggle(parts, p.id))} />
-                    {p.label}
-                  </label>
-                ))}
-              </fieldset>
-              {allCarriers.length > 0 && (
-                <fieldset>
-                  <legend>Companhias</legend>
-                  {allCarriers.map(([code, name]) => (
-                    <label key={code} className="check">
-                      <input type="checkbox" checked={carriers.has(code)} onChange={() => setCarriers(toggle(carriers, code))} />
-                      {name}
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              <fieldset>
-                <legend>Disponibilidade</legend>
-                <label className="check">
-                  <input type="checkbox" checked={confirmedOnly} onChange={(e) => setConfirmedOnly(e.target.checked)} />
-                  Só assento confirmado
-                </label>
-              </fieldset>
+              {renderFilterFields()}
             </aside>
 
             <div className="stack">
@@ -678,9 +705,21 @@ export function SearchClient() {
                 </div>
               )}
 
-              <RoutePartners origin={ida.origin} destination={ida.destination} />
+              <RoutePartners origin={ida.origin} destination={ida.destination} hasDirectTrip={hasDirectTrip} />
             </div>
           </div>
+          {mobileFiltersOpen ? (
+            <Sheet id="mobile-search-filters" label="Filtros" onClose={() => setMobileFiltersOpen(false)}>
+              <div className="filters search-mobile-sheet-filters">
+                {renderFilterFields()}
+                <div className="search-mobile-sheet-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => setMobileFiltersOpen(false)}>
+                    Ver {list.length} {list.length === 1 ? "opção" : "opções"}
+                  </button>
+                </div>
+              </div>
+            </Sheet>
+          ) : null}
           {watchOpen && searchWatchDraft ? (
             <TelegramConnectSheet watchDraft={searchWatchDraft} onClose={() => setWatchOpen(false)} />
           ) : null}
@@ -831,10 +870,7 @@ function LegRow({ leg, label }: { leg: TripLeg; label?: string }) {
               <div className="muted">{leg.destination}</div>
             </>
           ) : (
-            <>
-              <div className="leg-time">{leg.destination}</div>
-              <div className="muted">chegada: ver no parceiro</div>
-            </>
+            <div className="leg-time">{leg.destination}</div>
           )}
         </div>
       </div>
@@ -936,7 +972,7 @@ interface PartnersAnswer {
 }
 
 /** Quem voa direto na rota (malha AirLabs) e quais programas emitem nessas companhias. */
-function RoutePartners({ origin, destination }: { origin: string; destination: string }) {
+function RoutePartners({ origin, destination, hasDirectTrip = false }: { origin: string; destination: string; hasDirectTrip?: boolean }) {
   const [data, setData] = useState<PartnersAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   // a rota exibida pode mudar com a consulta anterior ainda em voo: só a resposta da rota atual entra
@@ -955,6 +991,9 @@ function RoutePartners({ origin, destination }: { origin: string; destination: s
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  // Evita contradição quando já há voo direto exibido nos resultados e a malha parcial não listou a companhia
+  if (data?.status === "sem_voo_direto" && hasDirectTrip) return null;
 
   return (
     <section className="card route-partners" aria-label="Programas que levam ao destino">

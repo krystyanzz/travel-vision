@@ -127,6 +127,7 @@ function AirportMultiDropdown({
   onToggle,
   onAddCustom,
   chipTestPrefix,
+  showListOnlyWhenTyping = false,
 }: {
   id: string;
   title: string;
@@ -136,6 +137,7 @@ function AirportMultiDropdown({
   onToggle: (code: string) => void;
   onAddCustom: (raw: string) => void;
   chipTestPrefix: string;
+  showListOnlyWhenTyping?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [remote, setRemote] = useState<{ code: string; name: string }[]>([]);
@@ -167,6 +169,7 @@ function AirportMultiDropdown({
   }, [query]);
 
   const qNorm = query.trim().toLowerCase();
+  const quickSet = new Set(quickCodes);
   const list =
     qNorm.length >= 2 && remote.length > 0
       ? remote
@@ -174,7 +177,8 @@ function AirportMultiDropdown({
         ? DEFAULT_EXPLORE_AIRPORTS.filter(
             (a) => a.code.toLowerCase().includes(qNorm) || a.name.toLowerCase().includes(qNorm),
           )
-        : DEFAULT_EXPLORE_AIRPORTS;
+        : DEFAULT_EXPLORE_AIRPORTS.filter((a) => !quickSet.has(a.code));
+  const showList = !showListOnlyWhenTyping || qNorm.length > 0;
 
   return (
     <div className="tv-pop-body tv-pop-airports">
@@ -239,33 +243,35 @@ function AirportMultiDropdown({
             </button>
           ))}
       </div>
-      <ul className="tv-airport-list" role="listbox" aria-label={`Lista de ${title}`}>
-        {list.map((a) => {
-          const active = selected.includes(a.code);
-          return (
-            <li key={a.code} role="option" aria-selected={active}>
-              <button
-                type="button"
-                className={`tv-airport-row${active ? " is-selected" : ""}`}
-                onClick={() => onToggle(a.code)}
-              >
-                <span className="tv-airport-row-text">
-                  <span className="place-opt-code mono">{a.code}</span>
-                  <span className="place-opt-name">{a.name}</span>
-                </span>
-                {active ? (
-                  <svg className="tv-airport-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M3.5 8.5 6.5 11.5 12.5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                ) : null}
-              </button>
-            </li>
-          );
-        })}
-        {list.length === 0 ? (
-          <li className="place-empty">Nenhum aeroporto encontrado para “{query.trim()}”.</li>
-        ) : null}
-      </ul>
+      {showList ? (
+        <ul className="tv-airport-list" role="listbox" aria-label={`Lista de ${title}`}>
+          {list.map((a) => {
+            const active = selected.includes(a.code);
+            return (
+              <li key={a.code} role="option" aria-selected={active}>
+                <button
+                  type="button"
+                  className={`tv-airport-row${active ? " is-selected" : ""}`}
+                  onClick={() => onToggle(a.code)}
+                >
+                  <span className="tv-airport-row-text">
+                    <span className="place-opt-code mono">{a.code}</span>
+                    <span className="place-opt-name">{a.name}</span>
+                  </span>
+                  {active ? (
+                    <svg className="tv-airport-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M3.5 8.5 6.5 11.5 12.5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+          {list.length === 0 ? (
+            <li className="place-empty">Nenhum aeroporto encontrado para “{query.trim()}”.</li>
+          ) : null}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -1262,6 +1268,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
                 onToggle={toggleDestination}
                 onAddCustom={addCustomDestinations}
                 chipTestPrefix="mobile-dest-chip"
+                showListOnlyWhenTyping
               />
             </div>
 

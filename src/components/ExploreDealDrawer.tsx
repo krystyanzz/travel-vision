@@ -81,22 +81,40 @@ function BreakEvenPanel({ view }: { view: BreakEvenView }) {
       </p>
       {view.taxNote ? <p className="tv-breakeven-note">{view.taxNote}</p> : null}
       {view.reference ? (
-        <div className="tv-breakeven-ref">
-          <p className="tv-breakeven-ref-title">{view.reference.title}</p>
-          <p>{view.reference.range}</p>
-          {view.reference.fit ? <p>{view.reference.fit}</p> : null}
-          <p className="tv-breakeven-ref-meta">
-            {view.reference.caveat}{" "}
-            <a
-              href={view.reference.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tv-breakeven-ref-link"
-            >
-              Ver tabela oficial<span className="visually-hidden"> (abre em nova aba)</span>
-            </a>
-          </p>
-        </div>
+        view.reference.sameCabin ? (
+          <div className="tv-breakeven-ref">
+            <p className="tv-breakeven-ref-title">{view.reference.title}</p>
+            <p>{view.reference.range}</p>
+            {view.reference.fit ? <p>{view.reference.fit}</p> : null}
+            <p className="tv-breakeven-ref-meta">
+              {view.reference.caveat}{" "}
+              <a
+                href={view.reference.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="tv-breakeven-ref-link"
+              >
+                Ver tabela oficial<span className="visually-hidden"> (abre em nova aba)</span>
+              </a>
+            </p>
+          </div>
+        ) : (
+          <details className="tv-breakeven-ref tv-other-cabin-ref">
+            <summary className="tv-breakeven-ref-title">{view.reference.title}</summary>
+            <p>{view.reference.range}</p>
+            <p className="tv-breakeven-ref-meta">
+              {view.reference.caveat}{" "}
+              <a
+                href={view.reference.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="tv-breakeven-ref-link"
+              >
+                Ver tabela oficial<span className="visually-hidden"> (abre em nova aba)</span>
+              </a>
+            </p>
+          </details>
+        )
       ) : null}
     </div>
   );
@@ -429,7 +447,13 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
 
             <details className="tv-milheiro-adjust">
               <summary className="tv-milheiro-adjust-summary">
-                <span>Ajustar meu custo do milheiro</span>
+                <span>
+                  {savedMilheiro != null && Math.abs(pointCost - savedMilheiro) < 0.01
+                    ? "Seu milheiro · ajustar"
+                    : item.programName
+                      ? `Milheiro de referência ${item.programName} · usar o meu`
+                      : "Ajustar meu custo do milheiro"}
+                </span>
                 <strong className="tv-slider-value mono" data-testid="drawer-point-cost">
                   {formatBrl(pointCost)}
                 </strong>

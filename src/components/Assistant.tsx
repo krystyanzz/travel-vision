@@ -216,7 +216,12 @@ export function Assistant() {
         </div>
       )}
 
-      <OriginPicker value={home} onChange={chooseOrigin} />
+      {(() => {
+        const lastMsg = messages[messages.length - 1];
+        const askingOrigin =
+          !!lastMsg?.reply && !lastMsg.pending && lastMsg.reply.parsed.missing.includes("origem");
+        return askingOrigin ? null : <OriginPicker value={home} onChange={chooseOrigin} />;
+      })()}
 
       <form
         className="assistant-bar"

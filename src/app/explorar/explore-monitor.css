@@ -1930,6 +1930,24 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
+.tv-other-cabin-ref summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tv-other-cabin-ref summary::-webkit-details-marker {
+  display: none;
+}
+.tv-other-cabin-ref summary::before {
+  content: "▸";
+  font-size: 0.75em;
+  color: var(--text-muted);
+}
+.tv-other-cabin-ref[open] summary::before {
+  content: "▾";
+}
 @media (max-width: 1023px) {
   .tv-cabin-strip,
   .tv-filter-bar {

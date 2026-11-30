@@ -10,15 +10,20 @@ import {
   HOME_BREAK_EVEN_MIN_CPM,
   HOME_BREAK_EVEN_PRESETS,
 } from "./homeBreakEven";
+import { useSavedMilheiro } from "./userMilheiro";
 
 /**
  * Destaque interativo na página inicial: demonstra o cálculo de ponto de equilíbrio
  * em um exemplo concreto (claramente rotulado como ilustrativo) sem poluir o Hero.
+ * Quando o usuário já salvou o próprio milheiro no site, usa esse valor automaticamente.
  */
 export function HomeBreakEvenShowcase() {
-  const [cpmBrl, setCpmBrl] = useState<number>(HOME_BREAK_EVEN_EXAMPLE.defaultCpmBrl);
+  const { savedMilheiro } = useSavedMilheiro();
+  const [customCpm, setCustomCpm] = useState<number | null>(null);
+  const usingSaved = customCpm === null && savedMilheiro != null;
+  const activeCpm = customCpm ?? savedMilheiro ?? HOME_BREAK_EVEN_EXAMPLE.defaultCpmBrl;
   const sliderId = useId();
-  const view = buildHomeBreakEvenView(cpmBrl);
+  const view = buildHomeBreakEvenView(activeCpm);
 
   return (
     <section className="section home-breakeven-section" aria-labelledby="home-breakeven-title">
@@ -65,7 +70,10 @@ export function HomeBreakEvenShowcase() {
 
           <div className="home-breakeven-control">
             <div className="home-breakeven-control-head">
-              <label htmlFor={sliderId}>Seu custo do milheiro</label>
+              <label htmlFor={sliderId}>
+                Seu custo do milheiro
+                {usingSaved ? <span className="home-breakeven-saved-badge">Seu milheiro</span> : null}
+              </label>
               <strong className="mono">{brl2(view.cpmBrl)}</strong>
             </div>
             <input
@@ -76,7 +84,7 @@ export function HomeBreakEvenShowcase() {
               max={HOME_BREAK_EVEN_MAX_CPM}
               step={0.5}
               value={view.cpmBrl}
-              onChange={(e) => setCpmBrl(Number(e.target.value))}
+              onChange={(e) => setCustomCpm(Number(e.target.value))}
               aria-valuetext={`${brl2(view.cpmBrl)} por mil milhas`}
             />
             <div className="home-breakeven-presets" role="group" aria-label="Valores comuns de milheiro">
@@ -85,7 +93,7 @@ export function HomeBreakEvenShowcase() {
                   key={preset}
                   type="button"
                   className={`home-breakeven-preset${Math.abs(view.cpmBrl - preset) < 0.01 ? " is-active" : ""}`}
-                  onClick={() => setCpmBrl(preset)}
+                  onClick={() => setCustomCpm(preset)}
                 >
                   {brl2(preset)}
                 </button>
