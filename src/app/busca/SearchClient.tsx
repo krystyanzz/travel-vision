@@ -1030,11 +1030,13 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
                 departDate: leg.date,
                 returnDate,
                 cabin,
+                carrier: leg.carrier,
+                carrierName: leg.carrierName,
               });
               const buttonLabel = two
                 ? i === 0
-                  ? br.label.replace(/^Ver /, "Ida ")
-                  : br.label.replace(/^Ver /, "Volta ")
+                  ? `Comprar ida · ${br.targetName}`
+                  : `Comprar volta · ${br.targetName}`
                 : br.label;
               return (
                 <PartnerLink key={o.key} className="btn btn-primary btn-sm" href={br.url}>

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { METRO_AREAS } from "../../airportsDb";
 import { runtimeCacheDir } from "../../runtimePaths";
+import { buildDirectCheckoutPath, type SerpBookingOption } from "../../search/bookingCheckout";
 import { SourceUnavailableError, type FareObservation, type Robot, type RobotContext, type RobotOutput } from "../types";
 import type { Cabin } from "../../types";
 
@@ -28,10 +30,12 @@ interface Itinerary {
   flights?: Segment[];
   total_duration?: number;
   price?: number;
+  booking_token?: string;
 }
 export interface SerpResponse {
   best_flights?: Itinerary[];
   other_flights?: Itinerary[];
+  booking_options?: SerpBookingOption[];
   search_metadata?: { google_flights_url?: string; status?: string };
   error?: string;
 }
@@ -48,19 +52,27 @@ export function parseSerpGoogle(body: SerpResponse, observedAt: string): FareObs
     const departAt = localIso(first?.departure_airport?.time);
     if (typeof it.price !== "number" || !first?.departure_airport?.id || !last?.arrival_airport?.id || !departAt) return [];
     const numbers = segs.map((s) => (s.flight_number ?? "").replace(/\s+/g, "")).filter(Boolean);
+    const origin = first.departure_airport.id.toUpperCase();
+    const destination = last.arrival_airport.id.toUpperCase();
+    const departDate = departAt.slice(0, 10);
+    const carrier = first.flight_number?.split(/\s+/)[0] ?? null;
+    const cabin = CABIN[(first.travel_class ?? "economy").toLowerCase()] ?? "economy";
+    const deepLink = it.booking_token
+      ? buildDirectCheckoutPath({ bookingToken: it.booking_token, origin, destination, departDate, carrier, cabin })
+      : link;
     return [{
       kind: "cash" as const,
-      origin: first.departure_airport.id.toUpperCase(),
-      destination: last.arrival_airport.id.toUpperCase(),
-      departDate: departAt.slice(0, 10),
+      origin,
+      destination,
+      departDate,
       departAt,
       arriveAt: localIso(last.arrival_airport.time),
       returnDate: null,
-      carrier: first.flight_number?.split(/\s+/)[0] ?? null,
+      carrier,
       flightNumbers: numbers.length ? numbers.join("+") : null,
       stops: segs.length - 1,
       durationMin: it.total_duration ?? null,
-      cabin: CABIN[(first.travel_class ?? "economy").toLowerCase()] ?? "economy",
+      cabin,
       program: null,
       cashAmount: it.price,
       cashCurrency: "BRL",
@@ -69,7 +81,7 @@ export function parseSerpGoogle(body: SerpResponse, observedAt: string): FareObs
       taxesCurrency: null,
       seats: null,
       availability: "nao_confirmada" as const,
-      deepLink: link,
+      deepLink,
       seller: "Google Flights",
       observedAt,
     }];
@@ -191,3 +203,62 @@ export const serpapiGoogleRobot: Robot = {
     return collect(q.origin, q.destination, q.dates, ctx);
   },
 };
+
+const BOOKING_CACHE_TTL = 6 * 3_600_000;
+
+/**
+ * Resolve as opções diretas de compra (`booking_options`) para um `booking_token`
+ * retornado pela SerpAPI, com cache em disco de 6 h e respeito ao teto diário.
+ */
+export async function resolveSerpBookingOptions(input: {
+  bookingToken: string;
+  origin: string;
+  destination: string;
+  departDate: string;
+  returnDate?: string | null;
+}): Promise<SerpBookingOption[]> {
+  const key = process.env.SERPAPI_API_KEY;
+  if (!key || !input.bookingToken) return [];
+
+  const hash = createHash("sha256").update(input.bookingToken).digest("hex").slice(0, 20);
+  const file = path.join(cacheDir(), `booking-${hash}.json`);
+  try {
+    const hit = JSON.parse(await readFile(file, "utf8")) as { at: number; options: SerpBookingOption[] };
+    if (Date.now() - hit.at < BOOKING_CACHE_TTL && Array.isArray(hit.options)) {
+      return hit.options;
+    }
+  } catch {}
+
+  if (!(await reserve())) return [];
+
+  const qs = new URLSearchParams({
+    engine: "google_flights",
+    booking_token: input.bookingToken,
+    departure_id: ids(input.origin),
+    arrival_id: ids(input.destination),
+    outbound_date: input.departDate,
+    type: input.returnDate ? "1" : "2",
+    currency: "BRL",
+    hl: "pt-br",
+    gl: "br",
+    api_key: key,
+  });
+  if (input.returnDate) qs.set("return_date", input.returnDate);
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    const res = await fetch(`${API}?${qs}`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const json = (await res.json().catch(() => ({}))) as SerpResponse;
+    const options = Array.isArray(json.booking_options) ? json.booking_options : [];
+    if (options.length) {
+      await mkdir(cacheDir(), { recursive: true });
+      await writeFile(file, JSON.stringify({ at: Date.now(), options }));
+    }
+    return options;
+  } catch {
+    return [];
+  }
+}

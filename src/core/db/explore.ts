@@ -71,6 +71,7 @@ function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
           departDate: fare.departDate,
           returnDate: fare.returnDate,
           cabin: fare.cabin,
+          carrier: fare.operatingCarriers[0] ?? null,
         }).url
       : fare.deepLink;
   return { ...scoring, id: Number.isSafeInteger(id) ? id : record.id, kind: fare.kind,

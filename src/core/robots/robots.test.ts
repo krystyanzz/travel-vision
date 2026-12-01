@@ -208,6 +208,24 @@ describe("Google Flights via SerpAPI", () => {
       carrier: "LA", flightNumbers: "LA3301+LA8146", stops: 1, durationMin: 1005, cabin: "economy", cashAmount: 4120, cashCurrency: "BRL",
       seller: "Google Flights", deepLink: "https://www.google.com/travel/flights?x",
     });
+
+    const withToken = parseSerpGoogle(
+      {
+        search_metadata: { google_flights_url: "https://www.google.com/travel/flights?x" },
+        best_flights: [
+          {
+            flights: [
+              { departure_airport: { id: "GRU", time: "2027-02-25 01:40" }, arrival_airport: { id: "MCO", time: "2027-02-25 11:00" }, airline: "Copa Airlines", flight_number: "CM 758", travel_class: "Economy" },
+            ],
+            total_duration: 680,
+            price: 2450,
+            booking_token: "tok_copa_123",
+          },
+        ],
+      },
+      "2026-12-01T00:00:00Z",
+    );
+    expect(withToken[0].deepLink).toBe("/api/voos/comprar?token=tok_copa_123&de=GRU&para=MCO&ida=2027-02-25&cabine=economy&cia=CM");
   });
 
   it("o agendador não roda robôs só sob demanda", async () => {
