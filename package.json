@@ -14,6 +14,7 @@
     "test": "vitest run",
     "robots": "tsx scripts/robots.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "api:key": "tsx scripts/create-api-key.ts",
     "worker:scheduler": "tsx scripts/worker.ts",
     "bot:dev": "tsx services/telegram-bot/src/index.ts"
   },

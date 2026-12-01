@@ -1,0 +1,49 @@
+name: Monitoring Worker (Cache-First & Alerts)
+
+on:
+  schedule:
+    # A cada 30 minutos: atualiza snapshots (dinheiro + milhas licenciadas) e dispara alertas do Telegram.
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: monitoring-worker
+  cancel-in-progress: false
+
+jobs:
+  run-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run scheduler cycle once
+        env:
+          NODE_ENV: production
+          PROVIDER_MODE: live
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_WORKER_URL: ${{ secrets.DATABASE_WORKER_URL }}
+          CASH_PROVIDER_DRIVER: ${{ secrets.CASH_PROVIDER_DRIVER || 'travelpayouts' }}
+          TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
+          TRAVELPAYOUTS_MARKER: ${{ secrets.TRAVELPAYOUTS_MARKER }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          SEARCHAPI_API_KEY: ${{ secrets.SEARCHAPI_API_KEY }}
+          AWARD_PROVIDER: ${{ secrets.AWARD_PROVIDER || 'composite' }}
+          ECONOMILHA_API_KEY: ${{ secrets.ECONOMILHA_API_KEY }}
+          SEATS_AERO_API_KEY: ${{ secrets.SEATS_AERO_API_KEY }}
+          SEATS_AERO_PRODUCTION_APPROVED: ${{ secrets.SEATS_AERO_PRODUCTION_APPROVED }}
+          AWARDCLAW_API_KEY: ${{ secrets.AWARDCLAW_API_KEY }}
+          AWARDCLAW_PRODUCTION_APPROVED: ${{ secrets.AWARDCLAW_PRODUCTION_APPROVED }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL || 'https://travel-vision.vercel.app' }}
+        run: npm run worker:scheduler -- --once
