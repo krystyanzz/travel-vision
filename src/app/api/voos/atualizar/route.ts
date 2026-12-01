@@ -5,6 +5,8 @@ import { defaultStore } from "@/core/robots/store";
 import { parseFlightQuery } from "@/core/search/query";
 import { searchWithMonitoringAwards } from "@/core/search/withMonitoringAwards";
 
+export const maxDuration = 60;
+
 // Atualização sob demanda: pede às fontes conectadas os preços da rota e dos meses buscados
 // e devolve a busca já atualizada na mesma resposta (evita divergência de /tmp em serverless).
 export async function POST(req: Request) {

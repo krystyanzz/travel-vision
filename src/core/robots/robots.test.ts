@@ -218,4 +218,24 @@ describe("Google Flights via SerpAPI", () => {
     expect(await tick([r], store)).toHaveLength(0);
     expect(ran).toBe(0);
   });
+
+  it("refreshRoute não trava novas tentativas por 15 min quando todas as fontes falham", async () => {
+    const { refreshRoute } = await import("./engine");
+    const store = openStore(":memory:");
+    let attempts = 0;
+    const r = fakeRobot([], {
+      id: "flaky",
+      collectRoute: async () => {
+        attempts++;
+        if (attempts === 1) throw new Error("falha temporária");
+        return { fares: [fare()], calls: 1, partial: false, itemErrors: [] };
+      },
+    });
+    const req = { origin: "GRU", destination: "LIS", months: ["2030-03"] };
+    const first = await refreshRoute([r], store, req, { now: clock("2030-01-01T10:00:00Z") });
+    expect(first.refreshed).toBe(false);
+    const second = await refreshRoute([r], store, req, { now: clock("2030-01-01T10:01:00Z") });
+    expect(second.refreshed).toBe(true);
+    expect(attempts).toBe(2);
+  });
 });

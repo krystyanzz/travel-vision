@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { METRO_AREAS } from "../../airportsDb";
+import { runtimeCacheDir } from "../../runtimePaths";
 import { SourceUnavailableError, type FareObservation, type Robot, type RobotContext, type RobotOutput } from "../types";
 import type { Cabin } from "../../types";
 
@@ -75,7 +76,7 @@ export function parseSerpGoogle(body: SerpResponse, observedAt: string): FareObs
   });
 }
 
-const cacheDir = () => path.join(process.cwd(), ".cache", "serpapi");
+const cacheDir = () => runtimeCacheDir("serpapi");
 export const serpCacheDir = cacheDir;
 const today = () => new Date().toISOString().slice(0, 10);
 

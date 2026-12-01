@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { runtimeCacheDir } from "../runtimePaths";
 import { programStatuses, robotStatuses } from "./registry";
 import { defaultStore, type Store } from "./store";
 import type { Availability } from "./types";
@@ -88,7 +89,7 @@ export function opportunityKeys(store: Store, now = Date.now()): Set<string> {
 export function quotaUsage() {
   let airlabs: { day: string; calls: number; remaining: number | null } | null = null;
   try {
-    airlabs = JSON.parse(readFileSync(path.join(process.cwd(), ".cache", "airlabs", "budget.json"), "utf8"));
+    airlabs = JSON.parse(readFileSync(path.join(runtimeCacheDir("airlabs"), "budget.json"), "utf8"));
   } catch {}
   return [
     {

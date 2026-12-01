@@ -1,6 +1,6 @@
-import path from "node:path";
 import { airport, type AirportInfo } from "../airportsDb";
 import { SlidingWindowQuota } from "../providers/quota";
+import { runtimeCacheDir } from "../runtimePaths";
 import { aggregateDestinations, oneStopDestinations, type Destination } from "./aggregate";
 import { createAirlabsProvider } from "./airlabs";
 import type { RoutesProvider } from "./types";
@@ -18,7 +18,7 @@ export function routesProvider(): RoutesProvider | null {
     provider = key
       ? createAirlabsProvider({
           apiKey: key,
-          cacheDir: path.join(process.cwd(), ".cache", "airlabs"),
+          cacheDir: runtimeCacheDir("airlabs"),
           pageSize: Number(process.env.AIRLABS_PAGE_SIZE ?? 50),
           maxCalls: Number(process.env.AIRLABS_MAX_CALLS ?? 30),
           candidateAirlines: CANDIDATE_AIRLINES,

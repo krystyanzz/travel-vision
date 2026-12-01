@@ -2409,11 +2409,11 @@
   }
 }
 .flex-months label,
-.flex-range label,
+.flex-stepper-field > label,
 .flex-teto {
   display: grid;
   gap: 4px;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   color: var(--text-muted);
 }
 .chip-row {
@@ -2443,14 +2443,92 @@
   color: var(--active-text);
   font-weight: 600;
 }
-.flex-range {
+.flex-steppers {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+  margin-top: var(--space-1);
 }
-.flex-range input[type="range"] {
-  accent-color: var(--accent);
-  width: 100%;
+@media (max-width: 480px) {
+  .flex-steppers {
+    grid-template-columns: 1fr;
+  }
+}
+.flex-stepper-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.day-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: stretch;
+  min-height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--glass-veil);
+  overflow: hidden;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.day-stepper:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.day-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 600 1.25rem/1 var(--font-display);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.day-stepper-btn:first-child {
+  border-right: 1px solid var(--border);
+}
+.day-stepper-btn:last-child {
+  border-left: 1px solid var(--border);
+}
+.day-stepper-btn:hover:not(:disabled) {
+  background: var(--glass-selected);
+  color: var(--accent);
+}
+.day-stepper-btn:active:not(:disabled) {
+  background: var(--glass-hover);
+}
+.day-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.day-stepper-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  min-width: 0;
+}
+.day-stepper-input {
+  width: 2.5ch;
+  min-width: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  font: 600 16px/1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  padding: 0;
+}
+.day-stepper-unit {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  user-select: none;
 }
 .flex-more summary {
   cursor: pointer;

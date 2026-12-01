@@ -11,7 +11,7 @@ import { brl } from "@/components/format";
 import { RouteLoader } from "@/components/RouteLoader";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
-import { emptyWindowHint, isInitialFlexLoading, type CollectState } from "./feriasStatus";
+import { clampDayRange, emptyWindowHint, isInitialFlexLoading, mergeFlexResults, type CollectState } from "./feriasStatus";
 import type { FlexDay, FlexMonth, FlexResult, FlexWindow } from "@/core/flex/engine";
 import { airlineName } from "@/core/partners/partners";
 
@@ -148,11 +148,8 @@ export function FeriasClient() {
         requestCollect(collectQs).then(async (up) => ({
           up,
           fresh:
-            collectQs === query.qs && up.result
-              ? up.result
-              : up.refreshed
-                ? await fetchResult(query.qs)
-                : null,
+            up.result ??
+            (up.refreshed ? await fetchResult(query.qs) : null),
         })),
       );
       if (out.status === "stale") return;
@@ -163,7 +160,12 @@ export function FeriasClient() {
         return;
       }
       const { up, fresh } = out.value;
-      if (fresh) setResult({ query, data: fresh });
+      if (fresh) {
+        setResult((prev) => ({
+          query,
+          data: mergeFlexResults(prev && prev.query === query ? prev.data : null, fresh),
+        }));
+      }
       // "atualizada há poucos minutos" é a proteção contra consultas repetidas, não um problema para o usuário
       const quiet = up.refreshed || (fresh && fresh.windows.length > 0) || /poucos minutos/.test(up.message ?? "");
       setCollecting(quiet ? null : { state: "done", message: up.message ?? "As fontes não encontraram preço novo agora.", retry });
@@ -220,7 +222,7 @@ export function FeriasClient() {
   function queryMonth(month: string) {
     if (!result) return;
     const shown = result.query;
-    void collect(shown, `Consultando ${monthName(month, "long")}…`, toQuery(shown.params, { fromMonth: month, toMonth: month }));
+    void collect(shown, `Consultando ${monthName(month, "long")}…`, `${shown.qs}&mes=${encodeURIComponent(month)}`);
   }
 
   const months = useMemo(() => Array.from({ length: 13 }, (_, i) => monthAdd(thisMonth(), i)), []);
@@ -288,21 +290,19 @@ export function FeriasClient() {
               </button>
             ))}
           </div>
-          <div className="flex-range">
-            <label>
-              Mínimo
-              <input type="range" min={1} max={45} value={form.minDays} onChange={(e) => {
-                const v = Number(e.target.value);
-                setForm({ ...form, minDays: v, maxDays: Math.max(v, form.maxDays) });
-              }} />
-            </label>
-            <label>
-              Máximo
-              <input type="range" min={1} max={45} value={form.maxDays} onChange={(e) => {
-                const v = Number(e.target.value);
-                setForm({ ...form, maxDays: v, minDays: Math.min(v, form.minDays) });
-              }} />
-            </label>
+          <div className="flex-steppers">
+            <DayStepper
+              id="ferias-min-days"
+              label="Mínimo de dias"
+              value={form.minDays}
+              onChange={(next) => setForm((f) => ({ ...f, ...clampDayRange(f, "min", next) }))}
+            />
+            <DayStepper
+              id="ferias-max-days"
+              label="Máximo de dias"
+              value={form.maxDays}
+              onChange={(next) => setForm((f) => ({ ...f, ...clampDayRange(f, "max", next) }))}
+            />
           </div>
         </fieldset>
 
@@ -414,6 +414,102 @@ export function FeriasClient() {
         )
       )}
     </>
+  );
+}
+
+function DayStepper({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [focused, value]);
+
+  function commit(raw: string) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed)) {
+      onChange(parsed);
+      setDraft(String(Math.max(1, Math.min(45, parsed))));
+    } else {
+      setDraft(String(value));
+    }
+  }
+
+  return (
+    <div className="flex-stepper-field">
+      <label htmlFor={id}>{label}</label>
+      <div className="day-stepper">
+        <button
+          type="button"
+          className="day-stepper-btn"
+          aria-label={`Diminuir ${label.toLowerCase()}`}
+          disabled={value <= 1}
+          onClick={() => onChange(value - 1)}
+        >
+          −
+        </button>
+        <div className="day-stepper-value">
+          <input
+            id={id}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            className="day-stepper-input"
+            aria-label={label}
+            value={focused ? draft : String(value)}
+            onFocus={() => {
+              setFocused(true);
+              setDraft(String(value));
+            }}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
+              setDraft(digits);
+              if (digits) {
+                const parsed = Number.parseInt(digits, 10);
+                if (parsed >= 1 && parsed <= 45) onChange(parsed);
+              }
+            }}
+            onBlur={() => {
+              setFocused(false);
+              commit(draft);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                onChange(value + 1);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                onChange(value - 1);
+              } else if (e.key === "Enter") {
+                commit(draft);
+              }
+            }}
+          />
+          <span className="day-stepper-unit" aria-hidden>
+            {value === 1 ? "dia" : "dias"}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="day-stepper-btn"
+          aria-label={`Aumentar ${label.toLowerCase()}`}
+          disabled={value >= 45}
+          onClick={() => onChange(value + 1)}
+        >
+          +
+        </button>
+      </div>
+    </div>
   );
 }
 

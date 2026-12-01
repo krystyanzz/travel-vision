@@ -183,11 +183,17 @@ export async function refreshRoute(robots: Robot[], store: Store, q: RouteReques
   if (last && now().getTime() - Date.parse(last) < REFRESH_EVERY_MS) {
     return { refreshed: false, message: "Esta rota foi atualizada há poucos minutos.", reports: [] };
   }
-  store.markRefresh(key, now().toISOString());
-  const reports: RunReport[] = [];
-  for (const r of eligible) {
-    reports.push(await runRobot(r, store, { now, job: (ctx) => r.collectRoute!(q, ctx), label: `sob demanda ${q.origin}-${q.destination}`, timeoutMs: 60_000 }));
-  }
+  const reports = await Promise.all(
+    eligible.map((r) =>
+      runRobot(r, store, {
+        now,
+        job: (ctx) => r.collectRoute!(q, ctx),
+        label: `sob demanda ${q.origin}-${q.destination}`,
+        timeoutMs: 50_000,
+      }),
+    ),
+  );
   const ok = reports.some((r) => r.status === "ok" || r.status === "partial");
+  if (ok) store.markRefresh(key, now().toISOString());
   return { refreshed: ok, message: ok ? "Resultados atualizados." : "As fontes não responderam agora.", reports };
 }
