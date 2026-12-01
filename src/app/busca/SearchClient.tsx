@@ -817,10 +817,10 @@ export function SearchClient() {
   );
 }
 
-/** Dinheiro e programas com fonte aparecem um a um; os sem fonte viram uma linha só, com detalhes ao clicar. */
+/** Exibe apenas modalidades com fonte ativa (dinheiro e programas de milhas conectados). */
 function ModalitySummary({ modalities, confirmingCash = false }: { modalities: Modality[]; confirmingCash?: boolean }) {
   const shown = modalities.filter((m) => m.kind === "cash" || m.status !== "sem_fonte");
-  const off = modalities.filter((m) => m.kind === "award" && m.status === "sem_fonte");
+  if (!shown.length) return null;
   return (
     <div className="modality-summary">
       <ul className="modality-list">
@@ -833,25 +833,7 @@ function ModalitySummary({ modalities, confirmingCash = false }: { modalities: M
             </li>
           );
         })}
-        {off.length > 0 && (
-          <li className="modality is-off">
-            <span className="modality-name">Milhas</span>
-            <span className="modality-status">Preço ao vivo ainda não disponível ({off.length} programas)</span>
-          </li>
-        )}
       </ul>
-      {off.length > 0 && (
-        <details className="modality-details">
-          <summary>Por que ainda não aparecem preços em milhas?</summary>
-          <ul>
-            {off.map((m) => (
-              <li key={m.id}>
-                <strong>{m.label}:</strong> {m.detail}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
   );
 }
