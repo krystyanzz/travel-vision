@@ -82,7 +82,7 @@ describe("Férias flexíveis: motor de janelas", () => {
 
 describe("Férias flexíveis: fontes, pedido e carregamento", () => {
   it("Google Explore: lê a janela e as opções (formato real da Fase 0)", async () => {
-    const { parseExplore, exploreDuration, exploreMonths } = await import("../robots/robots/serpapiExplore");
+    const { parseExplore, exploreDuration, exploreMonths, exploreAirportId } = await import("../robots/robots/serpapiExplore");
     const rows = parseExplore(
       { start_date: "2027-03-04", end_date: "2027-03-18", google_flights_link: "https://www.google.com/travel/flights?x",
         flights: [{ departure_airport: { id: "GRU" }, arrival_airport: { id: "MAD" }, duration: 1095, price: 3972, number_of_stops: 1, airline: "Avianca", airline_code: "AV" }] },
@@ -93,6 +93,9 @@ describe("Férias flexíveis: fontes, pedido e carregamento", () => {
     expect(exploreDuration(6, 9)).toBe(2);
     expect(exploreDuration(2, 4)).toBe(1);
     expect(exploreMonths(["2026-11", "2027-03", "2027-04", "2027-05"], new Date("2026-11-05T12:00:00Z"))).toEqual(["2026-11", "2027-03", "2027-04"]);
+    expect(exploreAirportId("LON")).toBe("LHR");
+    expect(exploreAirportId("SAO")).toBe("GRU");
+    expect(exploreAirportId("gru")).toBe("GRU");
   });
 
   it("Aviasales: calendário do ano e últimas ida e volta viram tarifas de bilhete único", async () => {

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { serpAirportIds, serpCacheDir, serpReserve } from "./serpapiGoogle";
+import { METRO_AREAS } from "../../airportsDb";
+import { serpCacheDir, serpReserve } from "./serpapiGoogle";
 import { SourceUnavailableError, type FareObservation, type Robot, type RobotContext, type RobotOutput } from "../types";
 
 // Google Travel Explore pela SerpAPI: para uma rota, um mês e uma duração
@@ -27,6 +28,12 @@ export interface ExploreResponse {
   flights?: ExploreFlight[];
   google_flights_link?: string;
   error?: string;
+}
+
+/** O engine google_travel_explore aceita apenas um código IATA de 3 letras (ou kgmid), nunca listas separadas por vírgula. */
+export function exploreAirportId(code: string): string {
+  const upper = code.trim().toUpperCase();
+  return METRO_AREAS[upper]?.airports[0] ?? upper;
 }
 
 /** Duração do Google mais próxima da faixa pedida: 1 = fim de semana, 2 = 1 semana, 3 = 2 semanas. */
@@ -104,8 +111,8 @@ async function collect(origin: string, destination: string, months: string[], du
       }
       const qs = new URLSearchParams({
         engine: "google_travel_explore",
-        departure_id: serpAirportIds(origin),
-        arrival_id: serpAirportIds(destination),
+        departure_id: exploreAirportId(origin),
+        arrival_id: exploreAirportId(destination),
         travel_duration: String(duration),
         month: String(Number(month.slice(5, 7))),
         currency: "BRL",
@@ -211,7 +218,7 @@ export async function exploreAnywhere(origin: string, month: number, duration: 1
   if (!body) {
     if (!(await serpReserve())) return { options: [], observedAt, status: "limite" };
     try {
-      const qs = new URLSearchParams({ engine: "google_travel_explore", departure_id: serpAirportIds(origin), travel_duration: String(duration), month: String(month), currency: "BRL", hl: "pt-br", gl: "br", api_key: key });
+      const qs = new URLSearchParams({ engine: "google_travel_explore", departure_id: exploreAirportId(origin), travel_duration: String(duration), month: String(month), currency: "BRL", hl: "pt-br", gl: "br", api_key: key });
       const res = await fetch(`${API}?${qs}`);
       if (!res.ok) return { options: [], observedAt, status: res.status === 429 ? "limite" : "erro" };
       body = (await res.json()) as { destinations?: ExploreDestination[] };
