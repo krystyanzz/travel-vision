@@ -36,6 +36,13 @@
       "skillPath": ".claude/skills/design-system/SKILL.md",
       "computedHash": "9efdc106c73d8d298b5a90d55c56995840a37f754fb9d498d14e6562bdaadc23"
     },
+    "impeccable": {
+      "source": "pbakaus/impeccable",
+      "commit": "d0a9235405a0e7878f6dc674679806d580fd5d8e",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "computedHash": "234be67eac266e5641ca94c04a1e13a8bc8d811ae6913db63a899cac5fc7fd41"
+    },
     "requesting-code-review": {
       "source": "obra/superpowers",
       "commit": "22f0b463e7a5e579904dd6211a520321035526f7",

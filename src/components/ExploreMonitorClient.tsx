@@ -1514,20 +1514,30 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
   const item = g.bestItem;
   const ref = g.referenceSweetSpot;
   const premiumRef = g.premiumSweetSpot;
+  const [showAllAwards, setShowAllAwards] = useState(false);
+  const extraAwards = g.byProgram.length - 1;
+
   return <article id={"dest-" + g.destination} className="xp-card" data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
     <header><div><small>{g.country}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
     <p className="xp-itinerary">{CABIN_LABELS[item.cabin]} · {stopsLabel(item.stops)} · {formatShortDate(item.departDate)}</p>
-    {g.byProgram.map(award => {
+    {g.byProgram.map((award, index) => {
       const equivalent = awardEquivalent(award, pointCost);
-      return <button className="xp-award" key={award.id} onClick={() => onOpen(award)}>
+      const mobileAvailability = award.isSynthetic || award.availability === "mock"
+        ? "Resgate simulado"
+        : award.availability === "historical"
+          ? "Registro histórico"
+          : "Resgate a confirmar";
+      const confirmed = !award.isSynthetic && award.availability === "confirmed";
+      return <button className={`xp-award${index > 0 && !showAllAwards ? " xp-award-collapsed" : ""}`} key={award.id} onClick={() => onOpen(award)}>
         <span>{award.programName ?? award.program} · {award.origin} · {CABIN_LABELS[award.cabin]} · {formatShortDate(award.departDate)}</span>
         <div className="xp-award-headline">
           <strong>{formatCompactMiles(award.pricing.miles)} {equivalent?.taxesKnown ? "+ " + formatBrl(award.pricing.taxesBrl,true) : "+ taxas a confirmar"}</strong>
-          <span className="xp-award-status">Resgate disponível</span>
+          <span className={`xp-award-status${confirmed ? "" : " xp-desktop-label"}`}>Resgate disponível</span>
+          {!confirmed && <span className="xp-award-status xp-mobile-label">{mobileAvailability}</span>}
         </div>
-        {equivalent?.totalBrl != null && <span>≈ {formatBrl(equivalent.totalBrl,true)}</span>}
-        {award.pricing.cashReferenceBrl != null && <span>Em dinheiro {formatBrl(award.pricing.cashReferenceBrl,true)}</span>}
-        {equivalent?.savingsBrl != null && equivalent.savingsBrl > 0 && <span>Economiza {formatBrl(equivalent.savingsBrl,true)}</span>}
+        {equivalent?.totalBrl != null && <span className="xp-award-calculation">≈ {formatBrl(equivalent.totalBrl,true)}</span>}
+        {award.pricing.cashReferenceBrl != null && <span className="xp-award-cash-reference">Em dinheiro {formatBrl(award.pricing.cashReferenceBrl,true)}</span>}
+        {equivalent?.savingsBrl != null && equivalent.savingsBrl > 0 && <span className="xp-award-calculation">Economiza {formatBrl(equivalent.savingsBrl,true)}</span>}
       </button>;
     })}
     {g.bestCash && <div className="xp-fare"><small>Em dinheiro</small><strong>{formatBrl(g.bestCash.pricing.cashBrl,true)}</strong>
@@ -1549,6 +1559,14 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
       </button>
     )}
     <footer><span>{g.datesCount} {g.datesCount === 1 ? "data disponível" : "datas disponíveis"}</span>
-      <button onClick={() => onOpen(item)}>Ver detalhes e comparar →</button></footer>
+      {extraAwards > 0 && (
+        <button type="button" className="xp-more-awards" aria-expanded={showAllAwards} onClick={() => setShowAllAwards(!showAllAwards)}>
+          {showAllAwards ? "Recolher opções" : `+${extraAwards} em milhas`}
+        </button>
+      )}
+      <button type="button" onClick={() => onOpen(item)}>
+        <span className="xp-desktop-label">Ver detalhes e comparar →</span>
+        <span className="xp-mobile-label">Ver detalhes →</span>
+      </button></footer>
   </article>;
 }

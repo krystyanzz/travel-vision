@@ -3264,7 +3264,7 @@ input.place-input { padding-right: 48px; font-size: var(--input-font); }
 }
 
 @media (max-width: 959px) {
-  .hero-backdrop :is(.hero-media,.hero-hud-rail,.hero-grade) { display: none; }
+  .hero-hud-rail { display: none; }
 }
 
 /* ---------- Home: Ofertas de hoje ---------- */
@@ -4375,4 +4375,266 @@ a.today-deals-card:focus-visible {
     justify-content: flex-start;
     flex-wrap: wrap;
   }
+}
+
+/* The still has its own space above the form, independent of the open search mode. */
+@media (max-width: 959px) {
+  .hero {
+    --hero-photo-height: clamp(365px, 47svh, 455px);
+    --hero-sky: #080f1b;
+    --hero-photo-fade: var(--bg);
+    padding: calc(var(--header-h) + 20px) 0 22px;
+  }
+  .hero-backdrop {
+    height: var(--hero-photo-height);
+    background: var(--hero-sky);
+    mask-image: none;
+  }
+  .hero-media {
+    inset: 34px 0 0;
+    --hero-focus: 67% center;
+  }
+  .hero-still {
+    filter: none;
+    will-change: auto;
+  }
+  .hero-grade {
+    background: linear-gradient(180deg, var(--hero-sky) 8%, rgb(8 15 27 / .94) 28%, rgb(8 15 27 / .82) 51%, transparent 70%, transparent 84%, var(--hero-photo-fade) 100%);
+  }
+  .hero-grade::after,
+  .hero-horizon,
+  .hero .hero-kicker { display: none; }
+  .hero .hero-copy { max-width: 620px; }
+  .hero h1 {
+    margin-bottom: 9px;
+    color: #fff;
+    text-shadow: none;
+    font-size: clamp(2.3rem, 10.5vw, 3.7rem);
+    line-height: 1.02;
+    letter-spacing: -.04em;
+    text-wrap: initial;
+  }
+  .hero h1 .accent-text,
+  :root[data-theme="light"] .hero h1 .accent-text {
+    display: block;
+    white-space: normal;
+    background: none;
+    color: #a9dfff;
+  }
+  .hero .lead {
+    color: #e1eaf5;
+    font-size: .96875rem;
+    line-height: 1.45;
+    margin-bottom: 0;
+  }
+  .hero :is(h1, .lead, .assistant, .hero-form) { animation: none; }
+  .hero .home-search-switcher {
+    width: min(100%, 620px);
+    margin-top: max(112px, calc(var(--hero-photo-height) - var(--header-h) - 176px));
+    padding: 12px;
+    gap: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--search-glass);
+    backdrop-filter: blur(12px);
+  }
+  .hero .home-search-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: stretch;
+    width: auto;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--surface-subtle);
+    backdrop-filter: none;
+  }
+  .hero .home-search-tab {
+    min-height: 44px;
+    padding-inline: 6px;
+    border-radius: 9px;
+    font-size: .875rem;
+  }
+  .hero .home-search-tab.is-active,
+  :root[data-theme="light"] .hero .home-search-tab.is-active {
+    background: var(--surface);
+    box-shadow: 0 1px 4px rgb(0 0 0 / .14);
+    color: var(--active-route);
+  }
+  .hero .assistant .origin-picker { margin: 0; }
+  .hero .origin-picker-field { min-width: 0; width: 100%; max-width: none; }
+  .hero .origin-picker .place-field > label { font-size: .8125rem; }
+  .hero .origin-picker .place-input,
+  .hero .assistant .assistant-input {
+    width: 100%;
+    height: 46px;
+    border-radius: 10px;
+    background: var(--surface);
+    font-size: 16px;
+  }
+  .hero .assistant .assistant-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .hero .assistant-icon { display: none; }
+  .hero .assistant .assistant-input {
+    min-width: 0;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+  }
+  .hero .assistant .assistant-bar .btn {
+    min-height: 46px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: .875rem;
+  }
+  .hero .quick-search {
+    padding: 2px 0 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  :is(.hero .quick-search, .search-page .search-form-v3) :is(.date-main, .trip-type button) { min-height: 44px; }
+  .hero .assistant .btn-primary:disabled {
+    opacity: 1;
+    color: var(--text-muted);
+    background: var(--surface-subtle);
+    border-color: var(--border-strong);
+    box-shadow: none;
+  }
+  .hero .assistant-examples {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .hero .assistant-examples .chip {
+    flex: 0 0 auto;
+    min-height: 44px;
+    font-size: .8125rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .today-deals { padding-top: 18px; }
+  .today-deals-head { align-items: end; gap: 4px 12px; }
+  .today-deals-all { display: inline-flex; align-items: center; min-height: 44px; font-size: .8125rem; }
+  .today-deals-grid { gap: 8px; }
+  .today-deals-card { border-radius: 12px; }
+  .home-breakeven-section {
+    background: var(--surface-subtle);
+    border-block: 1px solid var(--border);
+  }
+  .home-breakeven { gap: 18px; }
+  .home-breakeven-actions { gap: 8px; }
+  .home-breakeven-card { padding: 14px; }
+  .home-breakeven-facts dt,
+  .home-breakeven-codes,
+  .home-breakeven-pill,
+  .home-breakeven-preset,
+  .home-breakeven-result-kicker { font-size: .8125rem; }
+  .home-breakeven-preset,
+  .home-breakeven-slider { min-height: 44px; }
+  .features { gap: 0; }
+  .features .feature {
+    padding: 16px 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .features .feature-cta { margin-top: 6px; }
+  .hubs { gap: 12px; }
+  .hub-list { gap: 8px; }
+  .hub-link { min-height: 54px; padding-inline: 12px; }
+  .hub-cta { font-size: .8125rem; }
+
+  .search-mobile-summary { padding: 8px 12px; }
+  .search-mobile-summary-copy span { font-size: .8125rem; }
+  .search-page:has(.search-mobile-summary) .page-bar-sub { display: none; }
+  .results-head-top { gap: 6px; }
+  .search-page :is(.results-head .btn, .search-mobile-summary .btn, .search-mobile-filters-bar .btn, .trip-actions .btn) { min-height: 44px; }
+  .search-page .results-head .modality { padding-block: 6px; }
+  .search-page .results-head .modality-status,
+  .search-page :is(.trip-card .badge, .carrier-mark, .leg-line span, .calendar-dow, .calendar-legend .badge) {
+    font-size: .8125rem;
+  }
+  .trip-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .trip-main { gap: 8px; }
+  .trip-price {
+    min-width: 0;
+    padding: 10px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    justify-items: start;
+    text-align: left;
+  }
+  .trip-price .price { font-size: 1.45rem; }
+  .trip-actions { justify-content: flex-start; }
+  .trip-card :is(.trip-leg-label, .price-note) { font-size: .8125rem; }
+  .trip-price-details summary { min-height: 44px; }
+  .search-mobile-sheet-actions {
+    position: sticky;
+    bottom: -4px;
+    padding-bottom: 4px;
+    background: var(--surface);
+  }
+  .search-mobile-sheet-actions .btn { width: 100%; }
+  #mobile-search-filters .filters label:has(input:is([type="checkbox"], [type="radio"])) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .wallet-page .form-grid,
+  .simulator-page .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+  .wallet-page .form-grid > :is(:first-child, .btn, p) { grid-column: 1 / -1; }
+  .wallet-page .form-grid > .field:has(#w-cost) { grid-column: 1 / -1; }
+  .wallet-page .form-grid > .btn { width: 100%; }
+  .wallet-page .table-wrap {
+    /* Keep the visually hidden table header inside the scroll container at 360px. */
+    position: relative;
+  }
+  :is(.wallet-page, .simulator-page) :is(.field, .ui-select-trigger) { min-width: 0; }
+  /* The shared select sets an inline minimum for the desktop grid. */
+  .simulator-page .ui-select { min-width: 0 !important; }
+  :is(.wallet-page, .simulator-page) .ui-select-option { min-height: 44px; }
+  .wallet-page .wallet-consent-note { font-size: .8125rem; }
+  .simulator-page .result-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 16px;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--surface-subtle);
+    gap: 12px;
+  }
+  .simulator-page .result-row .label { font-size: .8125rem; }
+  .simulator-page .badge { font-size: .8125rem; }
+  .simulator-page .result-row .stat { font-size: 1.25rem; }
+  .simulator-page .sim-save-milheiro { grid-column: 1 / -1; }
+  .simulator-page .sim-save-milheiro .btn {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+  .mobile-sheet.tv-tg-sheet {
+    width: min(100%, 540px);
+    margin: auto auto 0;
+    inset: auto 0 0;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .tv-tg-sheet .tv-tg-body { gap: 12px; padding: 8px 2px 16px; }
+  .tv-tg-sheet :is(.tv-tg-note, .tv-tg-chat-label, .tv-tg-sub, .tv-tg-bot-pill) { font-size: .8125rem; }
+  :root[data-theme="light"] .tv-tg-sheet .tv-tg-cta:not(:disabled) { background: var(--btn-primary-bg); }
 }

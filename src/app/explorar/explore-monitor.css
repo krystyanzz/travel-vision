@@ -1691,7 +1691,7 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .xp-card[data-active="true"] { border-color:var(--xp-accent); }
 .xp-card header,.xp-card footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .xp-card h2,.xp-empty h2 { margin:2px 0; line-height:1.15; font-size:1.55rem; }
-.xp-card small,.xp-itinerary,.xp-card footer span,.xp-fare span,.xp-award span { color:var(--text-muted); font-size:.8rem; }
+.xp-card small,.xp-itinerary,.xp-card footer > span,.xp-fare span,.xp-award span { color:var(--text-muted); font-size:.8rem; }
 .xp-route,.xp-ref { font-size:.76rem; border:1px solid var(--border); border-radius:8px; padding:5px 8px; }
 .xp-route,.xp-fare strong,.xp-pin,.xp-award strong { font-family:var(--font-mono),monospace; }
 .xp-fare,.xp-card .xp-award { display:grid; gap:3px; text-align:left; padding:10px 0; }
@@ -1972,10 +1972,41 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
   margin: 2px 0 0;
 }
 
+.xp-card :is(.xp-mobile-label, .xp-more-awards),
+.tv-drawer-mobile-source { display: none; }
+
+@media (max-width: 959px) {
+  .xp-card .xp-desktop-label { display: none; }
+  .xp-card .xp-mobile-label { display: inline-flex; }
+  .tv-drawer-mobile-source { display: inline; }
+}
+
 @media (max-width: 768px) {
+  .tv-dev-corner { display: none; }
+  .tv-explore-shell .page-bar-left { gap: 6px 12px; }
+  .xp-mobile-bar {
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface-subtle);
+  }
+  .xp-mobile-bar .btn,
+  .xp-mobile-bar .tv-filter-trigger {
+    padding-inline: 10px;
+    border-radius: 9px;
+    background: var(--surface);
+    font-size: .875rem;
+  }
+  .xp-mobile-bar .xp-mobile-map-btn { margin-inline-start: auto; }
+  .xp-mobile-bar .xp-mobile-filter-btn.is-active {
+    background: var(--accent-soft);
+  }
+  .xp-filter-count { font-size: .8125rem; }
+  .xp-destinations { gap: 9px; }
   .xp-card,
   .xp-empty {
-    padding: 16px;
+    padding: 12px 14px 4px;
   }
   .xp-card h2,
   .xp-empty h2 {
@@ -1987,7 +2018,7 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
   }
   .xp-card small,
   .xp-itinerary,
-  .xp-card footer span,
+  .xp-card footer > span,
   .xp-fare span,
   .xp-award span,
   .xp-route,
@@ -2006,8 +2037,97 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
     font-size: 0.875rem;
     white-space: nowrap;
   }
+  .xp-card header small { font-size: .8125rem; }
+  .xp-card h2 { margin-block: 2px; }
+  .xp-itinerary { margin: 4px 0 8px; }
+  .xp-card:has(.xp-award) .xp-itinerary { display: none; }
+  .xp-card:has(.xp-award) header { padding-bottom: 6px; }
+  .xp-card .xp-award,
+  .xp-card .xp-fare {
+    width: 100%;
+    padding: 6px 0;
+    border-top: 1px solid var(--border);
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+  .xp-card .xp-award-headline { gap: 4px 8px; }
+  .xp-card .xp-award-headline strong { font-size: 1.25rem; line-height: 1.2; }
+  .xp-card .xp-award-status {
+    padding: 0 5px;
+    border-radius: 5px;
+    color: var(--active-route);
+  }
+  .xp-card .xp-fare {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 8px;
+  }
+  .xp-card .xp-fare > span { grid-column: 1 / -1; }
+  .xp-card:has(.xp-fare) .xp-award-cash-reference { display: none; }
+  .xp-card :is(.xp-award-collapsed, .xp-award-calculation) {
+    display: none;
+  }
+  .xp-card .xp-more-awards {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    color: var(--xp-accent);
+    font-size: .8125rem;
+    font-weight: 600;
+  }
+  .xp-card footer { margin-top: 4px; }
+  .xp-card footer:has(.xp-more-awards) > span { display: none; }
+  .xp-card footer button { padding: 0; }
+
+  .tv-drawer-backdrop {
+    align-items: end;
+    justify-content: center;
+    backdrop-filter: none;
+  }
+  .tv-drawer {
+    width: min(100%, 540px);
+    height: auto;
+    max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top) - 12px));
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+    overflow: hidden;
+  }
+  .tv-drawer-head {
+    flex-shrink: 0;
+    align-items: center;
+    padding: 10px 14px;
+  }
+  .tv-drawer-title { flex-wrap: wrap; row-gap: 0; }
+  .tv-drawer-close { width: 44px; min-height: 44px; }
+  .tv-drawer-body {
+    min-height: 0;
+    padding: 12px 14px max(16px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .tv-drawer-card { flex-shrink: 0; }
+  .tv-drawer :is(.tv-sim-label, .tv-breakeven-ref-meta, .tv-breakeven-note, .tv-history-stats, .tv-drawer-sub) {
+    font-size: .8125rem;
+  }
+  .tv-explore-shell :is(
+    .tv-ref-count, .tv-ref-label, .tv-ref-intro, .tv-cabin-badge, .tv-program-tag,
+    .tv-ref-pricing, .tv-ref-codes, .tv-taxes-sub, .tv-ref-cost, .tv-ref-highlight,
+    .tv-ref-transfer, .tv-ref-link, .tv-origin-hint, .xp-pin
+  ),
+  .tv-mobile-sheet-filters :is(.tv-pop-title, .tv-pop-seg button) { font-size: .8125rem; }
+  .tv-drawer .tv-breakeven-ref-link { min-height: 44px; line-height: 1.25; font-size: .8125rem; }
+  .tv-drawer .tv-sparkline { height: 80px; }
+  .tv-drawer :is(.tv-range, .tv-ref-link, .tv-pop-chip, summary, .btn) { min-height: 44px; }
+  .tv-mobile-sheet-actions .btn { flex: 1; }
+  #mobile-explore-filters .tv-mobile-sheet-actions {
+    position: sticky;
+    bottom: -4px;
+    padding-bottom: 4px;
+    background: var(--surface);
+  }
   .mobile-sheet .tv-pop-chip {
     padding: 0 14px;
     font-size: 0.875rem;
+    min-height: 44px;
   }
 }

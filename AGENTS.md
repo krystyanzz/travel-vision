@@ -14,8 +14,8 @@ Leia [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) antes de iniciar qualquer 
 |---|---|---|---|
 | **Banco de Dados & Backend** *(PostgreSQL, migrations, pools, provider adapters, motor CPM, scheduler)* | `feat/monitoring-engine` | `supabase-postgres-best-practices`<br/>`flight-providers-compliance`<br/>`flight-cpm-engine`<br/>`test-driven-development` | `systematic-debugging` |
 | **Bot Telegram & Alertas** *(grammY, webhook/polling, parser NL structured output, deduplicação, rich cards)* | `feat/telegram-bot` | `telegram-bot-builder`<br/>`tg-rich-messages`<br/>`tg-markdown-to-rich`<br/>`flight-cpm-engine`<br/>`test-driven-development` | `tg-rich-streaming` *(se streaming LLM)*<br/>`supabase-postgres-best-practices` *(se escrever queries SQL)* |
-| **Frontend / UI & Explorar** *(Next.js App Router, React 19, busca multi-IATA, badges de veredito/score, mapa/calendário)* | `feat/ui-explore-upgrade` | `vercel-react-best-practices`<br/>`vercel-composition-patterns`<br/>`ui-styling`<br/>`ui-ux-pro-max`<br/>`design-system`<br/>`web-design-guidelines` | `brand`, `design`, `banner-design`, `slides` *(apenas se gerar ativos visuais/marca)* |
-| **QA, Debugging & Code Review** *(verificação final, testes E2E, investigação de bugs, PR review)* | Todas as branches | `verification-before-completion`<br/>`requesting-code-review`<br/>`systematic-debugging` | `agent-browser` *(para QA visual e testes interativos no navegador)* |
+| **Frontend / UI & Explorar** *(Next.js App Router, React 19, busca multi-IATA, mapa/calendário, mobile/desktop)* | `main` / `feat/ui-explore-upgrade` | `impeccable`<br/>`web-design-guidelines`<br/>`vercel-react-best-practices`<br/>`vercel-composition-patterns`<br/>`ui-styling`<br/>`ui-ux-pro-max`<br/>`design-system` | `brand`, `design`, `banner-design`, `slides` *(apenas se gerar ativos visuais/marca)* |
+| **QA, Debugging & Code Review** *(verificação final, testes E2E Playwright, investigação de bugs, PR review)* | Todas as branches | `verification-before-completion`<br/>`webapp-testing`<br/>`requesting-code-review`<br/>`systematic-debugging` | `agent-browser` *(para QA visual e testes interativos no navegador)* |
 
 ---
 
@@ -43,12 +43,12 @@ Leia [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) antes de iniciar qualquer 
 npm install                   # instala dependências
 npm run typecheck             # tsc --noEmit (obrigatório antes de PR)
 npm test                      # vitest run (obrigatório antes de PR)
-npm run build                 # valida build de produção Next.js
+npm run build                 # valida build de produção Next.js (use NEXT_DIST_DIR=.cache/next-verify e limpe + restaure tsconfig.json para não sujar o repo)
 npm run dev                   # servidor local em http://localhost:3000
 npm run robots -- --status    # status dos robôs v1 (legado SQLite)
 ```
 
-*(Scripts previstos na v2: `db:migrate` e `worker:scheduler` em `feat/monitoring-engine`; `bot:dev` em `feat/telegram-bot`.)*
+*(Scripts v2 já disponíveis em `main`: `db:migrate`, `worker:scheduler` e `bot:dev`.)*
 
 ---
 
@@ -60,9 +60,13 @@ travel-vision/
 ├── .agents/skills/                  # Skills customizadas e de stack
 │   ├── flight-cpm-engine/           # Fórmula CPM, benchmarks e Deal Score 0..100
 │   ├── flight-providers-compliance/ # BaseAwardProvider, BaseCashProvider, Mock, LGPD/ToS
-│   └── ...                          # supabase-postgres-best-practices, telegram-*, vercel-*, etc.
+│   ├── impeccable/                  # Direção de design, polish, craft-floor e adaptação mobile/desktop
+│   ├── webapp-testing/              # QA E2E visual e funcional com Playwright em Python
+│   └── ...                          # supabase-postgres-best-practices, telegram-*, vercel-*, web-design-guidelines, etc.
 ├── docs/
 │   ├── ARCHITECTURE.md              # Arquitetura v2, Schema SQL PG e Contratos API
+│   ├── AUDITORIA-E-BENCHMARKING.md  # Auditoria técnica, plano de parcerias e status de providers
+│   ├── fornecedores.md              # Matriz de provedores licenciados (cash e award)
 │   ├── arquitetura.md               # Arquitetura histórica v1 (não apagar)
 │   └── conformidade.md              # Checklist LGPD e licenças
 ├── db/
@@ -84,7 +88,7 @@ travel-vision/
     │   ├── db/                      # [feat/monitoring-engine] Pools PG + fallback local mock, repos SQL
     │   ├── providers/               # [feat/monitoring-engine] BaseAwardProvider, BaseCashProvider, MockFlightProvider
     │   │   ├── base.ts
-    │   │   ├── award/               # seatsAero.ts
+    │   │   ├── award/               # seatsAero.ts, economilha.ts, awardClaw.ts, composite.ts
     │   │   ├── cash/                # googleFlights.ts, travelpayouts.ts
     │   │   ├── mock/                # mockFlightProvider.ts
     │   │   └── fx/                  # bcbPtax.ts
@@ -92,7 +96,7 @@ travel-vision/
     │   ├── scheduler/               # [feat/monitoring-engine] TTL dinâmico, SKIP LOCKED, cota
     │   ├── alerts/                  # [feat/monitoring-engine / feat/telegram-bot] Deduplicação + Parser NL
     │   ├── assistant/               # Parser determinístico PT-BR (v1, reutilizado como fallback)
-    │   ├── search/                  # Motor de busca v1 + serviço Cache-First v2
+    │   ├── search/                  # Motor de busca v1 + bridge de awards (mergeAwards.ts, withMonitoringAwards.ts)
     │   ├── flex/                    # Férias flexíveis (v1)
     │   ├── miles/                   # Programas, simulador e carteira (v1)
     │   ├── partners/                # Parcerias de resgate com fonte
@@ -125,6 +129,15 @@ travel-vision/
   - Queries sempre parametrizadas (`$1, $2, ...`), paginação keyset (`cursor`) em vez de `OFFSET`, RLS com `(SELECT current_setting(...))`, e blocos `DO $$ ... END $$;` para constraints idempotentes.
 - **Testes (Vitest):** Testes colocalizados (`*.test.ts`), relógio injetável `now: () => Date`, zero rede real nos testes unitários. Testes de integração PG usam `DATABASE_URL_TEST` com `describe.skipIf(!process.env.DATABASE_URL_TEST)`.
 
+### 5.1 Decisões Consolidadas de UI/UX e Produto (Não Regredir)
+
+- **Tema padrão por dispositivo:** Desktop (`>= 769px`) abre no modo escuro (Sora) por padrão (ou segue `prefers-color-scheme: light`); Mobile (`<= 768px`) abre no **modo claro** por padrão quando não há escolha salva em `localStorage["tv-theme"]`. A escolha manual do usuário sempre prevalece.
+- **Home desktop preservada (`>= 960px`):** Manter intacta a coreografia original de rolagem no PC (`copy-lift`, `aircraft-dolly`, gradiente em `h1 .accent-text`, pulso do `hero-hud-dot`, glow/elevação/sheen nos cards `.feature` e reveal suave das seções).
+- **Escopo estrito de ajustes mobile:** Melhorias de UI/UX voltadas ao celular devem ficar isoladas em `@media (max-width: 768px)` / `max-width: 959px` ou em elementos exclusivamente mobile, sem alterar a versão PC.
+- **`/busca` limpa:** Não adicionar badges extras de veredito ou ponto de equilíbrio nos cards de voo da `/busca`. No mobile, manter o formulário recolhido em resumo compacto (`Origem → Destino · data · Editar`) quando aberto com parâmetros de busca e os filtros dentro de `<Sheet>` (voos primeiro).
+- **Honestidade de milhas e taxas:** Sempre diferenciar junto ao número `"Faixa estimada · sem assento garantido"` (tabela/referência) de `"Resgate disponível"` (assento real de provider live). Nunca deduzir taxas de uma cabine diferente (ex.: Executiva) no ponto de equilíbrio de Econômica.
+- **Navegação, Telegram e ergonomia 30+:** `Alertas` fica após `Carteira` no header; o pop-up de alertas mantém visual limpo com foco inequívoco no bot do Telegram; textos informativos respeitam piso `>= 13px`, inputs em `16px` (evitar zoom no iOS), áreas de toque `>= 44px` e zero rolagem lateral (`scrollWidth <= clientWidth`).
+
 ---
 
 ## 6. Variáveis de Ambiente
@@ -136,6 +149,7 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | **Modo Global & Infraestrutura** | | | |
 | `PROVIDER_MODE` | Não | Global (padrão `mock`) | `mock` \| `live`. Quando `mock`, tem **precedência** sobre `AWARD_PROVIDER` e `CASH_PROVIDER_DRIVER`, forçando `MockFlightProvider` e habilitando fallback de repositório local em memória se `DATABASE_URL` estiver vazia. |
 | `ALLOW_MOCK_PROVIDERS` | Não | `feat/monitoring-engine` | Exceção estritamente para staging isolado (`"true"`). Em `NODE_ENV === "production"`, `MockFlightProvider` é bloqueado automaticamente salvo essa flag explícita. |
+| `ALLOW_EPHEMERAL_MEMORY_REPO` | Não | `feat/monitoring-engine` | Permite repositório em memória em produção serverless sem PostgreSQL (apenas staging/preview sem alertas persistentes). |
 | `DATABASE_URL` | Condicional | `feat/monitoring-engine`, `feat/telegram-bot` | Connection string PostgreSQL (preferencialmente via PgBouncer para API). Opcional apenas em `PROVIDER_MODE=mock` local (fallback em memória via `MonitoringRepository`). |
 | `DATABASE_WORKER_URL` | Sim (Prod com PG) | `feat/monitoring-engine`, `feat/telegram-bot` | Conexão direta com papel separado que possui `BYPASSRLS`, usado pelo worker e pelo lookup do bot. |
 | `DATABASE_DIRECT_URL` | Não | `feat/monitoring-engine` | Conexão direta PG para rodar `db:migrate` com um papel capaz de ler tabelas protegidas por `FORCE ROW LEVEL SECURITY`. |
@@ -143,12 +157,19 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | `PG_API_POOL_MAX` | Não | `feat/monitoring-engine` | Máximo de conexões do pool da API (padrão `10`). |
 | `PG_WORKER_POOL_MAX` | Não | `feat/monitoring-engine` | Máximo de conexões do pool do Worker (padrão `5`). |
 | **Provider Adapters — Award (Milhas)** | | | |
-| `AWARD_PROVIDER` | Não | `feat/monitoring-engine` | `seats_aero` \| `mock` (padrão em dev: `mock` se chave ausente). |
+| `AWARD_PROVIDER` | Não | `feat/monitoring-engine` | `seats_aero` \| `economilha` \| `awardclaw` \| `composite` \| `mock` \| `disabled`. |
 | `SEATS_AERO_API_KEY` | Condicional | `feat/monitoring-engine` | Chave Seats.aero Partner API (`Partner-Authorization`). |
 | `SEATS_AERO_PRODUCTION_APPROVED` | Condicional | `feat/monitoring-engine` | Defina `"true"` somente com aprovação escrita da Seats.aero para uso em produção. |
 | `SEATS_AERO_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas à Partner API (padrão `200`). |
+| `ECONOMILHA_API_KEY` | Condicional | `feat/monitoring-engine` | Chave EconoMilha API (programas brasileiros: Smiles, LATAM Pass, Azul, TAP). |
+| `ECONOMILHA_BASE_URL` | Não | `feat/monitoring-engine` | URL base da API EconoMilha (override opcional). |
+| `ECONOMILHA_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas EconoMilha (padrão `200`). |
+| `AWARDCLAW_API_KEY` | Condicional | `feat/monitoring-engine` | Chave AwardClaw API (drops saver em Executiva/Primeira). |
+| `AWARDCLAW_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas AwardClaw (padrão `200`). |
+| `AWARDCLAW_PRODUCTION_APPROVED` | Condicional | `feat/monitoring-engine` | Defina `"true"` somente após aprovação para uso em produção da AwardClaw. |
 | **Provider Adapters — Cash (Dinheiro)** | | | |
 | `CASH_PROVIDER_DRIVER` | Não | `feat/monitoring-engine` | `travelpayouts` \| `searchapi` \| `serpapi` \| `flightpowers` \| `mock`. |
+| `TRAVELPAYOUTS_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas Travelpayouts (padrão `500`). |
 | `SEARCHAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SearchApi (Google Flights). |
 | `SERPAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SerpApi (Google Flights — já usada na v1). |
 | `SERPAPI_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário SerpApi (padrão `8`). |
@@ -161,6 +182,7 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | `TELEGRAM_BOT_TOKEN` | Sim (Bot) | `feat/telegram-bot` | Token emitido pelo `@BotFather`. |
 | `TELEGRAM_BOT_USERNAME` | Sim (Bot) | `feat/telegram-bot`, `feat/ui-explore-upgrade` (via API) | Username do bot sem `@` (para deep links `t.me/<bot>?start=...`). |
 | `TELEGRAM_WEBHOOK_SECRET` | Sim (Prod) | `feat/telegram-bot` | Segredo verificado em `X-Telegram-Bot-Api-Secret-Token`. |
+| `TELEGRAM_WEBHOOK_URL` | Condicional | `feat/telegram-bot` | URL pública do webhook do Telegram em produção. |
 | `TELEGRAM_CALLBACK_SECRET` | Não | `feat/telegram-bot` | Chave dedicada à assinatura de callbacks. Quando omitida, a chave é derivada do token em contexto exclusivo. |
 | `TELEGRAM_MODE` | Não | `feat/telegram-bot` | `polling` (dev local) \| `webhook` (produção). |
 | `LLM_PROVIDER` | Não | `feat/telegram-bot` | `openai` \| `gemini` \| `anthropic` \| `disabled` (fallback determinístico). |

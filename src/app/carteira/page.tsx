@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function WalletPage() {
   return (
-    <div className="page">
+    <div className="page wallet-page">
       <div className="container">
         <div className="page-bar">
           <div className="page-bar-left">

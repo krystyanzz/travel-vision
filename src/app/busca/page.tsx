@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function SearchPage() {
   return (
-    <div className="page">
+    <div className="page search-page">
       <div className="container">
         <div className="page-bar">
           <div className="page-bar-left">

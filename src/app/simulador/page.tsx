@@ -36,7 +36,7 @@ function SimulatorSkeleton() {
 
 export default function SimulatorPage() {
   return (
-    <div className="page">
+    <div className="page simulator-page">
       <div className="container">
         <div className="page-bar">
           <div className="page-bar-left">
