@@ -67,6 +67,12 @@ describe("Fluxos do bot", () => {
     const pause = lastButton();
     await handle(callback(pause));
     expect((await repo.listAlerts(owner, 20)).items[0].isActive).toBe(false);
+    await handle(message("/alertas"));
+    expect(sendMessage.mock.lastCall?.[0].text).toContain("pausado");
+    const resume = lastButton();
+    expect(resume).toMatch(/^resume:/);
+    await handle(callback(resume));
+    expect((await repo.listAlerts(owner, 20)).items[0].isActive).toBe(true);
     await handle(message("/esquecer"));
     expect(await repo.getTelegramLink(owner)).toBeNull();
     expect((await repo.listAlerts(owner, 20)).items).toHaveLength(0);
@@ -157,4 +163,15 @@ it("explains the route pair limit for a broad natural-language request", async (
   const handle = createBot({ client, repo, store, explore: vi.fn(), parse, secret: "test", now: () => now, wake: () => {} });
   await handle(message("de São Paulo para Europa em março de 2027"));
   expect(send.mock.lastCall?.[0].text).toContain("20 pares de aeroportos");
+});
+
+it("aceita o exemplo principal do pop-up com origem, regiao, executiva e teto de milhas", async () => {
+  const { parseOffline } = await import("./parser");
+  const draft = parseOffline("GRU pra Europa em executiva até 90k milhas", now);
+  expect(draft).not.toBeNull();
+  expect(draft?.originIatas).toEqual(["GRU"]);
+  expect(draft?.destinationIatas).toContain("LIS");
+  expect(draft?.cabins).toEqual(["business"]);
+  expect(draft?.maxMiles).toBe(90_000);
+  expect(draft?.mode).toBe("award");
 });

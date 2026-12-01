@@ -1972,13 +1972,21 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
   margin: 2px 0 0;
 }
 
-.xp-card :is(.xp-mobile-label, .xp-more-awards),
-.tv-drawer-mobile-source { display: none; }
+.xp-card .xp-mobile-label { display: none; }
+.xp-card .xp-award-collapsed { display: none; }
+.xp-card .xp-more-awards {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  color: var(--xp-accent);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.xp-card footer { flex-wrap: wrap; }
 
 @media (max-width: 959px) {
   .xp-card .xp-desktop-label { display: none; }
   .xp-card .xp-mobile-label { display: inline-flex; }
-  .tv-drawer-mobile-source { display: inline; }
 }
 
 @media (max-width: 768px) {

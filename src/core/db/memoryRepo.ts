@@ -216,11 +216,11 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
 
   private assertAlertCapacity(ownerId: string) {
     if ([...this.alerts.values()].filter(rule => rule.ownerId === ownerId && rule.isActive).length >= MAX_ACTIVE_ALERTS)
-      throw new AlertLimitExceeded("Você pode manter at? 10 alertas ativos.");
+      throw new AlertLimitExceeded("Você pode manter até 10 alertas ativos.");
   }
 
   async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation) {
-    if (!withinAlertRouteLimit(draft)) throw new AlertLimitExceeded("Use at? 20 pares de aeroportos por alerta.");
+    if (!withinAlertRouteLimit(draft)) throw new AlertLimitExceeded("Use até 20 pares de aeroportos por alerta.");
     const link = activation ? this.links.get(ownerId) : this.ensureLink(ownerId);
     if (!link || (activation && (link.status !== "linked" || link.id !== activation.telegramLinkId))) {
       throw new InactiveTelegramLink();

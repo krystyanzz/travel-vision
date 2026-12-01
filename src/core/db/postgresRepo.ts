@@ -264,7 +264,7 @@ class PostgresProviderBudget implements ProviderBudget {
 async function assertAlertCapacity(db: Queryable, ownerId: string) {
   const { rows: [result] } = await db.query<{ count: number }>(
     "SELECT count(*)::integer AS count FROM alert_rules WHERE owner_id = $1 AND is_active", [ownerId]);
-  if (result.count >= MAX_ACTIVE_ALERTS) throw new AlertLimitExceeded("Você pode manter at? 10 alertas ativos.");
+  if (result.count >= MAX_ACTIVE_ALERTS) throw new AlertLimitExceeded("Você pode manter até 10 alertas ativos.");
 }
 
 export class PostgresMonitoringRepository implements MonitoringRepository {
@@ -479,7 +479,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
   }
 
   async createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation) {
-    if (!withinAlertRouteLimit(draft)) throw new AlertLimitExceeded("Use at? 20 pares de aeroportos por alerta.");
+    if (!withinAlertRouteLimit(draft)) throw new AlertLimitExceeded("Use até 20 pares de aeroportos por alerta.");
     return transaction(this.api, false, async db => {
       await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
       const linked = activation ? (await db.query<LinkRow>(`SELECT * FROM telegram_links

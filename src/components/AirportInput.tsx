@@ -77,6 +77,7 @@ export function AirportInput(props: {
   placeholder?: string;
   /** Mostra o atalho "Explorar destinos" no mapa a partir deste aeroporto. */
   exploreFrom?: string;
+  error?: string;
 }) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -231,6 +232,7 @@ export function AirportInput(props: {
   }
 
   const expanded = open && (options.length > 0 || !!exploreHref || (dirty && queryTrim.length >= 2));
+  const errorId = props.error ? `${props.id}-error` : undefined;
 
   return (
     <div className="field place-field">
@@ -248,6 +250,8 @@ export function AirportInput(props: {
           aria-autocomplete="list"
           aria-expanded={expanded}
           aria-controls={listId}
+          aria-invalid={props.error ? true : undefined}
+          aria-describedby={errorId}
           aria-activedescendant={expanded && options[active] ? `${listId}-${active}` : undefined}
           onFocus={(e) => {
             setOpen(true);
@@ -323,6 +327,11 @@ export function AirportInput(props: {
           )}
         </div>
       )}
+      {props.error ? (
+        <p id={errorId} className="field-error" role="alert">
+          {props.error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -333,6 +342,8 @@ export function RoutePair(props: {
   origin: string;
   destination: string;
   onChange: (v: { origin: string; destination: string }) => void;
+  originError?: string;
+  destinationError?: string;
 }) {
   const [turned, setTurned] = useState(false);
   return (
@@ -343,6 +354,7 @@ export function RoutePair(props: {
         value={props.origin}
         onChange={(origin) => props.onChange({ origin, destination: props.destination })}
         placeholder="Selecione a origem"
+        error={props.originError}
       />
       <button
         type="button"
@@ -372,6 +384,7 @@ export function RoutePair(props: {
         onChange={(destination) => props.onChange({ origin: props.origin, destination })}
         placeholder="Selecione o destino"
         exploreFrom={/^[A-Z]{3}$/.test(props.origin) ? props.origin : undefined}
+        error={props.destinationError}
       />
     </div>
   );

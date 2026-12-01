@@ -4281,6 +4281,33 @@ a.today-deals-card:focus-visible {
   font-weight: 600;
 }
 
+/* Validação inline na /busca (junto ao campo + foco no primeiro erro) */
+.field-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--danger);
+}
+.field-error-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: 600 var(--text-xs) var(--font-body);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.input[aria-invalid="true"],
+.date-button.is-invalid {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
 /* Resumo compacto da busca no celular quando a rota já veio preenchida */
 .search-mobile-summary {
   display: none;

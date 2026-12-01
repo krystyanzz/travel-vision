@@ -8,11 +8,15 @@ import { Sheet, useMedia, useAnchorClamp } from "./ui/Sheet";
 // meses (um no celular), com o menor preço real de cada dia quando já coletado.
 
 interface Props {
+  idPrefix?: string;
   departDate: string;
   returnDate: string;
   roundTrip: boolean;
   origin: string;
   destination: string;
+  departError?: string;
+  returnError?: string;
+  onSwitchOneWay?: () => void;
   onChange: (v: { departDate: string; returnDate: string }) => void;
 }
 
@@ -256,24 +260,57 @@ export function DateRangeField(props: Props) {
           </div>
         </div>
   );
+  const dateError = props.departError ?? props.returnError;
+  const dateErrorId = dateError && props.idPrefix ? `${props.idPrefix}-dates-error` : undefined;
   return (
     <div className={`date-field ${p.roundTrip ? "" : "is-oneway"}`} ref={ref}>
       <div className="date-buttons">
-        <DateButton buttonRef={idaRef} label="Ida" value={p.departDate} active={open === "ida"} onClick={() => openAt("ida")} onStep={(n) => {
-          if (!p.departDate) return;
-          const d = addDaysIso(p.departDate, n);
-          if (d < today) return;
-          p.onChange({ departDate: d, returnDate: p.returnDate && p.returnDate < d ? "" : p.returnDate });
-        }} />
+        <DateButton
+          id={props.idPrefix ? `${props.idPrefix}-ida` : undefined}
+          invalid={Boolean(props.departError)}
+          describedBy={props.departError ? dateErrorId : undefined}
+          buttonRef={idaRef}
+          label="Ida"
+          value={p.departDate}
+          active={open === "ida"}
+          onClick={() => openAt("ida")}
+          onStep={(n) => {
+            if (!p.departDate) return;
+            const d = addDaysIso(p.departDate, n);
+            if (d < today) return;
+            p.onChange({ departDate: d, returnDate: p.returnDate && p.returnDate < d ? "" : p.returnDate });
+          }}
+        />
         {p.roundTrip && (
-          <DateButton buttonRef={voltaRef} label="Volta" value={p.returnDate} active={open === "volta"} onClick={() => openAt(p.departDate ? "volta" : "ida")} onStep={(n) => {
-            if (!p.returnDate) return;
-            const d = addDaysIso(p.returnDate, n);
-            if (d < p.departDate) return;
-            p.onChange({ departDate: p.departDate, returnDate: d });
-          }} />
+          <DateButton
+            id={props.idPrefix ? `${props.idPrefix}-volta` : undefined}
+            invalid={Boolean(props.returnError)}
+            describedBy={props.returnError ? dateErrorId : undefined}
+            buttonRef={voltaRef}
+            label="Volta"
+            value={p.returnDate}
+            active={open === "volta"}
+            onClick={() => openAt(p.departDate ? "volta" : "ida")}
+            onStep={(n) => {
+              if (!p.returnDate) return;
+              const d = addDaysIso(p.returnDate, n);
+              if (d < p.departDate) return;
+              p.onChange({ departDate: p.departDate, returnDate: d });
+            }}
+          />
         )}
       </div>
+
+      {dateError ? (
+        <p id={dateErrorId} className="field-error" role="alert">
+          <span>{dateError}</span>
+          {props.returnError && props.onSwitchOneWay ? (
+            <button type="button" className="field-error-action" onClick={props.onSwitchOneWay}>
+              Mudar para só ida
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
       {open && (
         narrow ? <Sheet label={open === "ida" ? "Ida" : "Volta"} onClose={() => close()} footer={<>
@@ -285,10 +322,31 @@ export function DateRangeField(props: Props) {
   );
 }
 
-function DateButton(p: { buttonRef: React.Ref<HTMLButtonElement>; label: string; value: string; active: boolean; onClick: () => void; onStep: (n: number) => void }) {
+function DateButton(p: {
+  id?: string;
+  invalid?: boolean;
+  describedBy?: string;
+  buttonRef: React.Ref<HTMLButtonElement>;
+  label: string;
+  value: string;
+  active: boolean;
+  onClick: () => void;
+  onStep: (n: number) => void;
+}) {
   return (
-    <div className={`date-button ${p.active ? "is-active" : ""} ${p.value ? "" : "is-empty"}`}>
-      <button type="button" ref={p.buttonRef} className="date-main" onClick={p.onClick} aria-haspopup="dialog" aria-expanded={p.active} aria-label={p.value ? `${p.label}: ${shortLabel(p.value)}` : `Escolher data de ${p.label.toLowerCase()}`}>
+    <div className={`date-button ${p.active ? "is-active" : ""} ${p.value ? "" : "is-empty"} ${p.invalid ? "is-invalid" : ""}`}>
+      <button
+        id={p.id}
+        type="button"
+        ref={p.buttonRef}
+        className="date-main"
+        onClick={p.onClick}
+        aria-haspopup="dialog"
+        aria-expanded={p.active}
+        aria-invalid={p.invalid || undefined}
+        aria-describedby={p.describedBy}
+        aria-label={p.value ? `${p.label}: ${shortLabel(p.value)}` : `Escolher data de ${p.label.toLowerCase()}`}
+      >
         {/* vazio: só a palavra (Ida / Volta), como convite para escolher */}
         {p.value ? (
           <>

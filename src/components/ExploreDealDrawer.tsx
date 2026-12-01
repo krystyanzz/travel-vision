@@ -368,9 +368,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
               {item.programName ? ` · ${item.programName}` : " · Tarifa paga"}
               {item.stops === 0 ? " · Direto" : item.stops != null ? ` · ${item.stops} parada(s)` : ""}
               {item.durationMin ? ` · ${formatDuration(item.durationMin)}` : ""}
-              {item.isSynthetic || item.availability === "mock" ? (
-                <span className="tv-drawer-mobile-source"> · Demonstração</span>
-              ) : null}
+              {item.isSynthetic || item.availability === "mock" ? " · Demonstração" : null}
             </p>
           </div>
           <button

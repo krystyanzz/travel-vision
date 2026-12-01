@@ -75,7 +75,7 @@ export function parseOffline(text: string, now: Date): ParsedAlertDraft | null {
   const region = regionMatch ? regions[regionMatch[1] === "estados unidos" ? "eua" : regionMatch[1]] : undefined;
   const regionText = regionMatch && region ? text.replace(new RegExp(regionMatch[1], "i"), region[0]) : text;
   const parsed = parse(regionText.replace(/\b[\d.,]+\s*(?:mil|k)?\s*(?:milhas|pontos)\b/gi, "")
-    .replace(/\b(?:deal\s+)?score\s*(?:mínimo|de|acima de|>=|>)?\s*\d{1,3}\b/gi, ""), { today: now });
+    .replace(/\b(?:deal\s+)?score\s*(?:m[ií]nimo|de|acima de|>=|>)?\s*\d{1,3}\b/gi, ""), { today: now });
   if (parsed.ambiguous.length) return null;
   const selectedPrograms = programs.options.filter(program => programNames[program].test(input));
   const maxMiles = miles ? amount(miles[1], miles[2]) : null;

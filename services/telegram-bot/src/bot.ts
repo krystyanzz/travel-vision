@@ -67,23 +67,25 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
 
   async function showAlerts(chat: number, link: ChatLink, cursor?: string) {
     const size = 5;
-    const active = [];
+    const rules = [];
     let nextCursor = cursor;
-    // Read bounded pages so long lists of paused rules do not block the bot.
-    for (let page = 0; page < 3 && active.length < size; page++) {
-      const result = await repo.listAlerts(link.ownerId, size - active.length, nextCursor);
-      active.push(...result.items.filter(rule => rule.isActive && rule.telegramLinkId === link.id));
+    // Read bounded pages so long histories do not block the bot.
+    for (let page = 0; page < 3 && rules.length < size; page++) {
+      const result = await repo.listAlerts(link.ownerId, size - rules.length, nextCursor);
+      rules.push(...result.items.filter(rule => rule.telegramLinkId === link.id));
       nextCursor = result.nextCursor ?? undefined;
       if (!nextCursor) break;
     }
-    const rows: Button[][] = active.map((rule, index) => [
-      { text: "Pausar " + (index + 1), callback_data: "pause:" + rule.publicId, style: "danger" as const },
+    const rows: Button[][] = rules.map((rule, index) => [
+      rule.isActive
+        ? { text: "Pausar " + (index + 1), callback_data: "pause:" + rule.publicId, style: "danger" as const }
+        : { text: "Retomar " + (index + 1), callback_data: "resume:" + rule.publicId, style: "success" as const },
       { text: "Excluir " + (index + 1), callback_data: "remove:" + rule.publicId, style: "danger" as const },
     ]);
     if (nextCursor) rows.push([{ text: "Próxima página", callback_data: "list:" + nextCursor, style: "success" }]);
-    await send(chat, active.length ? "Alertas ativos\n\n" + active.map((rule, index) =>
-      (index + 1) + ". " + rule.name + " · até " + rule.departTo).join("\n")
-      : nextCursor ? "Nenhum alerta ativo nesta página." : "Você não tem alertas ativos.",
+    await send(chat, rules.length ? "Seus alertas\n\n" + rules.map((rule, index) =>
+      (index + 1) + ". " + rule.name + " · até " + rule.departTo + (rule.isActive ? "" : " · pausado")).join("\n")
+      : nextCursor ? "Nenhum alerta nesta página." : "Você não tem alertas cadastrados.",
     rows.length ? { inline_keyboard: rows } : undefined);
   }
 
@@ -130,7 +132,7 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
     });
     if (draft === undefined) return;
     if (!draft) {
-      await send(chat, "Informe a origem e o destino, com datas e limites se desejar. Exemplo: “GRU para Europa em março, até R$ 3.000”.");
+      await send(chat, "Informe a origem e o destino, com datas e limites se desejar. Exemplo: “GRU pra Europa em executiva até 90k milhas”.");
       return;
     }
     const id = await store.saveDraft(link, draft, now());
@@ -211,11 +213,29 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
     } else if (action === "discard") {
       const cancelled = await store.cancelDraft(link, id);
       await acknowledge(chat, messageId, cancelled ? "Rascunho descartado." : expired);
-    } else if (action === "pause" || action === "remove") {
-      const changed = action === "pause"
-        ? await repo.patchAlert(link.ownerId, id, { isActive: false }, now())
-        : await repo.deleteAlert(link.ownerId, id);
-      await send(chat, changed ? (action === "pause" ? "Alerta pausado." : "Alerta excluído.") : "Alerta indisponível.");
+    } else if (action === "pause" || action === "resume" || action === "remove") {
+      try {
+        const changed = action === "pause"
+          ? await repo.patchAlert(link.ownerId, id, { isActive: false }, now())
+          : action === "resume"
+            ? await repo.patchAlert(link.ownerId, id, { isActive: true }, now())
+            : await repo.deleteAlert(link.ownerId, id);
+        if (action === "resume" && changed) wake();
+        await acknowledge(
+          chat,
+          messageId,
+          changed
+            ? action === "pause"
+              ? "Alerta pausado. Use /alertas quando quiser retomar."
+              : action === "resume"
+                ? "Alerta retomado. Volto a vigiar esta rota."
+                : "Alerta excluído."
+            : "Alerta indisponível.",
+        );
+      } catch (error) {
+        if (!(error instanceof AlertLimitExceeded)) throw error;
+        await acknowledge(chat, messageId, error.message);
+      }
     }
   }
 

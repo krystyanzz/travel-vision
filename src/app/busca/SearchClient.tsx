@@ -150,6 +150,10 @@ export function SearchClient() {
   const [pending, setPending] = useState<AppliedQuery<Form> | null>(null); // consulta aplicada ainda carregando
   const loading = pending !== null;
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<{
+    field: "origin" | "destination" | "departDate" | "returnDate";
+    message: string;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState<{ running: boolean; message: string } | null>(null);
   const [month, setMonth] = useState(form.departDate.slice(0, 7));
 
@@ -241,20 +245,41 @@ export function SearchClient() {
     void run(f);
   }
 
+  function focusField(id: string) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (el instanceof HTMLElement) el.focus();
+    });
+  }
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^[A-Z]{3}$/.test(form.origin) || !/^[A-Z]{3}$/.test(form.destination)) {
-      setError("Escolha a origem e o destino.");
+    setError(null);
+    if (!/^[A-Z]{3}$/.test(form.origin)) {
+      setFieldError({ field: "origin", message: "Escolha o aeroporto de origem." });
+      setMobileFormOpen(true);
+      focusField("busca-origin");
+      return;
+    }
+    if (!/^[A-Z]{3}$/.test(form.destination)) {
+      setFieldError({ field: "destination", message: "Escolha o aeroporto de destino." });
+      setMobileFormOpen(true);
+      focusField("busca-dest");
       return;
     }
     if (!form.departDate) {
-      setError("Escolha a data de ida.");
+      setFieldError({ field: "departDate", message: "Escolha a data de ida." });
+      setMobileFormOpen(true);
+      focusField("busca-ida");
       return;
     }
     if (form.roundTrip && !form.returnDate) {
-      setError("Escolha a data de volta, ou mude para só ida.");
+      setFieldError({ field: "returnDate", message: "Escolha a data de volta, ou mude para só ida." });
+      setMobileFormOpen(true);
+      focusField("busca-volta");
       return;
     }
+    setFieldError(null);
     setMobileFormOpen(false);
     go(form);
   }
@@ -544,19 +569,52 @@ export function SearchClient() {
             [true, "Ida e volta"],
             [false, "Só ida"],
           ].map(([v, l]) => (
-            <button key={String(v)} type="button" role="radio" aria-checked={form.roundTrip === v} className={form.roundTrip === v ? "is-on" : ""} onClick={() => setForm({ ...form, roundTrip: v as boolean })}>
+            <button
+              key={String(v)}
+              type="button"
+              role="radio"
+              aria-checked={form.roundTrip === v}
+              className={form.roundTrip === v ? "is-on" : ""}
+              onClick={() => {
+                setForm({ ...form, roundTrip: v as boolean });
+                if (!v && fieldError?.field === "returnDate") setFieldError(null);
+              }}
+            >
               {l as string}
             </button>
           ))}
         </div>
-        <RoutePair idPrefix="busca" origin={form.origin} destination={form.destination} onChange={(v) => setForm({ ...form, ...v })} />
+        <RoutePair
+          idPrefix="busca"
+          origin={form.origin}
+          destination={form.destination}
+          originError={fieldError?.field === "origin" ? fieldError.message : undefined}
+          destinationError={fieldError?.field === "destination" ? fieldError.message : undefined}
+          onChange={(v) => {
+            setForm({ ...form, ...v });
+            if (fieldError?.field === "origin" && /^[A-Z]{3}$/.test(v.origin)) setFieldError(null);
+            if (fieldError?.field === "destination" && /^[A-Z]{3}$/.test(v.destination)) setFieldError(null);
+          }}
+        />
         <DateRangeField
+          idPrefix="busca"
           departDate={form.departDate}
           returnDate={form.returnDate}
           roundTrip={form.roundTrip}
           origin={form.origin}
           destination={form.destination}
-          onChange={(v) => setForm({ ...form, ...v })}
+          departError={fieldError?.field === "departDate" ? fieldError.message : undefined}
+          returnError={fieldError?.field === "returnDate" ? fieldError.message : undefined}
+          onSwitchOneWay={() => {
+            const next = { ...form, roundTrip: false, returnDate: "" };
+            setForm(next);
+            setFieldError(null);
+          }}
+          onChange={(v) => {
+            setForm({ ...form, ...v });
+            if (fieldError?.field === "departDate" && v.departDate) setFieldError(null);
+            if (fieldError?.field === "returnDate" && v.returnDate) setFieldError(null);
+          }}
         />
         <div className="field">
           <label htmlFor="cabin">Cabine</label>

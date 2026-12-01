@@ -1522,18 +1522,19 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
     <p className="xp-itinerary">{CABIN_LABELS[item.cabin]} · {stopsLabel(item.stops)} · {formatShortDate(item.departDate)}</p>
     {g.byProgram.map((award, index) => {
       const equivalent = awardEquivalent(award, pointCost);
-      const mobileAvailability = award.isSynthetic || award.availability === "mock"
-        ? "Resgate simulado"
-        : award.availability === "historical"
-          ? "Registro histórico"
-          : "Resgate a confirmar";
       const confirmed = !award.isSynthetic && award.availability === "confirmed";
+      const availabilityLabel = confirmed
+        ? "Resgate disponível"
+        : award.isSynthetic || award.availability === "mock"
+          ? "Resgate simulado"
+          : award.availability === "historical"
+            ? "Registro histórico"
+            : "Resgate a confirmar";
       return <button className={`xp-award${index > 0 && !showAllAwards ? " xp-award-collapsed" : ""}`} key={award.id} onClick={() => onOpen(award)}>
         <span>{award.programName ?? award.program} · {award.origin} · {CABIN_LABELS[award.cabin]} · {formatShortDate(award.departDate)}</span>
         <div className="xp-award-headline">
           <strong>{formatCompactMiles(award.pricing.miles)} {equivalent?.taxesKnown ? "+ " + formatBrl(award.pricing.taxesBrl,true) : "+ taxas a confirmar"}</strong>
-          <span className={`xp-award-status${confirmed ? "" : " xp-desktop-label"}`}>Resgate disponível</span>
-          {!confirmed && <span className="xp-award-status xp-mobile-label">{mobileAvailability}</span>}
+          <span className="xp-award-status">{availabilityLabel}</span>
         </div>
         {equivalent?.totalBrl != null && <span className="xp-award-calculation">≈ {formatBrl(equivalent.totalBrl,true)}</span>}
         {award.pricing.cashReferenceBrl != null && <span className="xp-award-cash-reference">Em dinheiro {formatBrl(award.pricing.cashReferenceBrl,true)}</span>}

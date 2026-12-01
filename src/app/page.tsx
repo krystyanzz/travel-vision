@@ -105,7 +105,7 @@ export default function Home() {
                 Alertas no Telegram
               </h3>
               <p className="muted">
-                Peça em português, como “Executiva pra Europa até 90k milhas”, e receba na hora quando surgir resgate ou
+                Peça em português, como “GRU pra Europa em executiva até 90k milhas”, e receba na hora quando surgir resgate ou
                 tarifa no seu teto, com o custo do milheiro já calculado.
               </p>
               <span className="feature-cta" aria-hidden="true">

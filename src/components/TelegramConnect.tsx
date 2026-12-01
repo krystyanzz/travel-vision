@@ -120,7 +120,7 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
           </p>
           <div className="tv-tg-chat-hint" aria-label="Exemplo de mensagem para o bot">
             <span className="tv-tg-chat-label">Peça no chat em português</span>
-            <p className="tv-tg-chat-bubble">“Executiva pra Europa até 90k milhas”</p>
+            <p className="tv-tg-chat-bubble">“GRU pra Europa em executiva até 90k milhas”</p>
           </div>
         </>
       )}
