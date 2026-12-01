@@ -1,25 +1,29 @@
 import { NextResponse } from "next/server";
+import { flexSearch } from "@/core/flex/load";
 import { flexMonths, parseFlexQuery } from "@/core/flex/query";
-import { refreshRoute } from "@/core/robots/engine";
+import { policyBlock, refreshRoute } from "@/core/robots/engine";
 import { ROBOTS } from "@/core/robots/registry";
 import { defaultStore } from "@/core/robots/store";
 
-// Coleta para as Férias flexíveis: Google Travel Explore nos próximos 6 meses do período
-// e Aviasales (ida e volta do ano + só ida mês a mês, nos dois sentidos).
-// Limitada a uma vez a cada 15 min por rota, período e duração (no motor).
+// Coleta para as Férias flexíveis e devolve o resultado atualizado na mesma resposta
+// (evita novo GET e garante consistência em ambientes serverless).
 export async function POST(req: Request) {
   const parsed = parseFlexQuery(new URL(req.url).searchParams);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const q = parsed.query;
-  const out = await refreshRoute(ROBOTS, defaultStore(), {
+  const store = defaultStore();
+  const out = await refreshRoute(ROBOTS, store, {
     origin: q.origin,
     destination: q.destination,
     months: [],
     flex: { months: flexMonths(q), minDays: q.minDays, maxDays: q.maxDays },
   });
+  const onDemand = ROBOTS.some((r) => r.collectRoute && !policyBlock(r) && !r.notReady());
+  const result = { ...flexSearch(store, q), onDemand };
   return NextResponse.json({
     refreshed: out.refreshed,
     message: out.message,
+    result,
     sources: out.reports.map((r) => ({ robot: r.robotId, status: r.status, message: r.message })),
   });
 }

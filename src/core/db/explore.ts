@@ -1,6 +1,7 @@
 import type { ExploreQuery, ExploreResponse, FareKind, FxRates, ProviderCapabilities, ProviderStatus } from "../contracts";
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
 import { priceHistory } from "../scheduler/history";
+import { resolveBrazilianPartnerAction } from "../search/brazilBookingLinks";
 import { afterCursor, compareRank, matchesScore, type HistorySample, type MonitoringRepository,
   type RouteState, type SnapshotQuery, type SnapshotRecord } from "./repository";
 
@@ -61,6 +62,17 @@ function aggregateStatus(statuses: (ProviderStatus | null)[]): ProviderStatus | 
 function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
   const { fare, scoring } = record;
   const id = Number(record.id);
+  const deepLink =
+    fare.kind === "cash"
+      ? resolveBrazilianPartnerAction({
+          rawUrl: fare.deepLink,
+          origin: fare.origin,
+          destination: fare.destination,
+          departDate: fare.departDate,
+          returnDate: fare.returnDate,
+          cabin: fare.cabin,
+        }).url
+      : fare.deepLink;
   return { ...scoring, id: Number.isSafeInteger(id) ? id : record.id, kind: fare.kind,
     providerId: fare.providerId, origin: fare.origin, destination: fare.destination, departDate: fare.departDate,
     returnDate: fare.returnDate, cabin: fare.cabin, departAt: fare.departAt, arriveAt: fare.arriveAt,
@@ -69,7 +81,7 @@ function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
     isSynthetic: fare.isSynthetic, availability: fare.availability,
     operatingCarriers: fare.operatingCarriers, flightNumbers: fare.flightNumbers,
     stops: fare.stops, durationMin: fare.durationMin, seatsAvailable: fare.seatsAvailable,
-    deepLink: fare.deepLink, observedAt: fare.observedAt, priceHistory: priceHistory(samples, fare),
+    deepLink, observedAt: fare.observedAt, priceHistory: priceHistory(samples, fare),
   };
 }
 

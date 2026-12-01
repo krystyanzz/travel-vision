@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyWindowHint } from "./feriasStatus";
+import { emptyWindowHint, isInitialFlexLoading } from "./feriasStatus";
 
 describe("Férias: explicação quando ainda não há janela com preço", () => {
   it("depois de uma falha, não diz que as fontes estão sendo consultadas e oferece nova tentativa", () => {
@@ -16,5 +16,13 @@ describe("Férias: explicação quando ainda não há janela com preço", () => 
 
   it("sem fonte disponível, não promete consulta", () => {
     expect(emptyWindowHint("idle", false)).toMatch(/Nenhuma fonte/);
+  });
+
+  it("suprime o estado vazio/erro enquanto a coleta inicial ainda está rodando", () => {
+    expect(isInitialFlexLoading(false, "running")).toBe(true);
+    expect(isInitialFlexLoading(true, "running")).toBe(false);
+    expect(isInitialFlexLoading(false, "done")).toBe(false);
+    expect(isInitialFlexLoading(false, "error")).toBe(false);
+    expect(isInitialFlexLoading(false, "idle")).toBe(false);
   });
 });

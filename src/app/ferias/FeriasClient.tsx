@@ -8,9 +8,10 @@ import { createQueryGate, type AppliedQuery } from "@/components/appliedQuery";
 import { shortLabel } from "@/components/DatePicker";
 import { ago } from "@/components/FareBadges";
 import { brl } from "@/components/format";
+import { RouteLoader } from "@/components/RouteLoader";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
-import { emptyWindowHint, type CollectState } from "./feriasStatus";
+import { emptyWindowHint, isInitialFlexLoading, type CollectState } from "./feriasStatus";
 import type { FlexDay, FlexMonth, FlexResult, FlexWindow } from "@/core/flex/engine";
 import { airlineName } from "@/core/partners/partners";
 
@@ -36,6 +37,7 @@ interface CollectAnswer {
   refreshed?: boolean;
   message?: string;
   error?: string;
+  result?: Result;
 }
 
 /** Pede às fontes os preços de `collectQs`. Não toca a tela. */
@@ -47,9 +49,9 @@ async function requestCollect(collectQs: string): Promise<CollectAnswer> {
 }
 
 const SOURCE: Record<string, string> = {
-  "serpapi-explore": "Google (melhor janela)",
-  "serpapi-google": "Google Flights",
-  travelpayouts: "Aviasales",
+  "serpapi-explore": "Google Voos (melhor janela)",
+  "serpapi-google": "Google Voos",
+  travelpayouts: "Tarifa pesquisada",
 };
 const WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const DURATIONS: { label: string; min: number; max: number }[] = [
@@ -143,7 +145,15 @@ export function FeriasClient() {
       setCollecting({ state: "running", message: label });
       const out = await gate.settle(
         query,
-        requestCollect(collectQs).then(async (up) => ({ up, fresh: up.refreshed ? await fetchResult(query.qs) : null })),
+        requestCollect(collectQs).then(async (up) => ({
+          up,
+          fresh:
+            collectQs === query.qs && up.result
+              ? up.result
+              : up.refreshed
+                ? await fetchResult(query.qs)
+                : null,
+        })),
       );
       if (out.status === "stale") return;
       if (out.status === "failed") {
@@ -155,7 +165,7 @@ export function FeriasClient() {
       const { up, fresh } = out.value;
       if (fresh) setResult({ query, data: fresh });
       // "atualizada há poucos minutos" é a proteção contra consultas repetidas, não um problema para o usuário
-      const quiet = up.refreshed || /poucos minutos/.test(up.message ?? "");
+      const quiet = up.refreshed || (fresh && fresh.windows.length > 0) || /poucos minutos/.test(up.message ?? "");
       setCollecting(quiet ? null : { state: "done", message: up.message ?? "As fontes não encontraram preço novo agora.", retry });
     },
     [fetchResult, gate],
@@ -176,11 +186,15 @@ export function FeriasClient() {
         setResult(null);
         return;
       }
-      setResult({ query, data: out.value });
-      // mostra o que já existe e consulta as fontes em segundo plano, uma vez por pesquisa
-      if (out.value.onDemand && !tried.current.has(query.qs)) {
+      const willCollect = out.value.onDemand && !tried.current.has(query.qs);
+      if (willCollect) {
         tried.current.add(query.qs);
-        void collect(query, "Procurando os melhores preços do período (pode levar até 40 s)…");
+        // Marca "running" no mesmo ciclo de render que `setResult` para nunca piscar estado vazio/erro.
+        setCollecting({ state: "running", message: "Buscando as datas mais baratas do período…" });
+      }
+      setResult({ query, data: out.value });
+      if (willCollect) {
+        void collect(query, "Buscando as datas mais baratas do período…");
       }
     },
     [collect, fetchResult, gate],
@@ -328,7 +342,22 @@ export function FeriasClient() {
         </div>
       )}
 
+      {loading && !data && form.origin && form.destination && (
+        <div className="flex-results">
+          <RouteLoader from={form.origin} to={form.destination} />
+        </div>
+      )}
+
       {data && (
+        isInitialFlexLoading(data.windows.length > 0, collecting?.state ?? "idle") ? (
+          <div className="flex-results">
+            <RouteLoader from={data.query.origin} to={data.query.destination} />
+            <p className="muted refresh-status" role="status">
+              <span className="live-dot" aria-hidden />{" "}
+              {collecting?.message ?? "Buscando as datas mais baratas do período…"}
+            </p>
+          </div>
+        ) : (
         <div className="flex-results">
           {collecting && (
             <p className="muted refresh-status" role="status">
@@ -382,6 +411,7 @@ export function FeriasClient() {
             <Heatmap days={data.days} months={data.months} selected={selected} />
           </section>
         </div>
+        )
       )}
     </>
   );

@@ -25,6 +25,7 @@ import { airport } from "@/core/airportsDb";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
+import { resolveBrazilianPartnerAction, sanitizeBrazilianSeller } from "@/core/search/brazilBookingLinks";
 import type { Modality, SearchResponse, Trip, TripLeg } from "@/core/search/flights";
 import { CABIN_LABEL, type Cabin } from "@/core/types";
 
@@ -56,7 +57,7 @@ const STATUS_LABEL: Record<Modality["status"], string> = {
   indisponivel: "Fonte temporariamente indisponível",
 };
 const STATUS_CLASS: Record<Modality["status"], string> = { com_resultados: "is-ok", sem_resultados: "is-empty", sem_fonte: "is-off", indisponivel: "is-down" };
-const SOURCE_NAME: Record<string, string> = { travelpayouts: "Tarifa parceira", "serpapi-google": "Google Flights" };
+const SOURCE_NAME: Record<string, string> = { travelpayouts: "Tarifa parceira", "serpapi-google": "Google Voos" };
 const sourceName = (id: string) => id.split("+").map((s) => SOURCE_NAME[s] ?? s).filter((v, i, a) => a.indexOf(v) === i).join(" + ");
 
 function addCivilDays(civilDate: string, days: number): string {
@@ -1009,8 +1010,10 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
                 {money(t.offers[0].cashAmount, t.offers[0].cashCurrency)} · PTAX {t.offers[0].fx.sell.toFixed(4).replace(".", ",")} de {dateTime(t.offers[0].fx.quotedAt)}
               </div>
             )}
-            {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].length > 0 && (
-              <div className="muted price-note">vendido por {[...new Set(t.offers.map((o) => o.seller).filter(Boolean))].join(" e ")}</div>
+            {[...new Set(t.offers.map((o) => sanitizeBrazilianSeller(o.seller)).filter(Boolean))].length > 0 && (
+              <div className="muted price-note">
+                vendido por {[...new Set(t.offers.map((o) => sanitizeBrazilianSeller(o.seller)).filter(Boolean))].join(" e ")}
+              </div>
             )}
             <div className="muted price-note">
               {sourceName(t.offers.map((o) => o.sourceId).join("+"))} · atualizado {ago(t.observedAt)}
@@ -1018,24 +1021,51 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
             {t.alsoFrom.length > 0 && (
               <div className="also-from">
                 <span className="muted">Também em:</span>
-                {t.alsoFrom.map((a, i) => (
-                  <span key={i}>
-                    {sourceName(a.sourceId)}
-                    {a.seller ? ` (${a.seller})` : ""} {a.totalBrl != null ? brl(a.totalBrl) : a.totalMiles != null ? `${int(a.totalMiles)} milhas` : ""}
-                  </span>
-                ))}
+                {t.alsoFrom.map((a, i) => {
+                  const cleanSeller = sanitizeBrazilianSeller(a.seller);
+                  return (
+                    <span key={i}>
+                      {sourceName(a.sourceId)}
+                      {cleanSeller ? ` (${cleanSeller})` : ""}{" "}
+                      {a.totalBrl != null ? brl(a.totalBrl) : a.totalMiles != null ? `${int(a.totalMiles)} milhas` : ""}
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>
         </details>
         <div className="trip-actions">
-          {t.offers.map((o, i) =>
-            o.url ? (
+          {t.offers.map((o, i) => {
+            if (t.kind === "cash") {
+              const leg = two ? (i === 0 ? t.out : t.back ?? t.out) : t.out;
+              const returnDate = two ? null : (t.back?.date ?? null);
+              const cabin = (leg.cabin && leg.cabin in CABIN_LABEL ? leg.cabin : "economy") as Cabin;
+              const br = resolveBrazilianPartnerAction({
+                rawUrl: o.url,
+                origin: leg.origin,
+                destination: leg.destination,
+                departDate: leg.date,
+                returnDate,
+                cabin,
+              });
+              const buttonLabel = two
+                ? i === 0
+                  ? br.label.replace(/^Ver /, "Ida ")
+                  : br.label.replace(/^Ver /, "Volta ")
+                : br.label;
+              return (
+                <PartnerLink key={o.key} className="btn btn-primary btn-sm" href={br.url}>
+                  {buttonLabel}
+                </PartnerLink>
+              );
+            }
+            return o.url ? (
               <PartnerLink key={o.key} className="btn btn-primary btn-sm" href={o.url}>
-                {two ? (i === 0 ? "Ver ida" : "Ver volta") : t.kind === "cash" ? "Ver no parceiro" : "Emitir no programa"}
+                {two ? (i === 0 ? "Ver ida" : "Ver volta") : "Emitir no programa"}
               </PartnerLink>
-            ) : null,
-          )}
+            ) : null;
+          })}
         </div>
         {two && <p className="muted price-note trip-warn">Dois bilhetes: compre separadamente; mudanças em um não protegem o outro.</p>}
       </div>
