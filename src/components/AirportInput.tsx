@@ -29,7 +29,7 @@ const DEFAULT_PLACES: Place[] = [
   { code: "MAD", kind: "airport", city: "Madri", detail: "Adolfo Suárez Madrid-Barajas Airport", country: "ES" },
   { code: "PAR", kind: "city", city: "Paris", detail: "Todos os aeroportos (CDG, ORY)", country: "FR", airports: ["CDG", "ORY"] },
   { code: "CDG", kind: "airport", city: "Paris", detail: "Charles de Gaulle International Airport", country: "FR" },
-  { code: "LON", kind: "city", city: "Londres", detail: "Todos os aeroportos (LHR, LGW, STN)", country: "GB", airports: ["LHR", "LGW", "STN"] },
+  { code: "LON", kind: "city", city: "Londres", detail: "Todos os aeroportos (LHR, LGW, STN, LTN, LCY)", country: "GB", airports: ["LHR", "LGW", "STN", "LTN", "LCY"] },
   { code: "LHR", kind: "airport", city: "Londres", detail: "London Heathrow Airport", country: "GB" },
   { code: "FCO", kind: "airport", city: "Roma", detail: "Leonardo da Vinci–Fiumicino Airport", country: "IT" },
   { code: "IST", kind: "airport", city: "Istambul", detail: "Istanbul Airport", country: "TR" },
@@ -226,8 +226,12 @@ export function AirportInput(props: {
         e.preventDefault();
         close();
       }
-    } else if (e.key === "Tab" && open && dirty && options[active] && resultsFor === text) {
-      pick(options[active]);
+    } else if (e.key === "Tab" && open) {
+      if (dirty && options[active] && resultsFor === text) {
+        pick(options[active]);
+      } else {
+        close();
+      }
     }
   }
 
@@ -291,7 +295,7 @@ export function AirportInput(props: {
       <input type="hidden" name={props.id} value={props.value} />
       {expanded && (
         <div className="place-menu">
-          <ul id={listId} role="listbox" aria-label={props.label}>
+          <ul id={listId} role="listbox" aria-label={props.label} tabIndex={-1}>
             {options.map((p, i) => (
               <li
                 key={p.code}

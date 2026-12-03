@@ -61,27 +61,29 @@ function makeDraft(raw: z.infer<typeof preferenceSchema>, now: Date): ParsedAler
 }
 
 function amount(number: string, scale?: string) {
-  const normalized = number.includes(",") ? number.replaceAll(".", "").replace(",", ".")
-    : /^\d{1,3}(?:\.\d{3})+$/.test(number) ? number.replaceAll(".", "") : number;
+  const compact = number.replace(/\s+/g, "");
+  const normalized = compact.includes(",") ? compact.replaceAll(".", "").replace(",", ".")
+    : /^\d{1,3}(?:\.\d{3})+$/.test(compact) ? compact.replaceAll(".", "") : compact;
   return Number(normalized) * (scale ? 1000 : 1);
 }
 
 export function parseOffline(text: string, now: Date): ParsedAlertDraft | null {
   const input = norm(text);
-  const cash = input.match(/(?:r\$\s*([\d.,]+)\s*(mil|k)?|([\d.,]+)\s*(mil|k)?\s*reais)\b/);
-  const miles = input.match(/\b([\d.,]+)\s*(mil|k)?\s*(?:milhas|pontos)\b/);
+  const numPattern = "\\d+(?:[.\\s]\\d{3})*(?:,\\d+)?|\\d+(?:[.,]\\d+)?";
+  const cash = input.match(new RegExp(`(?:r\\$\\s*(${numPattern})\\s*(mil|k)?|(${numPattern})\\s*(mil|k)?\\s*reais)\\b`));
+  const miles = input.match(new RegExp(`\\b(${numPattern})\\s*(mil|k)?\\s*(?:milhas|pontos)\\b`));
   const score = input.match(/\b(?:deal\s+)?score\s*(?:minimo|de|acima de|>=|>)?\s*(\d{1,3})\b/);
   const regionMatch = input.match(/\b(?:para|pra|pro|ate|destino)\s+(?:a |o |os )?(europa|eua|estados unidos|nordeste)\b/);
   const region = regionMatch ? regions[regionMatch[1] === "estados unidos" ? "eua" : regionMatch[1]] : undefined;
   const regionText = regionMatch && region ? text.replace(new RegExp(regionMatch[1], "i"), region[0]) : text;
-  const parsed = parse(regionText.replace(/\b[\d.,]+\s*(?:mil|k)?\s*(?:milhas|pontos)\b/gi, "")
+  const parsed = parse(regionText.replace(/\b\d+(?:[.\s]\d{3})*(?:[.,]\d+)?\s*(?:mil|k)?\s*(?:milhas|pontos)\b/gi, "")
     .replace(/\b(?:deal\s+)?score\s*(?:m[ií]nimo|de|acima de|>=|>)?\s*\d{1,3}\b/gi, ""), { today: now });
   if (parsed.ambiguous.length) return null;
   const selectedPrograms = programs.options.filter(program => programNames[program].test(input));
   const maxMiles = miles ? amount(miles[1], miles[2]) : null;
   const maxCashBrl = cash ? amount(cash[1] ?? cash[3], cash[2] ?? cash[4]) : miles ? null : parsed.maxPrice;
-  const awardOnly = /\b(?:so|somente|apenas|em)\s+milhas\b/.test(input);
-  const cashOnly = /\b(?:so|somente|apenas|em)\s+dinheiro\b/.test(input);
+  const awardOnly = /\b(?:(?:so|somente|apenas|em)\s+milhas|sem\s+dinheiro)\b/.test(input);
+  const cashOnly = /\b(?:(?:so|somente|apenas|em)\s+dinheiro|sem\s+milhas)\b/.test(input);
   return makeDraft({
     originIatas: iatas(parsed.origin?.code), destinationIatas: region ?? iatas(parsed.destination?.code),
     departFrom: parsed.departDate ?? parsed.dateWindow?.from ?? (parsed.period ? parsed.period.fromMonth + "-01" : null),

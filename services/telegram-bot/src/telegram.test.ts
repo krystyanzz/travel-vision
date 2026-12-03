@@ -98,4 +98,15 @@ describe("Parser de alertas", () => {
     expect(schema).toMatchObject({ type: "object", additionalProperties: false, required: expect.arrayContaining(["departFrom"]) });
     expect(JSON.stringify(schema)).not.toMatch(/"maximum"|"minimum"|"maxItems"/);
   });
+
+  it("entende milhares separados por espaço e exclusão 'sem milhas'", () => {
+    const now = new Date("2026-12-03T12:00:00Z");
+    const cash = parseOffline("GRU pra LIS até R$ 2 500 sem milhas", now);
+    expect(cash?.maxCashBrl).toBe(2500);
+    expect(cash?.mode).toBe("cash");
+
+    const miles = parseOffline("GRU pra MAD até 60 000 milhas", now);
+    expect(miles?.maxMiles).toBe(60000);
+    expect(miles?.mode).toBe("award");
+  });
 });

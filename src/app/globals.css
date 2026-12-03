@@ -60,7 +60,7 @@
   --border-strong: rgba(255, 255, 255, 0.18);
   --text: #fafafa;
   --text-muted: #a3a3a3;
-  --text-subtle: #7c7c82;
+  --text-subtle: #8b8b92;
 
   /* Seleção Sora: preenchimento azul-céu */
   --active-bg: var(--sky-500);
@@ -134,7 +134,7 @@
   --border-strong: rgba(15, 23, 42, 0.18);
   --text: #0b0d12;
   --text-muted: #4b5563;
-  --text-subtle: #64748b;
+  --text-subtle: #526071;
 
   --active-bg: var(--sky-700);
   --active-text: #ffffff;
@@ -154,7 +154,7 @@
   --warning-bg: #fffbeb;
   --warning-border: #fde68a;
 
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --danger-bg: #fef2f2;
   --danger-border: #fecaca;
 
@@ -597,7 +597,8 @@ main {
 }
 .input:focus,
 .select:focus {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
@@ -881,10 +882,14 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+main#conteudo {
+  min-height: calc(100svh - 72px);
+}
+
 /* ---------- Footer ---------- */
 .site-footer {
   border-top: 1px solid var(--border);
-  padding: 22px 0 calc(22px + env(safe-area-inset-bottom, 0px));
+  padding: 22px 0 calc(76px + env(safe-area-inset-bottom, 0px));
   font-size: 0.8rem;
   color: var(--text-muted);
   background: color-mix(in srgb, var(--bg) 60%, transparent);
@@ -1115,16 +1120,33 @@ html { scroll-padding-top: calc(var(--header-h) + 8px); }
     font-weight: 650;
   }
   .site-footer { font-size: .8125rem; }
-  :is(.hero, .explore-page, .wallet-page, .simulator-page, .search-page, .mobile-sheet) :is(button, summary, .btn) {
+  :is(.hero, .page, .explore-page, .wallet-page, .simulator-page, .search-page, .mobile-sheet) :is(button, summary, .btn) {
     touch-action: manipulation;
   }
-  :is(.hero, .wallet-page, .simulator-page, .search-page, .mobile-sheet) :is(.btn, .place-option, .ui-select-trigger) {
+  :is(.hero, .page, .wallet-page, .simulator-page, .search-page, .mobile-sheet) :is(.btn, .btn-sm, .place-option, .ui-select-trigger, .chip, .flex-submit) {
     min-height: 44px;
   }
-  :is(.hero, .wallet-page, .simulator-page, .search-page, .mobile-sheet) .ui-select-trigger {
+  :is(.page, .search-page) .flex-more summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .flex-more .check input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .badge,
+  .chip,
+  .flex-field legend,
+  .flex-label,
+  .trip-type button {
+    font-size: max(0.8125rem, 13px);
+  }
+  :is(.hero, .page, .wallet-page, .simulator-page, .search-page, .mobile-sheet) .ui-select-trigger {
     font-size: 16px;
   }
-  :is(.hero, .explore-page, .wallet-page, .simulator-page, .search-page, .mobile-sheet)
+  :is(.hero, .page, .explore-page, .wallet-page, .simulator-page, .search-page, .mobile-sheet)
   :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
     font-size: 16px;
     max-width: 100%;

@@ -57,7 +57,7 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
       response = await exploreCached(repo, synthetic, filters, new Date(), false, capabilities);
     }
     if (response.cache.refreshQueued) wake();
-    return Response.json(response, { headers: { "Cache-Control": "no-store" } });
+    return Response.json(response, { headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=120" } });
   } catch (error) {
     if (error instanceof MonitoringUnavailable) return failure("PROVIDER_ERROR", error.message, 503);
     console.error("Falha ao consultar o cache de voos.");

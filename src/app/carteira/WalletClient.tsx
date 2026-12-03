@@ -110,7 +110,7 @@ export function WalletClient() {
       )}
 
       <div className="card">
-        <h3>Saldos</h3>
+        <h2 style={{ fontSize: "1.1rem", marginTop: 0 }}>Saldos</h2>
         {entries.length === 0 ? (
           <p className="muted">Nenhum saldo ainda. Adicione o primeiro acima.</p>
         ) : (

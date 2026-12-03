@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, clientIpFromRequest } from "@/core/http/rateLimit";
 import { resolveSerpBookingOptions } from "@/core/robots/robots/serpapiGoogle";
-import { pickBestBookingOption, renderAutoSubmitCheckoutHtml } from "@/core/search/bookingCheckout";
+import {
+  isLikelySerpBookingToken,
+  pickBestBookingOption,
+  renderAutoSubmitCheckoutHtml,
+} from "@/core/search/bookingCheckout";
 import { resolveDirectPurchaseFallback } from "@/core/search/brazilBookingLinks";
+import { isBookableCivilDate } from "@/core/search/query";
 import type { Cabin } from "@/core/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const IATA = /^[A-Z]{3}$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CARRIER = /^[A-Z0-9]{2}$/;
 const CABINS = new Set<Cabin>(["economy", "premium_economy", "business", "first"]);
 
@@ -27,11 +32,15 @@ export async function GET(req: Request) {
   const cabinRaw = (sp.get("cabine") ?? "economy").trim().toLowerCase();
   const bookingToken = (sp.get("token") ?? "").trim();
 
-  if (!IATA.test(origin) || !IATA.test(destination) || !ISO_DATE.test(departDate)) {
-    return NextResponse.redirect(new URL("/busca", req.url), 302);
+  if (!IATA.test(origin) || !IATA.test(destination) || origin === destination || !isBookableCivilDate(departDate)) {
+    return NextResponse.json({ error: "Parâmetros de compra inválidos." }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
 
-  const returnDate = ISO_DATE.test(returnDateRaw) ? returnDateRaw : null;
+  if (returnDateRaw && (!isBookableCivilDate(returnDateRaw) || returnDateRaw < departDate)) {
+    return NextResponse.json({ error: "Data de volta inválida." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  }
+
+  const returnDate = returnDateRaw || null;
   const carrier = CARRIER.test(carrierRaw) ? carrierRaw : null;
   const cabin: Cabin = CABINS.has(cabinRaw as Cabin) ? (cabinRaw as Cabin) : "economy";
 
@@ -44,36 +53,39 @@ export async function GET(req: Request) {
     cabin,
   });
 
-  if (bookingToken && bookingToken.length <= 2048) {
-    const options = await resolveSerpBookingOptions({
-      bookingToken,
-      origin,
-      destination,
-      departDate,
-      returnDate,
-    });
-    const selected = pickBestBookingOption(options);
-    if (selected) {
-      if (selected.postData) {
-        const html = renderAutoSubmitCheckoutHtml({
-          targetUrl: selected.url,
-          postData: selected.postData,
-          sellerName: selected.bookWith,
-          fallbackUrl: fallback.url,
-        });
-        return new NextResponse(html, {
-          status: 200,
-          headers: {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-          },
+  if (isLikelySerpBookingToken(bookingToken)) {
+    const rl = checkRateLimit(`comprar:${clientIpFromRequest(req)}`, { maxRequests: 15, windowMs: 60_000 });
+    if (rl.allowed) {
+      const options = await resolveSerpBookingOptions({
+        bookingToken,
+        origin,
+        destination,
+        departDate,
+        returnDate,
+      });
+      const selected = pickBestBookingOption(options, { roundTrip: Boolean(returnDate) });
+      if (selected) {
+        if (selected.postData) {
+          const html = renderAutoSubmitCheckoutHtml({
+            targetUrl: selected.url,
+            postData: selected.postData,
+            sellerName: selected.bookWith,
+            fallbackUrl: fallback.url,
+          });
+          return new NextResponse(html, {
+            status: 200,
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+              "Referrer-Policy": "no-referrer",
+            },
+          });
+        }
+        return NextResponse.redirect(selected.url, {
+          status: 302,
+          headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
         });
       }
-      return NextResponse.redirect(selected.url, {
-        status: 302,
-        headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
-      });
     }
   }
 

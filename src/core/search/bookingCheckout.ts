@@ -66,17 +66,28 @@ export function isSafeCheckoutUrl(rawUrl: string | undefined): rawUrl is string 
   }
 }
 
+/** Valida formato plausível de `booking_token` da SerpAPI antes de gastar cota externa. */
+export function isLikelySerpBookingToken(token: string | undefined): token is string {
+  if (!token) return false;
+  const trimmed = token.trim();
+  return trimmed.length >= 24 && trimmed.length <= 2048 && /^[A-Za-z0-9+/=_-]+$/.test(trimmed);
+}
+
 /**
  * Escolhe a melhor opção de compra devolvida pela SerpAPI para o voo selecionado:
  * 1) Direto na companhia aérea (`airline: true`, menor preço)
  * 2) Vendedor confiável (não está na lista de OTAs estrangeiras bloqueadas)
+ * Em ida e volta (`roundTrip = true`), exige opção completa (`together`) para nunca abrir só a ida.
  */
-export function pickBestBookingOption(options: SerpBookingOption[] | undefined): SelectedCheckout | null {
+export function pickBestBookingOption(
+  options: SerpBookingOption[] | undefined,
+  opts: { roundTrip?: boolean } = {},
+): SelectedCheckout | null {
   if (!options?.length) return null;
 
   const candidates: (SelectedCheckout & { price: number })[] = [];
   for (const opt of options) {
-    const side = opt.together ?? opt.departing;
+    const side = opts.roundTrip ? opt.together : (opt.together ?? opt.departing);
     if (!side?.booking_request || !isSafeCheckoutUrl(side.booking_request.url)) continue;
     const bookWith = side.book_with?.trim() || "Companhia aérea";
     const isAirline = Boolean(side.airline);

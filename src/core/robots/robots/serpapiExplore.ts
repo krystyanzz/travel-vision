@@ -127,6 +127,7 @@ async function collect(origin: string, destination: string, months: string[], du
         if (res.status === 401) throw new SourceUnavailableError("serpapi-explore", "Chave da SerpAPI recusada (HTTP 401)", false);
         if (res.status === 429) throw new SourceUnavailableError("serpapi-explore", "Cota da SerpAPI esgotada (HTTP 429)", false);
         if (json.error && !/no results|hasn't returned any results/i.test(json.error)) throw new Error(json.error);
+        if (!res.ok && !json.error) throw new Error(`HTTP ${res.status}`);
         body = json;
         await mkdir(serpCacheDir(), { recursive: true });
         await writeFile(file, JSON.stringify({ at: Date.now(), body }));

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit, clientIpFromRequest } from "@/core/http/rateLimit";
 import { refreshRoute } from "@/core/robots/engine";
 import { ROBOTS } from "@/core/robots/registry";
 import { defaultStore } from "@/core/robots/store";
@@ -10,6 +11,13 @@ export const maxDuration = 60;
 // Atualização sob demanda: pede às fontes conectadas os preços da rota e dos meses buscados
 // e devolve a busca já atualizada na mesma resposta (evita divergência de /tmp em serverless).
 export async function POST(req: Request) {
+  const rl = checkRateLimit(`voos-atualizar:${clientIpFromRequest(req)}`, { maxRequests: 10, windowMs: 60_000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Muitas atualizações seguidas. Aguarde alguns segundos e tente novamente." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
   const parsed = parseFlightQuery(new URL(req.url).searchParams);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const q = parsed.query;

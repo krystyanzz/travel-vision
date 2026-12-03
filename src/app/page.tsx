@@ -143,7 +143,7 @@ export default function Home() {
         <div className="container">
           <div className="card trust">
             <div>
-              <h3>Dados de fontes autorizadas</h3>
+              <h2>Dados de fontes autorizadas</h2>
               <p className="muted">
                 Usamos apenas APIs oficiais, contratos e programas de afiliados. Não pedimos senha de programa de
                 fidelidade, banco ou cartão: sua carteira é preenchida por você.
@@ -155,6 +155,20 @@ export default function Home() {
           </div>
         </div>
       </section>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            name: "Travel Vision",
+            url: "https://travel-vision.vercel.app",
+            inLanguage: "pt-BR",
+            description:
+              "Compare preços reais de passagens e descubra quando vale usar milhas ou dinheiro. Feito para o viajante brasileiro que acumula pontos.",
+          }),
+        }}
+      />
     </>
   );
 }

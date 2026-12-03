@@ -37,7 +37,7 @@ export function ProgramMatches({ programs }: { programs: ProgramMatch[] }) {
         <li key={m.program.id} className="partner-item">
           <div className="partner-head">
             <strong>{m.program.name}</strong>
-            <a href={m.program.officialPartnersUrl} target="_blank" rel="noopener" className="muted partner-link">regras oficiais</a>
+            <a href={m.program.officialPartnersUrl} target="_blank" rel="noopener noreferrer" className="muted partner-link">regras oficiais</a>
           </div>
           <div className="badge-row">
             {m.via.map((v) => (
@@ -97,7 +97,7 @@ function ByProgram() {
           )}
           <p className="muted partner-note">
             Lista conferida em 02/11/2026 ·{" "}
-            <a href={data.program.officialPartnersUrl} target="_blank" rel="noopener">página oficial do programa</a>. Parceria não garante assento: a emissão depende de
+            <a href={data.program.officialPartnersUrl} target="_blank" rel="noopener noreferrer">página oficial do programa</a>. Parceria não garante assento: a emissão depende de
             disponibilidade liberada pela companhia.
           </p>
         </>

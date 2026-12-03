@@ -366,7 +366,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             <p className="muted tv-drawer-sub">
               {CABIN_LABELS[item.cabin]}
               {item.programName ? ` · ${item.programName}` : " · Tarifa paga"}
-              {item.stops === 0 ? " · Direto" : item.stops != null ? ` · ${item.stops} parada(s)` : ""}
+              {item.stops === 0 ? " · Direto" : item.stops != null ? ` · ${item.stops} ${item.stops === 1 ? "parada" : "paradas"}` : ""}
               {item.durationMin ? ` · ${formatDuration(item.durationMin)}` : ""}
               {item.isSynthetic || item.availability === "mock" ? " · Demonstração" : null}
             </p>
@@ -651,7 +651,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             </section>
           ) : (
             <p className="tv-drawer-history-note muted">
-              Histórico recente ({historyChart?.points.length ?? 0} obs.): ainda coletando amostras para esta rota e cabine.
+              Histórico em formação: ainda coletando amostras suficientes para esta rota e cabine.
             </p>
           )}
 

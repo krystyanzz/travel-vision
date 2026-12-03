@@ -4,14 +4,18 @@ import { airportsFor, searchFlights, type FlightQuery, type SearchResponse } fro
 import { mergeMonitoringAwardsIntoSearch } from "./mergeAwards";
 
 /**
- * Executa a busca consolidada na base de robôs e, quando há provedor real de milhas
- * ativo no MonitoringRuntime, mescla snapshots não sintéticos de milhas na resposta.
+ * Executa a busca consolidada na base de robôs e mescla snapshots reais (dinheiro e milhas)
+ * já coletados pelo MonitoringRuntime no PostgreSQL, mantendo consistência com `/explorar`.
  */
 export async function searchWithMonitoringAwards(store: Store, query: FlightQuery): Promise<SearchResponse> {
   const base = searchFlights(store, query);
   try {
     const runtime = await monitoringRuntime();
-    if (!runtime.capabilities.awardLive) return base;
+    const anyLive =
+      runtime.capabilities.awardLive ||
+      runtime.capabilities.economyCashLive ||
+      runtime.capabilities.premiumCashLive;
+    if (!anyLive) return base;
     const now = new Date();
     const routes = await runtime.repo.routeStates({
       origins: airportsFor(query.origin),

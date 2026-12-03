@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDirectCheckoutPath,
+  isLikelySerpBookingToken,
   isSafeCheckoutUrl,
   parsePostDataPairs,
   pickBestBookingOption,
@@ -89,5 +90,24 @@ describe("bookingCheckout — checkout direto da passagem", () => {
     expect(html).toContain('name="u" value="___W7z-oAY"');
     expect(html).not.toContain("<script>\"Airlines\"</script>");
     expect(html).toContain("Copa &lt;script&gt;&quot;Airlines&quot;&lt;/script&gt;");
+  });
+
+  it("exige opção completa (together) em ida e volta e valida formato do booking_token", () => {
+    const oneWayOnly = [
+      {
+        departing: {
+          book_with: "LATAM",
+          airline: true,
+          price: 1500,
+          booking_request: { url: "https://www.google.com/travel/clk/f", post_data: "u=only_out" },
+        },
+      },
+    ];
+    expect(pickBestBookingOption(oneWayOnly, { roundTrip: false })?.bookWith).toBe("LATAM");
+    expect(pickBestBookingOption(oneWayOnly, { roundTrip: true })).toBeNull();
+
+    expect(isLikelySerpBookingToken("abc")).toBe(false);
+    expect(isLikelySerpBookingToken("<script>alert(1)</script>1234567890")).toBe(false);
+    expect(isLikelySerpBookingToken("WyJDalJJVTJSRGVuY3laekJEV0d0QlFWTmhlSGRDUnkwdExTMHRMUzB0")).toBe(true);
   });
 });

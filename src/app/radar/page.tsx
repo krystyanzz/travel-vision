@@ -6,9 +6,10 @@ import { activePromotions, CURATED_PROMOTIONS, PROMOTION_TYPE_LABEL } from "@/co
 export const metadata: Metadata = {
   title: "Radar de promoções de milhas",
   description: "Bônus de transferência, compras bonificadas e compra de pontos dos programas de fidelidade, sempre com o link da fonte oficial.",
+  alternates: { canonical: "/radar" },
 };
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 const OFFICIAL_PROMO_LINKS: { id: string; label: string; url: string; note: string }[] = [
   { id: "smiles", label: "Smiles", url: "https://www.smiles.com.br/promocoes", note: "Promoções de transferência e compra de milhas GOL" },
@@ -35,7 +36,7 @@ export default function RadarPage() {
             {active.map((p) => (
               <article key={p.id} className="card">
                 <span className="badge">{PROMOTION_TYPE_LABEL[p.type]}</span>
-                <h3 style={{ marginTop: "var(--space-3)" }}>{p.title}</h3>
+                <h2 style={{ marginTop: "var(--space-3)", fontSize: "1.08rem" }}>{p.title}</h2>
                 <p className="muted" style={{ fontSize: "0.84rem" }}>
                   {p.fromProgramId ? `${programName(p.fromProgramId)} → ` : ""}
                   {programName(p.toProgramId)} · até {shortDate(p.endsAt)}
@@ -51,7 +52,7 @@ export default function RadarPage() {
           </div>
         ) : (
           <div className="card" style={{ marginBottom: "var(--space-4)" }}>
-            <h3 style={{ marginBottom: 6 }}>Nenhuma promoção vigente no momento</h3>
+            <h2 style={{ marginBottom: 6, fontSize: "1.08rem" }}>Nenhuma promoção vigente no momento</h2>
             <p className="muted" style={{ margin: 0 }}>
               Quando um programa anunciar bônus de transferência ou compra bonificada, ela aparece aqui com a fonte. Enquanto
               isso, veja as campanhas direto nas páginas oficiais:
@@ -65,7 +66,7 @@ export default function RadarPage() {
             return (
               <article key={item.id} className="card">
                 <span className="badge">{program?.kind === "banco" ? "Programa de banco" : "Programa aéreo"}</span>
-                <h3 style={{ marginTop: "var(--space-3)" }}>{item.label}</h3>
+                <h2 style={{ marginTop: "var(--space-3)", fontSize: "1.08rem" }}>{item.label}</h2>
                 <p className="muted" style={{ fontSize: "0.84rem", marginBottom: "var(--space-3)" }}>
                   {item.note}
                 </p>

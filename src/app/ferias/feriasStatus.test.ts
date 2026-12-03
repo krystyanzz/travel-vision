@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FlexResult, FlexWindow } from "@/core/flex/engine";
-import { clampDayRange, emptyWindowHint, isInitialFlexLoading, mergeFlexResults } from "./feriasStatus";
+import { clampDayRange, emptyWindowHint, isInitialFlexLoading, mergeFlexResults, parseBoundedDays } from "./feriasStatus";
 
 describe("Férias: explicação quando ainda não há janela com preço", () => {
   it("depois de uma falha, não diz que as fontes estão sendo consultadas e oferece nova tentativa", () => {
@@ -34,6 +34,8 @@ describe("Férias: seletor de duração (stepper)", () => {
     expect(clampDayRange({ minDays: 14, maxDays: 21 }, "max", 10)).toEqual({ minDays: 10, maxDays: 10 });
     expect(clampDayRange({ minDays: 14, maxDays: 21 }, "min", 0)).toEqual({ minDays: 1, maxDays: 21 });
     expect(clampDayRange({ minDays: 14, maxDays: 21 }, "max", 99)).toEqual({ minDays: 14, maxDays: 45 });
+    expect(parseBoundedDays("abc", "99")).toEqual({ minDays: 14, maxDays: 45 });
+    expect(parseBoundedDays("20", "10")).toEqual({ minDays: 20, maxDays: 20 });
   });
 });
 
@@ -83,5 +85,13 @@ describe("Férias: mesclagem serverless de resultados por mês", () => {
       ["2027-02", "ok"],
     ]);
     expect(merged.coverage).toBe(1);
+  });
+
+  it("substitui preço superado quando a nova observação do mesmo dia é mais recente", () => {
+    const prev = makeResult(100, null);
+    const next = makeResult(200, null);
+    next.days[0].best!.observedAt = "2027-01-02T00:00:00Z";
+    const merged = mergeFlexResults(prev, next);
+    expect(merged.windows[0].totalBrl).toBe(200);
   });
 });

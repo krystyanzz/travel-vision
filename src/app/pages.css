@@ -2472,7 +2472,7 @@
 }
 .day-stepper:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .day-stepper-btn {
   display: inline-flex;

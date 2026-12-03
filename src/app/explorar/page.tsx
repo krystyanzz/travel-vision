@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { ExploreMonitorClient } from "@/components/ExploreMonitorClient";
 import { LazyDetails } from "@/components/LazyDetails";
 import { PartnerExplorer } from "@/components/PartnerExplorer";
-import { metroOriginsFrom, routeMapOriginParam } from "@/components/exploreState";
+import { metroOriginsFrom } from "@/components/exploreState";
 import { METRO_AREAS } from "@/core/airportsDb";
 import { RouteMapClient } from "./RouteMapClient";
 import "./explore-monitor.css";
@@ -11,42 +11,33 @@ import "./explore-monitor.css";
 // Montado no servidor: o navegador recebe só "SAO → GRU" etc., não a base de aeroportos inteira.
 const METRO_ORIGINS = metroOriginsFrom(METRO_AREAS);
 
-const TITLE = "Explorar destinos";
-const DESCRIPTION =
-  "Veja para onde voar saindo da sua cidade: preços em dinheiro, faixas típicas em milhas e quando vale usar seus pontos, com alertas no Telegram.";
-
 export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
-  openGraph: {
-    title: `${TITLE} · Travel Vision`,
-    description: DESCRIPTION,
-    locale: "pt_BR",
-    type: "website",
-    siteName: "Travel Vision",
-  },
+  title: "Explorar destinos",
+  description:
+    "Veja para onde voar saindo da sua cidade: preços em dinheiro, faixas típicas em milhas e quando vale usar seus pontos, com alertas no Telegram.",
+  alternates: { canonical: "/explorar" },
 };
 
-export default async function ExplorePage({ searchParams }: { searchParams: Promise<{ de?: string | string[] }> }) {
-  // ?de=GRU (hubs da Home, "ver conexões" da busca) abre a malha aérea já montada naquele aeroporto.
-  // Sem isso, malha e parceiros só montam (e só consultam /api/rotas e /api/parceiros) ao abrir.
-  const { de } = await searchParams;
-  const openRouteMap = typeof de === "string" && routeMapOriginParam(de) !== null;
+function ExploreSkeleton() {
+  return (
+    <div className="tv-explore-shell" style={{ minHeight: "100svh" }} aria-busy="true">
+      <div className="page-bar">
+        <div className="page-bar-left">
+          <h1>Explorar destinos</h1>
+        </div>
+      </div>
+      <div className="panel tv-empty-cell" role="status">
+        Carregando monitor de ofertas…
+      </div>
+    </div>
+  );
+}
+
+export default function ExplorePage() {
   return (
     <div className="page explore-page">
       <div className="container">
-        <Suspense
-          fallback={
-            <div className="tv-explore-shell">
-              <div className="page-bar">
-                <div className="page-bar-left">
-                  <h1>Explorar destinos</h1>
-                </div>
-              </div>
-              <div className="panel tv-empty-cell">Carregando monitor de ofertas…</div>
-            </div>
-          }
-        >
+        <Suspense fallback={<ExploreSkeleton />}>
           <ExploreMonitorClient metroOrigins={METRO_ORIGINS} />
         </Suspense>
 
@@ -55,7 +46,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           headingId="mapa-heading"
           className="explore-sub-section"
           summaryClassName="explore-sub-head"
-          defaultOpen={openRouteMap}
+          openOnOriginQueryParam
           summary={
             <>
               <h2 id="mapa-heading">Malha aérea e destinos diretos</h2>

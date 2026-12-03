@@ -76,15 +76,16 @@ it("shares the owner between browser alert and pairing calls and rejects replay 
   vi.stubEnv("TELEGRAM_BOT_TOKEN", "bot-test");
   vi.stubEnv("TELEGRAM_BOT_USERNAME", "TravelVisionAlertBot");
   try {
-    const page = middleware(new NextRequest("https://travel.test/explorar"));
-    const setCookie = page.headers.get("set-cookie") ?? "";
+    const request = (path: string, headers: Record<string, string>, method = "POST") =>
+      new Request("https://travel.test/api/" + path, { method, headers: { origin: "https://travel.test", ...headers } });
+    // Sessão anônima emitida sob demanda em POST /api/session (libera bfcache em GET /explorar)
+    expect(middleware(new NextRequest("https://travel.test/explorar")).headers.get("set-cookie")).toBeNull();
+    const setCookie = session(request("session", {})).headers.get("set-cookie") ?? "";
     expect(setCookie).toMatch(/^tv_owner_session=/);
     expect(setCookie).toContain("HttpOnly; SameSite=Lax");
     expect(setCookie).toContain("Secure");
     const cookie = setCookie.split(";")[0];
     const owner = cookie.split("=")[1].split(".")[0];
-    const request = (path: string, headers: Record<string, string>, method = "POST") =>
-      new Request("https://travel.test/api/" + path, { method, headers: { origin: "https://travel.test", ...headers } });
     const action = vi.fn(async (_repo, _ownerId: string) => Response.json({ ok: true }));
     const [alerts, link] = await Promise.all([forOwner(request("alerts", { cookie }), action), issue(request("telegram/link", { cookie }))]);
     expect([alerts.status, link.status]).toEqual([200, 200]);

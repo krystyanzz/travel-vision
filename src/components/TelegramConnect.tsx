@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { createExploreAlert, ensureOwnerSession, requestTelegramLink } from "@/lib/exploreApi";
 import type { AssistantWatchDraft } from "./assistantAlertDraft";
@@ -87,11 +88,12 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
     <div className="tv-tg-body">
       <div className="tv-tg-brand">
         <div className="tv-tg-avatar-wrap" aria-hidden="true">
-          <img
+          <Image
             src="/telegram-bot-avatar.png"
             alt=""
             width={64}
             height={64}
+            sizes="64px"
             className="tv-tg-avatar"
           />
           <span className="tv-tg-avatar-badge">

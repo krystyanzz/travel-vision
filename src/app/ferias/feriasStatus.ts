@@ -32,9 +32,30 @@ export function clampDayRange(
   return { minDays: Math.min(clamped, current.minDays), maxDays: clamped };
 }
 
+/** Sanitiza `min` e `max` vindos da URL para inteiros válidos em [1, MAX_DAYS], nunca NaN. */
+export function parseBoundedDays(
+  rawMin: string | null | undefined,
+  rawMax: string | null | undefined,
+  fallbackMin = 14,
+  fallbackMax = 21,
+): { minDays: number; maxDays: number } {
+  const parsedMin = rawMin != null && /^\d+$/.test(rawMin.trim()) ? Number.parseInt(rawMin.trim(), 10) : fallbackMin;
+  const parsedMax = rawMax != null && /^\d+$/.test(rawMax.trim()) ? Number.parseInt(rawMax.trim(), 10) : fallbackMax;
+  const minDays = Math.max(1, Math.min(MAX_DAYS, parsedMin));
+  const maxDays = Math.max(minDays, Math.min(MAX_DAYS, parsedMax));
+  return { minDays, maxDays };
+}
+
 function pickBetterDay(prev: FlexDay | undefined, next: FlexDay): FlexDay {
   if (!prev || !prev.best) return next;
   if (!next.best) return prev;
+  const sameOffer =
+    prev.best.departDate === next.best.departDate &&
+    prev.best.returnDate === next.best.returnDate &&
+    prev.best.ticket === next.best.ticket &&
+    prev.best.sources.join("+") === next.best.sources.join("+");
+  if (sameOffer && next.best.observedAt >= prev.best.observedAt) return next;
+  if (next.best.observedAt > prev.best.observedAt) return next;
   return next.best.totalBrl <= prev.best.totalBrl ? next : prev;
 }
 

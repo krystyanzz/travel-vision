@@ -262,6 +262,17 @@ function roundTripFare(f: FlightResult): Trip {
 const COMBINE_TOP = 12;
 const MAX_TRIPS = 80;
 
+/** Impede combinar dois bilhetes quando a volta sai antes da chegada da ida (ou sem margem de troca). */
+function canPairTwoTickets(out: FlightResult, back: FlightResult): boolean {
+  if (back.departDate < out.departDate) return false;
+  if (!out.arriveAt || !back.departAt) return true;
+  const arriveMs = Date.parse(out.arriveAt);
+  const departMs = Date.parse(back.departAt);
+  if (!Number.isFinite(arriveMs) || !Number.isFinite(departMs)) return true;
+  const minGapMin = out.destination === back.origin ? 120 : 180;
+  return departMs - arriveMs >= minGapMin * 60_000;
+}
+
 function buildTrips(ida: ReturnType<typeof searchLeg>, volta: ReturnType<typeof searchLeg> | null, returnDate: string | null): Trip[] {
   if (!volta || !returnDate) return mergeSameTrips(ida.results.map(single)).slice(0, MAX_TRIPS);
   const trips: Trip[] = ida.roundTrips.filter((f) => f.departDate === ida.date && f.returnDate === returnDate).map(roundTripFare);
@@ -273,6 +284,7 @@ function buildTrips(ida: ReturnType<typeof searchLeg>, volta: ReturnType<typeof 
     for (const b of backs) {
       // dinheiro com dinheiro; milhas só com o mesmo programa
       if (a.kind !== b.kind || (a.kind === "award" && a.program !== b.program)) continue;
+      if (!canPairTwoTickets(a, b)) continue;
       trips.push(pair(a, b));
     }
   }

@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Privacidade e LGPD" };
+export const metadata: Metadata = {
+  title: "Privacidade e LGPD",
+  description:
+    "Saiba quais dados o Travel Vision trata na busca, na carteira local e nos alertas do Telegram, e como exercer seus direitos previstos na LGPD.",
+  alternates: { canonical: "/privacidade" },
+};
 
-// Rascunho operacional. Deve ser revisado por assessoria jurídica antes do lançamento.
 export default function PrivacyPage() {
   return (
     <div className="page">
       <div className="container prose">
         <span className="eyebrow">LGPD</span>
-        <h1>Privacidade</h1>
-        <p className="muted">Versão preliminar · Fase 1 (MVP)</p>
+        <h1>Privacidade e proteção de dados</h1>
+        <p className="muted">Transparência sobre dados tratados na web e nos alertas pelo Telegram.</p>
 
         <h2>Quais dados tratamos</h2>
         <ul>
@@ -18,56 +22,64 @@ export default function PrivacyPage() {
             sua busca. Não ficam associados a você.
           </li>
           <li>
-            <strong>Carteira de pontos:</strong> programa, saldo, validade e custo do milheiro que você informar. Nesta
-            fase ficam somente no seu navegador e só são gravados com o seu consentimento.
+            <strong>Carteira de pontos e custo do milheiro:</strong> programa, saldo, validade e custo do milheiro que
+            você informar ficam salvos somente no seu navegador (<code>localStorage</code>) e nunca são enviados aos
+            nossos servidores.
           </li>
           <li>
-            <strong>Preferência de tema:</strong> claro ou escuro, guardada no seu navegador.
+            <strong>Alertas no Telegram (opcional):</strong> quando você conecta o bot oficial do Travel Vision e aceita
+            receber avisos, armazenamos apenas o identificador do chat (<code>telegram_chat_id</code>), seu username
+            público opcional, a data do consentimento e as regras de alerta configuradas por você.
+          </li>
+          <li>
+            <strong>Preferência de tema:</strong> claro ou escuro, guardada apenas no seu navegador.
           </li>
         </ul>
 
         <h2>Dados coletados pelos robôs</h2>
         <p>
-          Os robôs de coleta consultam apenas informações públicas de voos, preços e câmbio em fontes autorizadas (por
-          exemplo AirLabs, Banco Central e programas de afiliados). Nenhum dado pessoal é coletado ou guardado por eles.
+          Os coletores consultam apenas informações públicas de voos, preços e câmbio em fontes autorizadas (como Banco
+          Central PTAX, AirLabs, Travelpayouts e APIs hospedadas licenciadas). Nenhum dado pessoal é coletado por eles.
         </p>
 
-        <h2>Redirecionamento a parceiros</h2>
+        <h2>Redirecionamento a companhias e parceiros</h2>
         <p>
-          O Travel Vision não vende passagens. Ao clicar em &ldquo;Ver no parceiro&rdquo;, você vai para o site do parceiro, que
-          tem a própria política de privacidade.
+          O Travel Vision não vende passagens. Ao clicar em &ldquo;Comprar&rdquo;, você é levado ao site oficial da
+          companhia aérea ou parceiro brasileiro, que possui sua própria política de privacidade.
         </p>
 
         <h2>Como o Travel Vision ganha dinheiro</h2>
         <p>
-          Usar o Travel Vision é gratuito. Quando você compra uma passagem por um link nosso, o parceiro (agência ou companhia) pode nos pagar
-          uma comissão. Isso não muda o preço para você.
+          Usar o Travel Vision é gratuito. Quando você compra uma passagem por um link nosso, o parceiro (agência ou
+          companhia) pode nos pagar uma comissão. Isso não altera o preço exibido para você.
         </p>
 
         <h2>Sua localização</h2>
         <p>
-          Se você permitir no navegador, usamos sua localização aproximada (arredondada a cerca de 10 km) só para sugerir o aeroporto mais
-          próximo como origem. Ela não é guardada no servidor. Sem permissão, sugerimos a última origem que você buscou, guardada só no seu
-          navegador.
+          Se você permitir no navegador, usamos sua localização aproximada (arredondada a cerca de 10 km) apenas para
+          sugerir o aeroporto mais próximo como origem. Ela não é enviada nem guardada no servidor. Sem permissão,
+          sugerimos a última origem que você buscou, salva localmente no navegador.
         </p>
 
         <h2>O que nunca pedimos</h2>
         <p>
-          Login, senha ou códigos de programas de fidelidade, bancos ou cartões. Se alguém pedir esses dados em nome do
-          Travel Vision, não informe.
+          Login, senha, CPF ou códigos de programas de fidelidade, bancos ou cartões. Se alguém pedir esses dados em
+          nome do Travel Vision, não informe.
         </p>
 
-        <h2>Finalidade</h2>
+        <h2>Finalidade e compartilhamento</h2>
         <p>
-          Exibir resultados de busca, calcular o custo do milheiro e indicar o que você consegue emitir. Não vendemos
-          dados pessoais.
+          Exibir resultados de busca, calcular o custo do milheiro, indicar quando vale emitir com milhas ou dinheiro e
+          enviar alertas de preço solicitados por você. Não vendemos nem compartilhamos dados pessoais com terceiros
+          para fins publicitários.
         </p>
 
-        <h2>Seus direitos</h2>
+        <h2>Seus direitos e exclusão imediata</h2>
         <p>
-          Você pode apagar sua carteira a qualquer momento na própria página da carteira, o que também retira o
-          consentimento. Quando houver contas de usuário, ofereceremos acesso, correção, portabilidade e exclusão
-          completa pela área do cliente.
+          Você pode apagar sua carteira a qualquer momento na página da carteira (limpando o armazenamento local do
+          navegador). Para alertas do Telegram, basta enviar o comando <code>/esquecer</code> no chat do bot (ou
+          desconectar pelo site) para excluir imediatamente, em cascata, seu vínculo, suas regras de alerta e o
+          histórico de notificações.
         </p>
       </div>
     </div>

@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { hashOpensSection } from "./exploreState";
+import { hashOpensSection, routeMapOriginParam } from "./exploreState";
 
 /**
  * <details> que só monta o conteúdo (e as consultas dele) quando o cliente abre a seção pela
  * primeira vez. Depois disso o conteúdo fica montado ao fechar, preservando o que ele escolheu.
- * A âncora da URL (#id) também abre a seção, inclusive ao trocar a âncora sem recarregar.
+ * A âncora da URL (#id) ou o query param opcional (ex.: ?de=GRU) também abrem a seção.
  */
 export function LazyDetails({
   id,
@@ -15,6 +15,7 @@ export function LazyDetails({
   summaryClassName,
   summary,
   defaultOpen = false,
+  openOnOriginQueryParam = false,
   children,
 }: {
   id: string;
@@ -23,21 +24,26 @@ export function LazyDetails({
   summaryClassName?: string;
   summary: ReactNode;
   defaultOpen?: boolean;
+  openOnOriginQueryParam?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [mounted, setMounted] = useState(defaultOpen);
 
   useEffect(() => {
-    const openFromHash = () => {
-      if (!hashOpensSection(window.location.hash, id)) return;
+    const syncFromLocation = () => {
+      const hashMatch = hashOpensSection(window.location.hash, id);
+      const queryMatch =
+        openOnOriginQueryParam &&
+        routeMapOriginParam(new URLSearchParams(window.location.search).get("de") ?? "") !== null;
+      if (!hashMatch && !queryMatch) return;
       setOpen(true);
       setMounted(true);
     };
-    openFromHash();
-    window.addEventListener("hashchange", openFromHash);
-    return () => window.removeEventListener("hashchange", openFromHash);
-  }, [id]);
+    syncFromLocation();
+    window.addEventListener("hashchange", syncFromLocation);
+    return () => window.removeEventListener("hashchange", syncFromLocation);
+  }, [id, openOnOriginQueryParam]);
 
   return (
     <details

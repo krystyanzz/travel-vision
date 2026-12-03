@@ -1,5 +1,23 @@
-import { programSchema, type Cabin, type ParsedAlertDraft } from "@/core/contracts";
+import type { Cabin, ParsedAlertDraft } from "@/core/contracts";
 import type { AssistantReply } from "@/core/assistant/reply";
+
+type AlertProgram = ParsedAlertDraft["programs"][number];
+
+const VALID_PROGRAMS = new Set<AlertProgram>([
+  "smiles",
+  "latam_pass",
+  "azul_fidelidade",
+  "tap",
+  "aeroplan",
+  "united",
+  "aa",
+  "lifemiles",
+  "flying_blue",
+  "avios",
+  "virgin",
+  "alaska",
+  "delta",
+]);
 
 const CIVIL = /^\d{4}-\d{2}-\d{2}$/;
 const PROGRAM_ALIAS: Record<string, string> = {
@@ -127,7 +145,7 @@ export function buildAssistantAlertDraft(reply: AssistantReply, now = new Date()
   const destCity = p.destination?.label.replace(/\s*\([A-Z]{3}\)$/, "") ?? destination;
 
   const mappedProgram = p.program ? PROGRAM_ALIAS[p.program] ?? p.program : null;
-  const validProgram = mappedProgram && programSchema.safeParse(mappedProgram).success ? mappedProgram : null;
+  const validProgram = mappedProgram && VALID_PROGRAMS.has(mappedProgram as AlertProgram) ? (mappedProgram as AlertProgram) : null;
 
   const draft: ParsedAlertDraft = {
     name: `${origin} → ${destination} (${CABIN_PT[cabin]})`,

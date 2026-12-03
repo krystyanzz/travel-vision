@@ -11,7 +11,14 @@ import { brl } from "@/components/format";
 import { RouteLoader } from "@/components/RouteLoader";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
-import { clampDayRange, emptyWindowHint, isInitialFlexLoading, mergeFlexResults, type CollectState } from "./feriasStatus";
+import {
+  clampDayRange,
+  emptyWindowHint,
+  isInitialFlexLoading,
+  mergeFlexResults,
+  parseBoundedDays,
+  type CollectState,
+} from "./feriasStatus";
 import type { FlexDay, FlexMonth, FlexResult, FlexWindow } from "@/core/flex/engine";
 import { airlineName } from "@/core/partners/partners";
 
@@ -88,13 +95,14 @@ const sourcesLabel = (ids: string[]) => [...new Set(ids.map((s) => SOURCE[s] ?? 
 
 function formFromParams(p: URLSearchParams): Form {
   const from = p.get("de_mes") ?? monthAdd(thisMonth(), 1);
+  const { minDays, maxDays } = parseBoundedDays(p.get("min"), p.get("max"));
   return {
     origin: p.get("de") ?? "",
     destination: p.get("para") ?? "",
     fromMonth: from,
     toMonth: p.get("ate_mes") ?? monthAdd(from, 5),
-    minDays: Number(p.get("min") ?? 14),
-    maxDays: Number(p.get("max") ?? 21),
+    minDays,
+    maxDays,
     directOnly: p.get("direto") === "1",
     maxPrice: p.get("teto") ?? "",
     weekdays: (p.get("dias") ?? "").split(",").filter(Boolean).map(Number),
@@ -209,8 +217,14 @@ export function FeriasClient() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^[A-Z]{3}$/.test(form.origin) || !/^[A-Z]{3}$/.test(form.destination)) {
-      setError("Escolha a origem e o destino.");
+    if (!/^[A-Z]{3}$/.test(form.origin)) {
+      setError("Escolha o aeroporto de origem.");
+      document.getElementById("ferias-origin")?.focus();
+      return;
+    }
+    if (!/^[A-Z]{3}$/.test(form.destination)) {
+      setError("Escolha o aeroporto de destino.");
+      document.getElementById("ferias-dest")?.focus();
       return;
     }
     rememberOrigin(form.origin);
@@ -265,11 +279,22 @@ export function FeriasClient() {
             </div>
           </div>
           <div className="chip-row">
-            {[3, 6, 12].map((n) => (
-              <button key={n} type="button" className="chip" onClick={() => setForm({ ...form, fromMonth: monthAdd(thisMonth(), 1), toMonth: monthAdd(thisMonth(), n) })}>
-                Próximos {n} meses
-              </button>
-            ))}
+            {[3, 6, 12].map((n) => {
+              const targetFrom = monthAdd(thisMonth(), 1);
+              const targetTo = monthAdd(thisMonth(), n);
+              const isOn = form.fromMonth === targetFrom && form.toMonth === targetTo;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  className={`chip ${isOn ? "is-on" : ""}`}
+                  aria-pressed={isOn}
+                  onClick={() => setForm({ ...form, fromMonth: targetFrom, toMonth: targetTo })}
+                >
+                  Próximos {n} meses
+                </button>
+              );
+            })}
           </div>
         </fieldset>
 
@@ -472,12 +497,10 @@ function DayStepper({
               setDraft(String(value));
             }}
             onChange={(e) => {
+              // Mantém apenas o rascunho enquanto o usuário digita (ex.: "30"), aplicando o clamp no blur/Enter
+              // para que o primeiro dígito ("3") não rebaixe o mínimo de dias antes do segundo dígito.
               const digits = e.target.value.replace(/\D/g, "").slice(0, 2);
               setDraft(digits);
-              if (digits) {
-                const parsed = Number.parseInt(digits, 10);
-                if (parsed >= 1 && parsed <= 45) onChange(parsed);
-              }
             }}
             onBlur={() => {
               setFocused(false);

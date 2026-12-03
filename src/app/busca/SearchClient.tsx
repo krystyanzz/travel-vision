@@ -27,6 +27,7 @@ import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
 import { resolveBrazilianPartnerAction, sanitizeBrazilianSeller } from "@/core/search/brazilBookingLinks";
 import type { Modality, SearchResponse, Trip, TripLeg } from "@/core/search/flights";
+import { isBookableCivilDate, isValidCivilDate } from "@/core/search/query";
 import { CABIN_LABEL, type Cabin } from "@/core/types";
 
 // Busca consolidada: dinheiro e milhas de todas as fontes conectadas, só com
@@ -126,13 +127,20 @@ const maxStops = (t: Trip) => Math.max(t.out.stops ?? 0, t.back?.stops ?? 0);
 
 /** Sem parâmetros: tudo vazio para o usuário escolher (a origem vem da localização). */
 function formFromParams(p: URLSearchParams): Form {
-  const volta = p.get("volta") ?? "";
+  const rawOrigin = (p.get("de") ?? "").trim().toUpperCase();
+  const rawDest = (p.get("para") ?? "").trim().toUpperCase();
+  const rawIda = (p.get("ida") ?? "").trim();
+  const rawVolta = (p.get("volta") ?? "").trim();
+  const origin = /^[A-Z]{3}$/.test(rawOrigin) ? rawOrigin : "";
+  const destination = /^[A-Z]{3}$/.test(rawDest) ? rawDest : "";
+  const departDate = isValidCivilDate(rawIda) ? rawIda : "";
+  const returnDate = origin && isValidCivilDate(rawVolta) && (!departDate || rawVolta >= departDate) ? rawVolta : "";
   return {
-    origin: p.get("de") ?? "",
-    destination: p.get("para") ?? "",
-    departDate: p.get("ida") ?? "",
-    returnDate: p.has("de") ? volta : "",
-    roundTrip: p.has("de") ? !!volta : true,
+    origin,
+    destination,
+    departDate,
+    returnDate,
+    roundTrip: p.has("de") ? !!rawVolta : true,
     cabin: (p.get("cabine") as Cabin | null) ?? "any",
   };
 }
@@ -234,8 +242,24 @@ export function SearchClient() {
   );
 
   useEffect(() => {
-    if (params.get("de")) void run(form);
-    // busca inicial apenas quando chegou com parâmetros
+    if (!params.get("de") && !params.get("para") && !params.get("ida")) return;
+    if (!form.origin || !form.destination) {
+      setFieldError({ field: !form.origin ? "origin" : "destination", message: !form.origin ? "Escolha o aeroporto de origem." : "Escolha o aeroporto de destino." });
+      setMobileFormOpen(true);
+      return;
+    }
+    if (!form.departDate || !isBookableCivilDate(form.departDate)) {
+      setFieldError({ field: "departDate", message: "Escolha uma data de ida válida entre hoje e os próximos 12 meses." });
+      setMobileFormOpen(true);
+      return;
+    }
+    if (form.roundTrip && (!form.returnDate || !isBookableCivilDate(form.returnDate) || form.returnDate < form.departDate)) {
+      setFieldError({ field: "returnDate", message: "Escolha uma data de volta válida, ou mude para só ida." });
+      setMobileFormOpen(true);
+      return;
+    }
+    void run(form);
+    // busca inicial apenas quando chegou com parâmetros válidos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -268,13 +292,16 @@ export function SearchClient() {
       focusField("busca-dest");
       return;
     }
-    if (!form.departDate) {
-      setFieldError({ field: "departDate", message: "Escolha a data de ida." });
+    if (!form.departDate || !isBookableCivilDate(form.departDate)) {
+      setFieldError({
+        field: "departDate",
+        message: form.departDate ? "Escolha uma data de ida entre hoje e os próximos 12 meses." : "Escolha a data de ida.",
+      });
       setMobileFormOpen(true);
       focusField("busca-ida");
       return;
     }
-    if (form.roundTrip && !form.returnDate) {
+    if (form.roundTrip && (!form.returnDate || !isBookableCivilDate(form.returnDate) || form.returnDate < form.departDate)) {
       setFieldError({ field: "returnDate", message: "Escolha a data de volta, ou mude para só ida." });
       setMobileFormOpen(true);
       focusField("busca-volta");

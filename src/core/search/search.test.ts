@@ -76,9 +76,10 @@ describe("busca consolidada", () => {
   });
 
   it("valida a consulta da URL", () => {
-    expect(parseFlightQuery(new URLSearchParams("de=gru&para=lis&ida=2030-01-10")).ok).toBe(true);
-    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=GRU&ida=2030-01-10")).ok).toBe(false);
-    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=LIS&ida=2030-01-10&volta=2030-01-01")).ok).toBe(false);
+    const ref = new Date("2030-01-01T12:00:00Z");
+    expect(parseFlightQuery(new URLSearchParams("de=gru&para=lis&ida=2030-01-10"), ref).ok).toBe(true);
+    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=GRU&ida=2030-01-10"), ref).ok).toBe(false);
+    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=LIS&ida=2030-01-10&volta=2030-01-01"), ref).ok).toBe(false);
   });
 });
 
@@ -181,5 +182,26 @@ describe("viagens diferentes com o mesmo primeiro voo", () => {
     });
     await runRobot(g, store);
     expect(searchFlights(store, { ...q, departDate: D }, [g]).trips).toHaveLength(2);
+  });
+
+  it("rejeita datas impossíveis/passadas e impede combinar volta antes da chegada da ida", async () => {
+    const { parseFlightQuery } = await import("./query");
+    const today = new Date("2026-12-03T12:00:00Z");
+    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=LIS&ida=2027-02-30"), today).ok).toBe(false);
+    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=LIS&ida=2020-01-01"), today).ok).toBe(false);
+    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=LIS&ida=9999-06-15"), today).ok).toBe(false);
+    expect(parseFlightQuery(new URLSearchParams("de=GRU&para=LIS&ida=2027-03-10"), today).ok).toBe(true);
+
+    const store = openStore(":memory:");
+    const D = day(50);
+    const g = robot("g", { kind: "cash" }, {
+      fares: [
+        fare({ origin: "GRU", destination: "LIS", departDate: D, departAt: `${D}T10:00:00`, arriveAt: `${D}T20:00:00`, flightNumbers: "TP1", cashAmount: 2000 }),
+        fare({ origin: "LIS", destination: "GRU", departDate: D, departAt: `${D}T09:00:00`, arriveAt: `${D}T19:00:00`, flightNumbers: "TP2", cashAmount: 2000 }),
+      ],
+      calls: 1, partial: false, itemErrors: [],
+    });
+    await runRobot(g, store);
+    expect(searchFlights(store, { ...q, departDate: D, returnDate: D }, [g]).trips).toHaveLength(0);
   });
 });

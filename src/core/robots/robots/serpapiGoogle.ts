@@ -92,24 +92,50 @@ const cacheDir = () => runtimeCacheDir("serpapi");
 export const serpCacheDir = cacheDir;
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Reserva uma consulta do dia ou recusa (o teto vale para o servidor e os robôs juntos). */
+/** Serializa reservas locais em disco para eliminar race condition em chamadas concorrentes. */
+let localReserveQueue: Promise<unknown> = Promise.resolve();
+
+/** Reserva uma consulta do dia ou recusa (compartilhada via PostgreSQL em produção, com lock local em dev). */
 export async function serpReserve(): Promise<boolean> {
   return reserve();
 }
 
 async function reserve(): Promise<boolean> {
   const cap = Number(process.env.SERPAPI_DAILY_CALLS ?? 8);
-  const file = path.join(cacheDir(), "budget.json");
-  let b = { day: today(), calls: 0 };
-  try {
-    const saved = JSON.parse(await readFile(file, "utf8"));
-    if (saved.day === b.day) b = saved;
-  } catch {}
-  if (b.calls >= cap) return false;
-  b.calls++;
-  await mkdir(cacheDir(), { recursive: true });
-  await writeFile(file, JSON.stringify(b));
-  return true;
+  if (!Number.isFinite(cap) || cap <= 0) return false;
+
+  // Em produção com PostgreSQL, usa a tabela atômica `monitoring_provider_budget` (SELECT ... FOR UPDATE)
+  // compartilhada entre todas as instâncias serverless e o adaptador v2 (`google_flights_serpapi`).
+  if (process.env.DATABASE_WORKER_URL || process.env.DATABASE_URL) {
+    try {
+      const { monitoringRuntime } = await import("../../db/runtime");
+      const runtime = await monitoringRuntime();
+      if (runtime.repo.budget) {
+        const blocked = await runtime.repo.budget.take("google_flights_serpapi", new Date(), 0, cap, 60);
+        return blocked === null;
+      }
+    } catch {
+      // Em falha transitória de conexão, cai para o lock local sem derrubar o processo.
+    }
+  }
+
+  const runLocal = async (): Promise<boolean> => {
+    const file = path.join(cacheDir(), "budget.json");
+    let b = { day: today(), calls: 0 };
+    try {
+      const saved = JSON.parse(await readFile(file, "utf8"));
+      if (saved.day === b.day && typeof saved.calls === "number") b = saved;
+    } catch {}
+    if (b.calls >= cap) return false;
+    b.calls++;
+    await mkdir(cacheDir(), { recursive: true });
+    await writeFile(file, JSON.stringify(b));
+    return true;
+  };
+
+  const next = localReserveQueue.then(runLocal, runLocal);
+  localReserveQueue = next.then(() => undefined, () => undefined);
+  return next;
 }
 
 const ids = (code: string) => (METRO_AREAS[code]?.airports ?? [code]).join(",");
