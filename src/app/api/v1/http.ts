@@ -10,12 +10,18 @@ import { MonitoringUnavailable } from "@/core/db/runtime";
 
 type V1AuthGlobal = typeof globalThis & {
   travelVisionV1AuthPool?: { url: string; pool: Pool };
+  travelVisionV1AuthStore?: { cacheKey: string; store: ApiClientStore };
 };
 
 const g = globalThis as V1AuthGlobal;
 
 function getAuthStore(): ApiClientStore {
-  const url = process.env.DATABASE_URL?.trim();
+  const url = process.env.DATABASE_URL?.trim() ?? "";
+  const staticKeys = process.env.AWARDS_API_KEYS ?? "";
+  const cacheKey = `${url}|${staticKeys}`;
+  if (g.travelVisionV1AuthStore?.cacheKey === cacheKey) {
+    return g.travelVisionV1AuthStore.store;
+  }
   let pgStore: ApiClientStore | null = null;
   if (url) {
     if (!g.travelVisionV1AuthPool || g.travelVisionV1AuthPool.url !== url) {
@@ -32,7 +38,9 @@ function getAuthStore(): ApiClientStore {
     }
     pgStore = createPostgresApiClientStore(g.travelVisionV1AuthPool.pool);
   }
-  return createCompositeApiClientStore(pgStore, process.env.AWARDS_API_KEYS);
+  const store = createCompositeApiClientStore(pgStore, staticKeys || undefined);
+  g.travelVisionV1AuthStore = { cacheKey, store };
+  return store;
 }
 
 export async function authorizeV1Request(request: Request) {

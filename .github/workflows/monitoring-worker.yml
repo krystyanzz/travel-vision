@@ -47,3 +47,14 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           APP_BASE_URL: ${{ secrets.APP_BASE_URL || 'https://travel-vision.vercel.app' }}
         run: npm run worker:scheduler -- --once
+
+      - name: Notify Ops Telegram on failure
+        if: failure() && env.OPS_TELEGRAM_BOT_TOKEN != '' && env.OPS_CHAT_ID != ''
+        env:
+          OPS_TELEGRAM_BOT_TOKEN: ${{ secrets.OPS_TELEGRAM_BOT_TOKEN }}
+          OPS_CHAT_ID: ${{ secrets.OPS_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${OPS_TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${OPS_CHAT_ID}" \
+            --data-urlencode "text=⚠️ Travel Vision: falha no monitoring-worker. Verifique o log: ${RUN_URL}" > /dev/null

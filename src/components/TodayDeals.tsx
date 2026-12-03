@@ -13,7 +13,7 @@ import {
   type TodayDealCard,
 } from "./todayDealsHelpers";
 
-const SKELETON_CARDS = 3;
+const SKELETON_CARDS = 6;
 
 type State =
   | { status: "loading"; origin: string | null }
@@ -47,7 +47,7 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
         verdict: "",
         directOnly: false,
         userCpmCostBrl: null,
-        limit: 100,
+        limit: 24,
       },
       controller.signal,
     )

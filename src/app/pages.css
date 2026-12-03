@@ -2522,7 +2522,7 @@
   text-align: center;
   font: 600 16px/1.2 var(--font-display);
   font-variant-numeric: tabular-nums;
-  outline: none;
+  outline: 2px solid transparent;
   padding: 0;
 }
 .day-stepper-unit {

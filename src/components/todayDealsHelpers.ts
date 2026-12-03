@@ -1,8 +1,8 @@
 // Cartões de "Ofertas de hoje" na home: só tarifas reais devolvidas por /api/explore.
 // A referência em milhas é a faixa típica do catálogo (nunca disponibilidade) ou um resgate encontrado para a mesma viagem (trecho, data e sentido).
-import { airport } from "@/core/airportsDb";
 import type { Cabin, FareItem } from "@/core/contracts";
 import { SWEET_SPOTS } from "@/core/miles/sweetSpots";
+import { airportSummary } from "./airportSummary";
 import { CABIN_LABELS, formatBrl, formatShortDate } from "./exploreHelpers";
 
 export const TODAY_DEALS_MAX = 6;
@@ -121,7 +121,7 @@ export function pickTodayDeals(
     .sort((a, b) => cashOf(a)! - cashOf(b)! || a.destination.localeCompare(b.destination))
     .slice(0, opts.max ?? TODAY_DEALS_MAX)
     .map(fare => {
-      const place = airport(fare.destination);
+      const place = airportSummary(fare.destination);
       const cashBrl = cashOf(fare)!;
       const params = new URLSearchParams({ origins: fare.origin, destinations: fare.destination });
       const { milesLabel, upgradeLabel } = milesLabels(fare, awards);
@@ -147,7 +147,7 @@ export function pickTodayDeals(
 
 /** "Vitória (VIX)" quando o aeroporto é conhecido; senão só o código. */
 export function originLabel(code: string): string {
-  const city = airport(code)?.city;
+  const city = airportSummary(code)?.city;
   return city ? `${city} (${code})` : code;
 }
 

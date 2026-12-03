@@ -21,7 +21,7 @@ import { SelectPopover } from "@/components/ui/SelectPopover";
 import { Sheet } from "@/components/ui/Sheet";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
 import { MAX_MILHEIRO_BRL, MIN_MILHEIRO_BRL, useSavedMilheiro } from "@/components/userMilheiro";
-import { airport } from "@/core/airportsDb";
+import { airportSummary } from "@/components/airportSummary";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
@@ -533,8 +533,8 @@ export function SearchClient() {
       .map((t) => t.totalBrl!)
       .sort((a, b) => a - b)[0] ?? idaFrom;
     const maxCashBrl = cheapestCash ? Math.round(cheapestCash * 0.95) : undefined;
-    const originCity = airport(origin)?.city ?? origin;
-    const destCity = airport(destination)?.city ?? destination;
+    const originCity = airportSummary(origin)?.city ?? origin;
+    const destCity = airportSummary(destination)?.city ?? destination;
     const windowLabel = `${departFrom.slice(8)}/${departFrom.slice(5, 7)} a ${departTo.slice(8)}/${departTo.slice(5, 7)}`;
     const thresholdLabel = maxCashBrl
       ? `abaixo de ${brl(maxCashBrl)} (ou resgate vantajoso)`
@@ -592,7 +592,7 @@ export function SearchClient() {
       ) : null}
 
       <form className={`card search-form search-form-v3${canCollapseMobileForm ? " is-mobile-collapsed" : ""}`} onSubmit={submit}>
-        <div className="trip-type" role="radiogroup" aria-label="Tipo de viagem">
+        <div className="trip-type" role="group" aria-label="Tipo de viagem">
           {[
             [true, "Ida e volta"],
             [false, "Só ida"],
@@ -600,8 +600,7 @@ export function SearchClient() {
             <button
               key={String(v)}
               type="button"
-              role="radio"
-              aria-checked={form.roundTrip === v}
+              aria-pressed={form.roundTrip === v}
               className={form.roundTrip === v ? "is-on" : ""}
               onClick={() => {
                 setForm({ ...form, roundTrip: v as boolean });

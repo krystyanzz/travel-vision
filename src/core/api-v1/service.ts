@@ -125,6 +125,7 @@ export async function queryCalendar(
   const collected: FareItem[] = [];
   let cursor: string | undefined;
   let lastMeta: Awaited<ReturnType<typeof exploreCached>> | null = null;
+  let truncated = false;
 
   for (let page = 0; page < 4; page++) {
     const res = await exploreCached(
@@ -151,6 +152,10 @@ export async function queryCalendar(
     lastMeta = res;
     collected.push(...res.items);
     if (!res.pagination.hasMore || !res.pagination.nextCursor) break;
+    if (page === 3) {
+      truncated = true;
+      break;
+    }
     cursor = res.pagination.nextCursor;
   }
 
@@ -218,6 +223,7 @@ export async function queryCalendar(
     },
     days,
     totalDays: days.length,
+    truncated,
     fx: lastMeta?.fx ?? {},
     cache: lastMeta?.cache ?? null,
     capabilities: lastMeta?.capabilities ?? options.capabilities ?? SYNTHETIC_CAPABILITIES,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedAwardFare, ProviderCapabilities } from "../contracts";
+import type { NormalizedAwardFare, NormalizedCashFare, ProviderCapabilities } from "../contracts";
 import { DealScoringEngine } from "../cpm/engine";
 import type { SnapshotRecord } from "../db/repository";
 import type { SearchResponse } from "./flights";
@@ -149,5 +149,42 @@ describe("mergeMonitoringAwardsIntoSearch", () => {
     const merged = mergeMonitoringAwardsIntoSearch(base, [makeAwardSnapshot(mockFare)], {}, liveCaps, NOW);
     expect(merged.trips).toHaveLength(0);
     expect(merged.modalities.find(m => m.id === "smiles")?.status).toBe("sem_fonte");
+  });
+
+  it("merges real cached cash snapshots from PostgreSQL into SearchResponse so /explorar and /busca stay aligned", () => {
+    const cashFare: NormalizedCashFare = {
+      kind: "cash",
+      providerId: "travelpayouts",
+      sourceKey: "tp:gru-lis-1",
+      origin: "GRU",
+      destination: "LIS",
+      departDate: "2027-03-12",
+      cabin: "economy",
+      price: { amount: 2150, currency: "BRL" },
+      operatingCarriers: ["TP"],
+      flightNumbers: ["TP88"],
+      stops: 0,
+      durationMin: 575,
+      availability: "cached",
+      isSynthetic: false,
+      observedAt: NOW.toISOString(),
+    };
+    const base = baseSearchResponse();
+    base.legs[0].results = [];
+    base.modalities[0].status = "sem_resultados";
+    const engine = new DealScoringEngine(() => NOW);
+    const snap: SnapshotRecord = {
+      id: "99",
+      routeId: "route-cash",
+      fingerprint: "fp-cash-99",
+      fare: cashFare,
+      scoring: engine.evaluate({ fare: cashFare }),
+      expiresAt: "2026-12-02T12:00:00Z",
+    };
+    const cashOnlyCaps: ProviderCapabilities = { ...liveCaps, awardLive: false };
+    const merged = mergeMonitoringAwardsIntoSearch(base, [snap], {}, cashOnlyCaps, NOW);
+    expect(merged.trips).toHaveLength(1);
+    expect(merged.trips[0]).toMatchObject({ kind: "cash", totalBrl: 2150, ticket: "so_ida" });
+    expect(merged.modalities.find(m => m.id === "cash")?.status).toBe("com_resultados");
   });
 });

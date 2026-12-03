@@ -123,7 +123,7 @@ export default function RobotsPage() {
               {r.reason && <p className="robot-reason">{r.reason}</p>}
               <p className="robot-terms">
                 Uso comercial: {r.source.commercialUse.replace("_", " ")} ·{" "}
-                <a href={r.source.termsUrl} target="_blank" rel="noopener">termos</a>
+                <a href={r.source.termsUrl} target="_blank" rel="noopener noreferrer">termos</a>
               </p>
             </article>
           ))}

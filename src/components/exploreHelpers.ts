@@ -1,9 +1,9 @@
-import { airport } from "@/core/airportsDb";
 import { SWEET_SPOTS } from "@/core/miles/sweetSpots";
 import type { Cabin, DealScoreResult, FareItem, Verdict } from "@/core/contracts";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import { round2, verdictLabelPtBr } from "@/core/cpm/engine";
 import { scoreCpm, totalScore } from "@/core/cpm/score";
+import { airportSummary } from "./airportSummary";
 
 const brlFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -310,7 +310,7 @@ export function groupOffersByDestination(items: FareItem[]) {
     const bestCash = offers.filter(item => item.kind === "cash" && item.pricing.cashBrl != null)
       .sort((a, b) => a.pricing.cashBrl! - b.pricing.cashBrl!).at(0);
     const bestItem = bestAward ?? bestCash ?? offers[0];
-    const place = airport(destination);
+    const place = airportSummary(destination);
     const origin = bestItem.origin;
     const references = SWEET_SPOTS.filter(s => s.corridor.origins.includes(origin) && s.corridor.destinations.includes(destination));
     // Compara sempre a mesma cabine por padrão; Executiva/Primeira para uma tarifa econômica vira ação separada.
