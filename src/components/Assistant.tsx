@@ -58,7 +58,7 @@ const placeRef = async (code: string): Promise<PlaceRef> => {
   }
 };
 
-export function Assistant() {
+export function Assistant({ initialQuery }: { initialQuery?: string } = {}) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [examples, setExamples] = useState<readonly string[]>(DEFAULT_ASSISTANT_EXAMPLES);
   const [text, setText] = useState("");
@@ -66,6 +66,7 @@ export function Assistant() {
   const [watchDraft, setWatchDraft] = useState<AssistantWatchDraft | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const initialSentRef = useRef<string | null>(null);
   // a página só acompanha a conversa depois que o cliente pergunta algo nesta visita
   const follow = useRef(false);
   const followedTurn = useRef<string | null>(null);
@@ -177,6 +178,15 @@ export function Assistant() {
     if (busy) deferredOrigin.current = code;
     else void applyOrigin(code);
   };
+
+  // Quando aberto a partir da Home mobile com um pedido já escrito, envia automaticamente uma única vez.
+  useEffect(() => {
+    const q = initialQuery?.trim();
+    if (!q || initialSentRef.current === q) return;
+    initialSentRef.current = q;
+    void send(q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   // a resposta pendente chegou: agora refaz a pergunta com a origem escolhida no meio do caminho
   useEffect(() => {

@@ -3,7 +3,7 @@ import { HomeMotion } from "@/components/HomeMotion";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
 import { HomeSearchSwitcher } from "@/components/HomeSearchSwitcher";
-import { MobileHomeShortcuts } from "@/components/MobileHomeShortcuts";
+import { MobileHomeShowcase } from "@/components/MobileHomeShowcase";
 import { TodayDeals } from "@/components/TodayDeals";
 import { metroOriginsFrom } from "@/components/exploreState";
 import { METRO_AREAS } from "@/core/airportsDb";
@@ -74,6 +74,9 @@ function ToolIcon({ id }: { id: (typeof DESKTOP_TOOLS)[number]["id"] }) {
 export default function Home() {
   return (
     <>
+      <MobileHomeShowcase />
+
+      <div className="d-home-page">
       <section className="hero" aria-labelledby="hero-title">
         <HeroAircraft />
         <HomeMotion />
@@ -90,11 +93,9 @@ export default function Home() {
 
       <TodayDeals metroOrigins={METRO_ORIGINS} />
 
-      <MobileHomeShortcuts />
-
       <HomeBreakEvenShowcase />
 
-      {/* Faixa compacta de ferramentas (Desktop >= 769px; no celular o acesso fica em MobileHomeShortcuts) */}
+      {/* Faixa compacta de ferramentas (Desktop >= 769px) */}
       <section className="section d-home-tools" aria-labelledby="tools-heading">
         <div className="container">
           <div className="d-tools-head">
@@ -116,6 +117,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      </div>
 
       <script
         type="application/ld+json"
