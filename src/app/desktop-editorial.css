@@ -1,0 +1,823 @@
+/* ==========================================================================
+   Travel Vision — Desktop Editorial Redesign (>= 769px)
+   Flighty + Airbnb + Linear · Light & Dark de 1ª classe
+   Mobile (<= 768px) permanece 100% isolado em mobile-app.css.
+   ========================================================================== */
+
+@media (max-width: 768px) {
+  .d-home-tools {
+    display: none;
+  }
+}
+
+@media (min-width: 769px) {
+  :root {
+    --header-h: 68px;
+    --d-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+    /* Dark · Flighty OLED (sem halos neon genéricos) */
+    --bg: #07090d;
+    --surface: #11151e;
+    --bg-elev: #141923;
+    --surface-strong: #19202d;
+    --surface-subtle: #151a24;
+    --surface-hover: #1d2433;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #f8fafc;
+    --text-muted: #9aa6b8;
+    --text-subtle: #8895a7;
+    --card-bg: #11151e;
+    --nav-glass: rgba(7, 9, 13, 0.8);
+    --search-glass: rgba(15, 20, 30, 0.84);
+    --d-card-shadow: 0 10px 30px -16px rgba(0, 0, 0, 0.65);
+    --d-accent-tint: rgba(56, 189, 248, 0.13);
+
+    --btn-primary-bg: #0284c7;
+    --btn-primary-bg-hover: #0369a1;
+    --btn-primary-border: #0284c7;
+    --btn-primary-border-hover: #0ea5e9;
+    --btn-primary-text: #ffffff;
+    --btn-primary-shadow: 0 6px 20px -8px rgba(2, 132, 199, 0.52);
+    --btn-primary-shadow-hover: 0 10px 24px -8px rgba(14, 165, 233, 0.6);
+    --glow: 0 12px 32px -16px rgba(0, 0, 0, 0.72);
+    --page-glow: none;
+  }
+
+  :root[data-theme="light"] {
+    /* Light · Airbnb Editorial */
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --bg-elev: #ffffff;
+    --surface-strong: #ffffff;
+    --surface-subtle: #eef1f5;
+    --surface-hover: #e5eaf0;
+    --border: rgba(15, 23, 42, 0.085);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --text: #0b0e14;
+    --text-muted: #525e70;
+    --text-subtle: #5c687a;
+    --card-bg: #ffffff;
+    --nav-glass: rgba(245, 246, 248, 0.86);
+    --search-glass: rgba(255, 255, 255, 0.94);
+    --d-card-shadow: 0 6px 24px -10px rgba(15, 23, 42, 0.1);
+    --d-accent-tint: rgba(2, 132, 199, 0.1);
+
+    --btn-primary-bg: #0369a1;
+    --btn-primary-bg-hover: #075985;
+    --btn-primary-border: #0369a1;
+    --btn-primary-border-hover: #075985;
+    --btn-primary-text: #ffffff;
+    --btn-primary-shadow: 0 6px 18px -8px rgba(3, 105, 161, 0.42);
+    --btn-primary-shadow-hover: 0 10px 22px -8px rgba(3, 105, 161, 0.5);
+    --glow: 0 8px 26px -12px rgba(15, 23, 42, 0.14);
+    --page-glow: none;
+  }
+
+  body {
+    background: var(--bg);
+  }
+
+  .btn,
+  .card,
+  .today-deals-card,
+  .d-tool-card,
+  .xp-card,
+  .trip-card,
+  .m-header-alerts,
+  .tg-float-fab {
+    transition:
+      transform 160ms var(--d-ease-out),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .btn:active,
+  .m-header-alerts:active,
+  .tg-float-fab:active {
+    transform: scale(0.98);
+  }
+
+  /* ========================================================================
+     1. Header Compacto (68px) + Pílula Alertas (sem CTA redundante)
+     ======================================================================== */
+  .site-header {
+    height: var(--header-h);
+  }
+
+  .site-header::before {
+    background: var(--nav-glass);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .site-header.at-home-top {
+    background: linear-gradient(180deg, rgba(7, 9, 13, 0.72) 0%, transparent 100%);
+  }
+
+  :root[data-theme="light"] .site-header.at-home-top {
+    background: linear-gradient(180deg, rgba(245, 246, 248, 0.88) 0%, transparent 100%);
+  }
+
+  .brand {
+    gap: 10px;
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: -0.028em;
+  }
+
+  .brand svg {
+    width: 34px;
+    height: 34px;
+    filter: none;
+  }
+
+  .nav {
+    padding: 4px;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(18px) saturate(150%);
+    box-shadow: none;
+  }
+
+  :root[data-theme="light"] .nav {
+    background: rgba(255, 255, 255, 0.88);
+    border-color: var(--border);
+    box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+  }
+
+  .nav a {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    border-radius: var(--radius-pill);
+  }
+
+  .nav a:hover {
+    color: var(--text);
+    background: var(--surface-subtle);
+  }
+
+  .nav a[aria-current="page"] {
+    color: var(--accent);
+    font-weight: 650;
+    background: var(--d-accent-tint);
+    box-shadow: none;
+  }
+
+  .nav a[aria-current="page"]::after {
+    display: none;
+  }
+
+  /* Evita duplicar "Alertas" na barra: no desktop ele ganha pílula dedicada com ícone do Telegram ao lado do Tema */
+  .site-header .nav a[href="/explorar?telegram=1"] {
+    display: none;
+  }
+
+  .site-header-actions {
+    gap: 8px;
+  }
+
+  .header-cta {
+    display: none;
+  }
+
+  .m-header-alerts {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 15px;
+    border-radius: var(--radius-pill);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    background: var(--d-accent-tint);
+    color: var(--accent);
+    font: 600 0.875rem/1 var(--font-display);
+    cursor: pointer;
+  }
+
+  .m-header-alerts:hover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+
+  .theme-toggle {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  /* Botão flutuante do Telegram preservado no PC, com acabamento editorial limpo */
+  .tg-float-fab {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--d-card-shadow);
+    color: var(--text);
+  }
+
+  .tg-float-fab:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  /* ========================================================================
+     2. Hero Desktop — Avião Cinematográfico Preservado + Primeiro Plano Limpo
+     ======================================================================== */
+  .hero {
+    --hero-h: clamp(540px, 64svh, 640px);
+    padding: calc(var(--header-h) + clamp(32px, 5vh, 54px)) 0 clamp(36px, 4.5vh, 52px);
+  }
+
+  .hero-kicker {
+    display: none;
+  }
+
+  :root[data-theme="light"] .hero-grade {
+    background:
+      linear-gradient(180deg, rgba(245, 246, 248, 0.84) 0%, transparent calc(var(--header-h) + 180px)),
+      linear-gradient(90deg, var(--bg) 0%, rgba(245, 246, 248, 0.94) 16%, rgba(245, 246, 248, 0.72) 44%, transparent 68%),
+      linear-gradient(0deg, var(--bg) 0%, rgba(245, 246, 248, 0.85) 14%, transparent 48%);
+  }
+
+  :root[data-theme="light"] .hero-horizon {
+    opacity: 0.4;
+  }
+
+  .hero h1 {
+    font-size: clamp(2.55rem, 1.8rem + 2vw, 3.65rem);
+    font-weight: 700;
+    line-height: 1.06;
+    letter-spacing: -0.036em;
+    margin: 0 0 14px;
+    color: var(--hero-title);
+  }
+
+  .hero h1 .accent-text,
+  :root[data-theme="light"] .hero h1 .accent-text {
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: var(--accent);
+    -webkit-text-fill-color: currentColor;
+  }
+
+  .hero .lead {
+    font-size: 1.08rem;
+    line-height: 1.5;
+    max-width: 36rem;
+    margin-bottom: 26px;
+    color: var(--hero-lead);
+  }
+
+  /* Busca da Home: mantém Assistente + Buscar por datas com superfícies limpas */
+  .hero .home-search-tabs {
+    display: inline-flex;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    border: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    margin-bottom: 12px;
+  }
+
+  .hero .home-search-tab {
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .hero .home-search-tab.is-active,
+  :root[data-theme="light"] .hero .home-search-tab.is-active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.16);
+  }
+
+  .hero .assistant-bar,
+  .hero .quick-search {
+    border-radius: 18px;
+    border: 1px solid var(--border-strong);
+    background: var(--search-glass);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: var(--d-card-shadow);
+  }
+
+  .hero .assistant-examples .chip {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    border-color: var(--border);
+    color: var(--text-muted);
+  }
+
+  .hero .assistant-examples .chip:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--surface);
+  }
+
+  /* ========================================================================
+     3. Assinatura Flighty Boarding Pass (Home Ofertas de Hoje + /explorar)
+     ======================================================================== */
+  .m-bp-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px dashed var(--border-strong);
+  }
+
+  .m-bp-route {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text);
+  }
+
+  .m-bp-route strong {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: 0.025em;
+  }
+
+  .m-bp-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--accent);
+  }
+
+  .m-bp-line::before,
+  .m-bp-line::after {
+    content: "";
+    width: 18px;
+    height: 1px;
+    background: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  }
+
+  .m-bp-line svg {
+    transform: rotate(90deg);
+  }
+
+  .m-bp-trip {
+    font-size: 0.8125rem;
+    font-weight: 550;
+    color: var(--text-muted);
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    white-space: nowrap;
+  }
+
+  /* Ofertas de hoje na Home */
+  .today-deals {
+    padding: 28px 0 36px;
+  }
+
+  .today-deals .eyebrow {
+    display: none;
+  }
+
+  .today-deals-head {
+    margin-bottom: 18px;
+  }
+
+  .today-deals-head h2 {
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin: 0;
+  }
+
+  .today-deals-grid {
+    gap: 16px;
+  }
+
+  .today-deals-card {
+    padding: 20px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+    gap: 4px;
+  }
+
+  .today-deals-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+    box-shadow: var(--d-card-shadow);
+  }
+
+  .today-deals-route {
+    display: none;
+  }
+
+  .today-deals-place {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .today-deals-place strong {
+    font-size: 1.125rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .today-deals-price {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    color: var(--text);
+    margin-top: 8px;
+  }
+
+  .today-deals-miles,
+  .today-deals-upgrade {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    color: var(--accent);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+
+  /* ========================================================================
+     4. Ponto de Equilíbrio + Faixa de 4 Ferramentas na Home Desktop
+     ======================================================================== */
+  .home-breakeven-section {
+    padding: 40px 0;
+  }
+
+  .home-breakeven-card {
+    border-radius: 22px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+    padding: 24px;
+  }
+
+  .home-breakeven-result {
+    border-radius: 16px;
+    background: var(--surface-subtle);
+    padding: 16px 18px;
+  }
+
+  .d-home-tools {
+    padding: 28px 0 64px;
+  }
+
+  .d-tools-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  .d-tools-head h2 {
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin: 0;
+  }
+
+  .d-tools-hub-link {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .d-tools-hub-link:hover {
+    text-decoration: underline;
+  }
+
+  .d-tools-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  @media (max-width: 1080px) {
+    .d-tools-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .d-tool-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 20px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+    text-decoration: none;
+    color: var(--text);
+  }
+
+  .d-tool-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  }
+
+  .d-tool-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-subtle);
+    color: var(--accent);
+  }
+
+  .d-tool-card h3 {
+    font-size: 1.05rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin: 2px 0 0;
+    color: var(--text);
+  }
+
+  .d-tool-card p {
+    font-size: 0.875rem;
+    line-height: 1.45;
+    margin: 0;
+  }
+
+  /* ========================================================================
+     5. Telas Internas Desktop — Superfícies Unificadas + Workbenches
+     ======================================================================== */
+  .page,
+  .explore-page,
+  .search-page,
+  .simulator-page,
+  .wallet-page {
+    padding-top: 24px;
+    padding-bottom: 48px;
+  }
+
+  .page-bar {
+    margin-bottom: 20px;
+  }
+
+  .page-bar h1 {
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: -0.032em;
+  }
+
+  .card,
+  .panel {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+  }
+
+  /* ---- /explorar Desktop ---- */
+  .explore-page [data-testid="telegram-alerts-btn"] {
+    display: none;
+  }
+
+  .explore-page .xp-card {
+    padding: 18px 20px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+  }
+
+  .explore-page .xp-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  }
+
+  .explore-page .xp-card > header .xp-route {
+    display: none;
+  }
+
+  .explore-page .xp-card > header h2 {
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+
+  .explore-page .xp-card .xp-fare {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--surface-subtle);
+    border: 0;
+  }
+
+  .explore-page .xp-card .xp-fare strong {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.45rem;
+  }
+
+  .explore-page .xp-card .xp-ref {
+    margin-top: 8px;
+    border-radius: 14px;
+    padding: 11px 14px;
+    background: var(--surface-subtle);
+  }
+
+  .explore-page .explore-sub-section {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+    padding: 0;
+    margin-top: 16px;
+  }
+
+  .explore-page .explore-sub-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 22px;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .explore-page .explore-sub-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .explore-page .explore-sub-head::after {
+    content: "›";
+    font-size: 1.45rem;
+    line-height: 1;
+    color: var(--text-muted);
+    transition: transform 180ms var(--d-ease-out);
+  }
+
+  .explore-page .explore-sub-section[open] > .explore-sub-head::after {
+    transform: rotate(90deg);
+  }
+
+  .explore-page .explore-sub-head h2 {
+    font-size: 1.1rem;
+    font-weight: 650;
+    margin: 0;
+  }
+
+  .explore-page .explore-sub-head p.muted {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+
+  .explore-page .explore-sub-section[open] > :not(summary) {
+    padding: 0 22px 22px;
+  }
+
+  /* ---- /busca Desktop ---- */
+  .search-page .search-form-v3 {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+  }
+
+  .search-page .trip-card {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+  }
+
+  .search-page .trip-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border-strong));
+    transform: translateY(-1px);
+  }
+
+  .search-page .trip-price .price {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- /ferias Desktop ---- */
+  .flex-form {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--d-card-shadow);
+  }
+
+  /* ---- /simulador Desktop — Workbench 2 Colunas (Inputs à esquerda, KPIs fixos à direita) ---- */
+  @media (min-width: 1024px) {
+    .simulator-page .stack > section.card {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.95fr);
+      gap: 18px 28px;
+      align-items: start;
+      padding: 26px 28px;
+    }
+
+    .simulator-page .stack > section.card > h2,
+    .simulator-page .stack > section.card > .notice,
+    .simulator-page .stack > section.card > p.muted {
+      grid-column: 1 / -1;
+      margin-bottom: 0;
+    }
+
+    .simulator-page .stack > section.card > .form-grid {
+      grid-column: 1;
+      margin: 0;
+    }
+
+    .simulator-page .stack > section.card > .result-row {
+      grid-column: 2;
+      grid-row: 2 / span 3;
+      margin: 0;
+      padding: 20px 22px;
+      border-radius: 18px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      align-self: stretch;
+    }
+
+    .simulator-page .stack > section.card > .result-row .stat {
+      font-size: 1.65rem;
+    }
+  }
+
+  /* ---- /carteira Desktop — Workbench 2 Colunas (Formulário sticky à esquerda, Saldos à direita) ---- */
+  @media (min-width: 1024px) {
+    .wallet-page .wallet-workbench {
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .wallet-page .wallet-form-card {
+      position: sticky;
+      top: calc(var(--header-h) + 20px);
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 14px;
+      padding: 22px;
+    }
+
+    .wallet-page .wallet-form-card .field,
+    .wallet-page .wallet-form-card .ui-select,
+    .wallet-page .wallet-form-card .ui-select-trigger,
+    .wallet-page .wallet-form-card .input,
+    .wallet-page .wallet-form-card .btn {
+      width: 100%;
+    }
+
+    .wallet-page .wallet-main-col {
+      min-width: 0;
+    }
+
+    .wallet-page .wallet-main-col .grid.grid-3 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .wallet-page .wallet-main-col .grid.grid-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* ---- Rodapé Desktop Limpo ---- */
+  .site-footer {
+    padding: 24px 0 32px;
+    border-top: 1px solid var(--border);
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

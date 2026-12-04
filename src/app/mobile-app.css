@@ -6,10 +6,8 @@
 
 /* Elementos exclusivos do app mobile: invisíveis no desktop */
 .m-tabbar,
-.m-header-alerts,
 .m-home-search-launcher,
-.m-home-shortcuts,
-.m-bp-top {
+.m-home-shortcuts {
   display: none;
 }
 

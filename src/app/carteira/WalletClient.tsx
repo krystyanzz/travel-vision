@@ -49,8 +49,8 @@ export function WalletClient() {
   }
 
   return (
-    <div className="stack">
-      <form className="card form-grid" onSubmit={add} aria-label="Adicionar saldo">
+    <div className="stack wallet-workbench">
+      <form className="card form-grid wallet-form-card" onSubmit={add} aria-label="Adicionar saldo">
         <div className="field">
           <label htmlFor="w-prog">Programa</label>
           <SelectPopover
@@ -91,6 +91,7 @@ export function WalletClient() {
         )}
       </form>
 
+      <div className="stack wallet-main-col">
       {expired.length > 0 && (
         <div className="notice notice-warning" role="status">
           <strong>Já venceram:</strong>
@@ -186,6 +187,7 @@ export function WalletClient() {
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }

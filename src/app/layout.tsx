@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { TelegramFloatingPopup } from "@/components/TelegramFloatingPopup";
 import "./globals.css";
 import "./pages.css";
+import "./desktop-editorial.css";
 import "./mobile-app.css";
 
 // Sora Design System: Geist (display/UI) + Inter (texto corrido) + Geist Mono (números/telemetria).

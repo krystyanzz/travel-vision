@@ -4,63 +4,72 @@ import { HeroAircraft } from "@/components/HeroAircraft";
 import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
 import { HomeSearchSwitcher } from "@/components/HomeSearchSwitcher";
 import { MobileHomeShortcuts } from "@/components/MobileHomeShortcuts";
-import { TelegramIcon } from "@/components/TelegramIcon";
 import { TodayDeals } from "@/components/TodayDeals";
 import { metroOriginsFrom } from "@/components/exploreState";
 import { METRO_AREAS } from "@/core/airportsDb";
-import { CURATED_PROMOTIONS } from "@/core/promotions";
 
 // Montado no servidor: o navegador recebe só "SAO → GRU" etc., não a base de aeroportos.
 const METRO_ORIGINS = metroOriginsFrom(METRO_AREAS);
 
-const PROMOTIONS_CARD = {
-  tag: "Promoções",
-  title: "Radar de bônus",
-  text: "Bônus de transferência, compras bonificadas e compra de pontos, sempre com a fonte oficial.",
-  href: "/radar",
-  cta: "Ver radar de bônus →",
-};
-
-const EXPLORE_CARD = {
-  tag: "Ofertas",
-  title: "Explorar destinos no mapa",
-  text: "Veja os destinos com preço real no mapa e filtre por origem, cabine e programa de milhas.",
-  href: "/explorar",
-  cta: "Explorar no mapa →",
-};
-
-const FEATURES = [
+const DESKTOP_TOOLS = [
   {
-    tag: "Dinheiro",
-    title: "Busca com calendário de preços",
-    text: "Compare o mês inteiro, veja se o preço está baixo, normal ou alto e siga para a compra no parceiro.",
-    href: "/busca",
-    cta: "Ver calendário de preços →",
-  },
-  {
-    tag: "Milhas",
-    title: "Carteira e o que dá para emitir",
-    text: "Informe seus saldos e validades. Nós cruzamos com a disponibilidade e os caminhos de transferência.",
-    href: "/carteira",
-    cta: "Cadastrar meus pontos →",
-  },
-  {
-    tag: "Custo",
+    id: "simulador",
     title: "Simulador do milheiro",
-    text: "Transferências com bônus, compra de pontos e milhas x dinheiro: saiba quanto vale cada resgate.",
+    text: "Bônus de transferência, compra de pontos e milhas vs. dinheiro.",
     href: "/simulador",
-    cta: "Calcular meu milheiro →",
   },
-  // sem campanha oficial cadastrada, o espaço vai para algo que já entrega valor
-  CURATED_PROMOTIONS.length > 0 ? PROMOTIONS_CARD : EXPLORE_CARD,
-];
+  {
+    id: "carteira",
+    title: "Minha carteira",
+    text: "Seus saldos e quanto dá para reunir em cada companhia.",
+    href: "/carteira",
+  },
+  {
+    id: "ferias",
+    title: "Férias flexíveis",
+    text: "Melhor janela de viagem por mês e duração.",
+    href: "/ferias",
+  },
+  {
+    id: "radar",
+    title: "Radar de bônus",
+    text: "Campanhas oficiais dos programas com link da fonte.",
+    href: "/radar",
+  },
+] as const;
 
-const HUBS = [
-  { code: "GRU", name: "São Paulo · Guarulhos" },
-  { code: "GIG", name: "Rio de Janeiro · Galeão" },
-  { code: "BSB", name: "Brasília" },
-  { code: "CNF", name: "Belo Horizonte · Confins" },
-];
+function ToolIcon({ id }: { id: (typeof DESKTOP_TOOLS)[number]["id"] }) {
+  switch (id) {
+    case "simulador":
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="4" y="3" width="16" height="18" rx="3" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M8 7.5h8M8 12h3M13 12h3M8 16h3M13 16h3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case "carteira":
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3" y="6" width="18" height="13" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M16 12.5h5M3 9.5h18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case "ferias":
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.5" y="5.5" width="17" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M8 3.25v3.5M16 3.25v3.5M3.5 10.25h17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case "radar":
+      return (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="5" stroke="currentColor" strokeWidth="1.8" />
+        </svg>
+      );
+  }
+}
 
 export default function Home() {
   return (
@@ -70,14 +79,10 @@ export default function Home() {
         <HomeMotion />
         <div className="container hero-inner">
           <div className="hero-copy">
-            <p className="hero-kicker">
-              <span className="hero-kicker-dot" aria-hidden="true" />
-              Radar em tempo real · Milhas e tarifas
-            </p>
             <h1 id="hero-title">
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>
-            <p className="lead">Compare preços reais e descubra quando vale usar milhas ou dinheiro.</p>
+            <p className="lead">Compare tarifas reais e saiba exatamente quando vale usar milhas ou dinheiro.</p>
             <HomeSearchSwitcher />
           </div>
         </div>
@@ -89,75 +94,29 @@ export default function Home() {
 
       <HomeBreakEvenShowcase />
 
-      <section className="section m-hide-section">
+      {/* Faixa compacta de ferramentas (Desktop >= 769px; no celular o acesso fica em MobileHomeShortcuts) */}
+      <section className="section d-home-tools" aria-labelledby="tools-heading">
         <div className="container">
-          <h2>Decida com números reais</h2>
-          <div className="grid grid-2 features">
-            {FEATURES.map((f) => (
-              <Link key={f.href} href={f.href} className="card feature">
-                <h3>{f.title}</h3>
-                <p className="muted">{f.text}</p>
-                <span className="feature-cta" aria-hidden="true">
-                  {f.cta}
+          <div className="d-tools-head">
+            <h2 id="tools-heading">Ferramentas de decisão</h2>
+            <Link href="/explorar#mapa" className="d-tools-hub-link">
+              Ver malha aérea e hubs →
+            </Link>
+          </div>
+          <div className="d-tools-grid">
+            {DESKTOP_TOOLS.map((tool) => (
+              <Link key={tool.href} href={tool.href} className="d-tool-card">
+                <span className="d-tool-icon">
+                  <ToolIcon id={tool.id} />
                 </span>
+                <h3>{tool.title}</h3>
+                <p className="muted">{tool.text}</p>
               </Link>
             ))}
-            <Link href="/explorar?telegram=1" className="card feature feature-wide feature-telegram">
-              <h3 className="feature-title-with-icon">
-                <TelegramIcon size={18} />
-                Alertas no Telegram
-              </h3>
-              <p className="muted">
-                Peça em português, como “GRU pra Europa em executiva até 90k milhas”, e receba na hora quando surgir resgate ou
-                tarifa no seu teto, com o custo do milheiro já calculado.
-              </p>
-              <span className="feature-cta" aria-hidden="true">
-                Conectar o bot →
-              </span>
-            </Link>
           </div>
         </div>
       </section>
 
-      <section className="section m-hide-section">
-        <div className="container hubs">
-          <div>
-            <h2>Fora dos grandes hubs?</h2>
-            <p className="muted">
-              Sugerimos o melhor hub de conexão para cada destino e somamos o trecho doméstico na comparação, em
-              dinheiro ou em milhas.
-            </p>
-          </div>
-          <ul className="hub-list">
-            {HUBS.map((h) => (
-              <li key={h.code}>
-                <Link href={`/explorar?de=${h.code}#mapa`} className="hub-link">
-                  <span className="hub-code">{h.code}</span>
-                  <span className="muted">{h.name}</span>
-                  <span className="hub-cta">Ver destinos diretos →</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="section m-hide-section">
-        <div className="container">
-          <div className="card trust">
-            <div>
-              <h2>Dados de fontes autorizadas</h2>
-              <p className="muted">
-                Usamos apenas APIs oficiais, contratos e programas de afiliados. Não pedimos senha de programa de
-                fidelidade, banco ou cartão: sua carteira é preenchida por você.
-              </p>
-            </div>
-            <Link href="/privacidade" className="btn btn-ghost">
-              Como tratamos seus dados
-            </Link>
-          </div>
-        </div>
-      </section>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
