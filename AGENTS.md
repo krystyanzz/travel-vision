@@ -136,6 +136,7 @@ travel-vision/
 - **`/busca` limpa:** Não adicionar badges extras de veredito ou ponto de equilíbrio nos cards de voo da `/busca`. No mobile, manter o formulário recolhido em resumo compacto (`Origem → Destino · data · Editar`) quando aberto com parâmetros de busca e os filtros dentro de `<Sheet>` (voos primeiro).
 - **Honestidade de milhas e taxas:** Sempre diferenciar junto ao número `"Faixa estimada · sem assento garantido"` (tabela/referência) de `"Resgate disponível"` (assento real de provider live). Nunca deduzir taxas de uma cabine diferente (ex.: Executiva) no ponto de equilíbrio de Econômica.
 - **Navegação, Telegram e ergonomia 30+:** `Alertas` fica após `Carteira` no header; o pop-up de alertas mantém visual limpo com foco inequívoco no bot do Telegram; textos informativos respeitam piso `>= 13px`, inputs em `16px` (evitar zoom no iOS), áreas de toque `>= 44px` e zero rolagem lateral (`scrollWidth <= clientWidth`).
+- **Delegação padrão para tarefas operacionais (`opencode/deepseek-v4.1-flash-free`):** Por preferência permanente do usuário, delegar por padrão via `delegate_task` ao provider `opencode` com modelo `opencode/deepseek-v4.1-flash-free` (DeepSeek V4.1 Flash Free) as tarefas operacionais e mecânicas — `git add`/`commit`/`push`, execução de `npm run typecheck`/`npm test`/`next build`, otimização de mídia (`ffmpeg`) e deploy quando a CLI/auto-deploy estiver autenticada — para economizar tokens do agente principal. Nunca passar tokens ou segredos em texto claro no prompt do agente delegado.
 
 ---
 
