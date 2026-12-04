@@ -1121,6 +1121,80 @@ html {
     gap: 12px;
   }
 
+  /* ---- Rotas populares (/busca e /ferias iniciais no mobile) ---- */
+  .popular-routes {
+    margin-top: 20px;
+  }
+
+  .popular-routes-head {
+    margin-bottom: 10px;
+  }
+
+  .popular-routes-head h2 {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+
+  .popular-routes-head .muted {
+    display: none;
+  }
+
+  .popular-routes-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .popular-route-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 13px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+    transition: transform 140ms var(--m-ease-out);
+  }
+
+  .popular-route-card:active {
+    transform: scale(0.975);
+  }
+
+  .popular-route-bp {
+    margin-bottom: 6px;
+    padding-bottom: 8px;
+  }
+
+  .popular-route-bp .m-bp-trip {
+    display: none;
+  }
+
+  .popular-route-cities {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .popular-route-cities strong {
+    font-size: 0.9375rem;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  .popular-route-cities .muted {
+    font-size: 0.8125rem;
+  }
+
   /* ---- Sheets nativos mais limpos ---- */
   .mobile-sheet {
     background: var(--surface);

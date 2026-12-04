@@ -11,6 +11,7 @@ import { ago, AvailabilityBadge, dateTime, FreshBadge, money, OpportunityBadge }
 import { brl, brl2, duration, int, toDecimalInput } from "@/components/format";
 import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
+import { PopularRoutes } from "@/components/PopularRoutes";
 import { PriceCalendar } from "@/components/PriceCalendar";
 import { RouteLoader } from "@/components/RouteLoader";
 import { isConfirmingTariff, shouldAutoConfirmTariff, shouldShowSortTabs } from "@/components/searchHelpers";
@@ -669,6 +670,19 @@ export function SearchClient() {
       )}
 
       {pending && !data && <RouteLoader from={pending.params.origin} to={pending.params.destination} />}
+
+      {!data && !pending && !loading && !error && (
+        <PopularRoutes
+          onSelect={(origin, destination) => {
+            const departDate = form.departDate || inDays(45);
+            const returnDate = form.roundTrip ? (form.returnDate && form.returnDate >= departDate ? form.returnDate : addCivilDays(departDate, 7)) : "";
+            const next = { ...form, origin, destination, departDate, returnDate };
+            setForm(next);
+            setFieldError(null);
+            go(next);
+          }}
+        />
+      )}
 
       {data && ida && (
         <>

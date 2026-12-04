@@ -8,6 +8,7 @@ import { createQueryGate, type AppliedQuery } from "@/components/appliedQuery";
 import { shortLabel } from "@/components/DatePicker";
 import { ago } from "@/components/FareBadges";
 import { brl } from "@/components/format";
+import { PopularRoutes } from "@/components/PopularRoutes";
 import { RouteLoader } from "@/components/RouteLoader";
 import { SelectPopover } from "@/components/ui/SelectPopover";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
@@ -371,6 +372,20 @@ export function FeriasClient() {
         <div className="flex-results">
           <RouteLoader from={form.origin} to={form.destination} />
         </div>
+      )}
+
+      {!data && !loading && !error && (
+        <PopularRoutes
+          title="Rotas populares para férias"
+          onSelect={(origin, destination) => {
+            const next = { ...form, origin, destination };
+            setForm(next);
+            setError(null);
+            rememberOrigin(origin);
+            router.replace(`/ferias?${toQuery(next)}`, { scroll: false });
+            void run(next);
+          }}
+        />
       )}
 
       {data && (

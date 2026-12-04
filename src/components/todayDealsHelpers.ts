@@ -32,8 +32,10 @@ const countries = new Intl.DisplayNames(["pt-BR"], { type: "region" });
 
 const cashOf = (item: FareItem) => item.pricing.cashBrl ?? null;
 
-/** Cartão "de hoje": tarifa consultada há no máximo este tempo (snapshot velho do cache não entra). */
+/** Cartão "de hoje": tarifa consultada preferencialmente nas últimas 48h. */
 export const TODAY_DEALS_MAX_AGE_HOURS = 48;
+/** Janela de fallback (7 dias) usada apenas quando nenhuma tarifa caiu nas últimas 48h, evitando Home vazia. */
+export const TODAY_DEALS_FALLBACK_MAX_AGE_HOURS = 168;
 
 function dateLabel(item: FareItem, today: string): string {
   const year = today.slice(0, 4);
@@ -98,15 +100,22 @@ function observedRecently(item: FareItem, now: Date, maxAgeHours: number): boole
  */
 export function pickTodayDeals(
   items: FareItem[],
-  opts: { today: string; now: Date; origin?: string | null; max?: number; maxAgeHours?: number },
+  opts: { today: string; now: Date; origin?: string | null; max?: number; maxAgeHours?: number; fallbackMaxAgeHours?: number },
 ): TodayDealCard[] {
   const maxAgeHours = opts.maxAgeHours ?? TODAY_DEALS_MAX_AGE_HOURS;
-  const eligible = items.filter(
+  const fallbackMaxAgeHours = Math.max(maxAgeHours, opts.fallbackMaxAgeHours ?? TODAY_DEALS_FALLBACK_MAX_AGE_HOURS);
+  const baseEligible = items.filter(
     item =>
       item.departDate >= opts.today &&
-      (!opts.origin || item.origin === opts.origin) &&
-      observedRecently(item, opts.now, maxAgeHours),
+      (!opts.origin || item.origin === opts.origin),
   );
+  const freshEligible = baseEligible.filter(item => observedRecently(item, opts.now, maxAgeHours));
+  const hasFreshCash = freshEligible.some(
+    item => item.kind === "cash" && cashOf(item) != null && Number.isFinite(cashOf(item)) && cashOf(item)! > 0,
+  );
+  const eligible = hasFreshCash
+    ? freshEligible
+    : baseEligible.filter(item => observedRecently(item, opts.now, fallbackMaxAgeHours));
   const awards = eligible.filter(item => item.kind === "award" && item.pricing.miles != null && item.pricing.miles > 0);
 
   const best = new Map<string, FareItem>();

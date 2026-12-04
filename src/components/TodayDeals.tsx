@@ -47,7 +47,7 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
         verdict: "",
         directOnly: false,
         userCpmCostBrl: null,
-        limit: 24,
+        limit: 100,
       },
       controller.signal,
     )

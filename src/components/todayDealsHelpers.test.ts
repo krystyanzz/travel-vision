@@ -6,6 +6,7 @@ import {
   todayDealsEmptyMessage,
   todayDealsExploreHref,
   todayDealsSummary,
+  TODAY_DEALS_FALLBACK_MAX_AGE_HOURS,
   TODAY_DEALS_MAX,
   TODAY_DEALS_MAX_AGE_HOURS,
 } from "./todayDealsHelpers";
@@ -175,6 +176,16 @@ describe("pickTodayDeals", () => {
       cash({ destination: "MAD", cashBrl: 800, observedAt: "not-a-date" }),
     ];
     expect(pickTodayDeals(items, { today: TODAY, now }).map(c => c.destination)).toEqual(["MIA"]);
+  });
+
+  it("falls back to recent fares up to 7 days when none fall within 48h, still dropping older snapshots", () => {
+    const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+    const items = [
+      cash({ destination: "LIS", cashBrl: 2900, observedAt: hoursAgo(TODAY_DEALS_MAX_AGE_HOURS + 12) }),
+      cash({ destination: "MAD", cashBrl: 2500, observedAt: hoursAgo(TODAY_DEALS_FALLBACK_MAX_AGE_HOURS + 1) }),
+      cash({ destination: "MIA", cashBrl: 2100, observedAt: "not-a-date" }),
+    ];
+    expect(pickTodayDeals(items, { today: TODAY, now }).map(c => c.destination)).toEqual(["LIS"]);
   });
 
   it("flags demo data so the card can say so", () => {
