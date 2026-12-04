@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import { SiteHeader } from "@/components/SiteHeader";
 import { TelegramFloatingPopup } from "@/components/TelegramFloatingPopup";
 import "./globals.css";
 import "./pages.css";
+import "./mobile-app.css";
 
 // Sora Design System: Geist (display/UI) + Inter (texto corrido) + Geist Mono (números/telemetria).
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
@@ -34,14 +36,18 @@ export const metadata: Metadata = {
   },
 };
 
-// Dark (Sora) é o tema padrão; o ThemeToggle e o themeScript sincronizam a cor da barra do navegador.
+// Segue a preferência do sistema (claro/escuro) quando não há escolha salva; viewport-fit=cover ativa safe-areas nativas.
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f5f6f8" },
+    { media: "(prefers-color-scheme: dark)", color: "#07090d" },
+  ],
 };
 
 // Aplica o tema antes da primeira pintura para evitar flash:
-// respeita escolha salva; sem escolha salva, celular (<= 768px) abre no modo claro e desktop segue sistema/escuro.
-const themeScript = `(function(){var d=document.documentElement,t="dark";try{var s=localStorage.getItem("tv-theme");if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&(window.matchMedia("(max-width: 768px)").matches||window.matchMedia("(prefers-color-scheme: light)").matches)){t="light"}}catch(e){}d.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"#f5f7fa":"#000000")})()`;
+// respeita escolha salva em localStorage ("tv-theme"); sem escolha salva, segue a preferência do sistema (claro/escuro).
+const themeScript = `(function(){var d=document.documentElement,t="dark";try{var s=localStorage.getItem("tv-theme");if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches){t="light"}}catch(e){}d.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="light"?"#f5f6f8":"#07090d")})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -61,6 +67,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <SiteHeader />
         <main id="conteudo">{children}</main>
         <TelegramFloatingPopup />
+        <MobileTabBar />
         <footer className="site-footer">
           <div className="container">
             <span>

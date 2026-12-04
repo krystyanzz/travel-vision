@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 
 type Theme = "dark" | "light";
 
-// Dark (Sora) é o padrão no desktop e Light no celular (<= 768px); escolha manual fica salva em localStorage ("tv-theme").
-const THEME_COLOR: Record<Theme, string> = { dark: "#000000", light: "#f5f7fa" };
+// Segue a preferência do sistema (claro/escuro) quando não há escolha salva em localStorage ("tv-theme").
+const THEME_COLOR: Record<Theme, string> = { dark: "#07090d", light: "#f5f6f8" };
 
 function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;

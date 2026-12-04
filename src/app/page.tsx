@@ -3,6 +3,7 @@ import { HomeMotion } from "@/components/HomeMotion";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
 import { HomeSearchSwitcher } from "@/components/HomeSearchSwitcher";
+import { MobileHomeShortcuts } from "@/components/MobileHomeShortcuts";
 import { TelegramIcon } from "@/components/TelegramIcon";
 import { TodayDeals } from "@/components/TodayDeals";
 import { metroOriginsFrom } from "@/components/exploreState";
@@ -84,9 +85,11 @@ export default function Home() {
 
       <TodayDeals metroOrigins={METRO_ORIGINS} />
 
+      <MobileHomeShortcuts />
+
       <HomeBreakEvenShowcase />
 
-      <section className="section">
+      <section className="section m-hide-section">
         <div className="container">
           <h2>Decida com números reais</h2>
           <div className="grid grid-2 features">
@@ -116,7 +119,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section">
+      <section className="section m-hide-section">
         <div className="container hubs">
           <div>
             <h2>Fora dos grandes hubs?</h2>
@@ -139,7 +142,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="section">
+      <section className="section m-hide-section">
         <div className="container">
           <div className="card trust">
             <div>

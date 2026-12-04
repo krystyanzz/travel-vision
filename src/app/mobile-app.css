@@ -1,0 +1,1165 @@
+/* ==========================================================================
+   Travel Vision — Mobile App Redesign (<= 768px)
+   Editorial Travel App (Flighty + Airbnb) · Light & Dark de 1ª classe
+   Desktop (> 768px / >= 960px) permanece 100% intocado.
+   ========================================================================== */
+
+/* Elementos exclusivos do app mobile: invisíveis no desktop */
+.m-tabbar,
+.m-header-alerts,
+.m-home-search-launcher,
+.m-home-shortcuts,
+.m-bp-top {
+  display: none;
+}
+
+/* Higiene nativa de toque (inofensiva no desktop, essencial no celular) */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   Escopo estritamente mobile: max-width 768px
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  :root {
+    --header-h: 58px;
+    --m-tabbar-h: 64px;
+    --m-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --m-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+    /* Dark · Flighty OLED */
+    --bg: #07090d;
+    --surface: #11151e;
+    --bg-elev: #141923;
+    --surface-strong: #19202d;
+    --surface-subtle: #151a24;
+    --surface-hover: #1d2433;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #f8fafc;
+    --text-muted: #9aa6b8;
+    --text-subtle: #8895a7;
+    --m-card-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+    --m-bar-bg: rgba(11, 14, 21, 0.86);
+    --m-pill-bg: #141a24;
+    --m-pill-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.72);
+    --m-accent-tint: rgba(56, 189, 248, 0.14);
+  }
+
+  :root[data-theme="light"] {
+    /* Light · Airbnb Editorial */
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --bg-elev: #ffffff;
+    --surface-strong: #ffffff;
+    --surface-subtle: #eef1f5;
+    --surface-hover: #e5eaf0;
+    --border: rgba(15, 23, 42, 0.085);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --text: #0b0e14;
+    --text-muted: #525e70;
+    --text-subtle: #5c687a;
+    --m-card-shadow: 0 4px 16px -6px rgba(15, 23, 42, 0.09);
+    --m-bar-bg: rgba(255, 255, 255, 0.9);
+    --m-pill-bg: #ffffff;
+    --m-pill-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.14);
+    --m-accent-tint: rgba(2, 132, 199, 0.1);
+  }
+
+  html,
+  body {
+    overscroll-behavior-x: none;
+    background: var(--bg);
+  }
+
+  .container {
+    padding-inline: 16px;
+  }
+
+  /* Controles nativos: sem seleção acidental por long-press e resposta tátil imediata */
+  button,
+  [role="button"],
+  .m-tabbar-item,
+  .m-shortcut-tile,
+  .m-home-search-pill,
+  .m-header-alerts,
+  .chip,
+  .tv-pop-chip,
+  .tv-active-chip {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+
+  .btn,
+  .m-tabbar-item,
+  .m-shortcut-tile,
+  .m-home-search-pill,
+  .m-header-alerts,
+  .m-more-row,
+  .today-deals-card,
+  .xp-card,
+  .trip-card {
+    transition: transform 140ms var(--m-ease-out), background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .btn:active,
+  .m-shortcut-tile:active,
+  .m-home-search-pill:active,
+  .m-header-alerts:active,
+  .m-more-row:active,
+  .today-deals-card:active {
+    transform: scale(0.975);
+  }
+
+  .m-tabbar-item:active {
+    transform: scale(0.94);
+  }
+
+  /* ========================================================================
+     1. Top Header minimalista (marca + Alertas + Tema; sem menu hambúrguer)
+     ======================================================================== */
+  .site-header {
+    height: var(--header-h);
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .site-header::before {
+    background: var(--m-bar-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Na Home mobile, o header acompanha o tema (sem faixa preta artificial no modo claro) */
+  .site-header.at-home-top,
+  :root[data-theme="light"] .site-header.at-home-top {
+    background: transparent;
+    color: var(--text);
+  }
+
+  .site-header.at-home-top::before {
+    opacity: 0.92;
+  }
+
+  .site-header.at-home-top :is(.brand, .theme-toggle) {
+    color: var(--text);
+  }
+
+  .site-header.at-home-top .m-header-alerts {
+    color: var(--accent);
+  }
+
+  .site-header.at-home-top .theme-toggle {
+    background: var(--surface);
+    border-color: var(--border);
+  }
+
+  .site-header .brand {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    gap: 8px;
+    min-height: 44px;
+  }
+
+  .site-header .brand svg {
+    width: 30px;
+    height: 30px;
+    filter: none;
+  }
+
+  .site-header .menu-trigger {
+    display: none;
+  }
+
+  .m-header-alerts {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 13px;
+    border-radius: var(--radius-pill);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+    background: var(--m-accent-tint);
+    color: var(--accent);
+    font: 600 0.8125rem/1 var(--font-display);
+    cursor: pointer;
+  }
+
+  .site-header .theme-toggle {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  /* Esconde o FAB flutuante no celular (Alertas fica no topo, atalhos e aba Mais) */
+  .tg-float {
+    display: none !important;
+  }
+
+  /* ========================================================================
+     2. Bottom Tab Bar nativa (5 abas: Início · Buscar · Explorar · Férias · Mais)
+     ======================================================================== */
+  .m-tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    padding: 6px 4px max(8px, env(safe-area-inset-bottom, 0px));
+    background: var(--m-bar-bg);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -6px 24px -12px rgba(0, 0, 0, 0.25);
+  }
+
+  .m-tabbar-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-muted);
+    text-decoration: none;
+    cursor: pointer;
+    font: 500 0.8125rem/1.1 var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  .m-tabbar-item.is-active {
+    color: var(--accent);
+    font-weight: 650;
+  }
+
+  .m-tabbar-item svg {
+    flex-shrink: 0;
+  }
+
+  /* Folha "Mais" (Ferramentas) */
+  .m-more-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0 12px;
+  }
+
+  .m-more-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 58px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface-subtle);
+    color: var(--text);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .m-more-row.is-current {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--m-accent-tint);
+  }
+
+  .m-more-row-subtle {
+    background: transparent;
+  }
+
+  .m-more-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .m-more-icon-tg {
+    color: var(--accent);
+    background: var(--m-accent-tint);
+    border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+
+  .m-more-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .m-more-copy strong {
+    font: 600 0.9375rem/1.25 var(--font-display);
+    color: var(--text);
+  }
+
+  .m-more-copy small {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .m-more-chevron {
+    font-size: 1.25rem;
+    color: var(--text-muted);
+    line-height: 1;
+  }
+
+  /* Espaço inferior para nenhuma página ou rodapé ficar atrás da barra inferior */
+  main#conteudo {
+    min-height: calc(100svh - var(--header-h));
+    padding-bottom: 12px;
+  }
+
+  .site-footer {
+    padding: 16px 0 calc(var(--m-tabbar-h) + 22px + env(safe-area-inset-bottom, 0px));
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    font-size: 0.8125rem;
+  }
+
+  .site-footer .container {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 4px;
+  }
+
+  /* ========================================================================
+     3. Home Mobile: Hero compacto + Pílula Airbnb + Carrossel Flighty
+     ======================================================================== */
+  .hero {
+    --hero-h: 236px;
+    min-height: auto;
+    margin-top: 0;
+    padding: 18px 0 18px;
+    overflow: hidden;
+  }
+
+  .hero-backdrop {
+    height: 236px;
+    -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.28) 58%, transparent 100%);
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.28) 58%, transparent 100%);
+  }
+
+  :root[data-theme="light"] .hero-backdrop {
+    opacity: 0.2;
+  }
+
+  :root[data-theme="light"] .hero-grade {
+    background: linear-gradient(
+      180deg,
+      rgba(245, 246, 248, 0.7) 0%,
+      rgba(245, 246, 248, 0.9) 68%,
+      var(--bg) 100%
+    );
+  }
+
+  .hero-media {
+    --hero-focus: 62% 45%;
+  }
+
+  .hero-kicker,
+  .hero .lead,
+  .home-search-switcher-inline {
+    display: none !important;
+  }
+
+  .hero h1 {
+    font-size: clamp(1.68rem, 6.8vw, 2.05rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+    margin: 0 0 16px;
+    color: var(--text);
+    text-shadow: none;
+    animation: none;
+  }
+
+  .hero h1 .accent-text,
+  :root[data-theme="light"] .hero h1 .accent-text {
+    display: inline;
+    white-space: normal;
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: var(--accent);
+    -webkit-text-fill-color: currentColor;
+  }
+
+  /* Pílula de busca estilo Airbnb ("Para onde vamos?") */
+  .m-home-search-launcher {
+    display: block;
+  }
+
+  .m-home-search-pill {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 62px;
+    padding: 10px 18px 10px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--m-pill-bg);
+    box-shadow: var(--m-pill-shadow);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .m-home-search-pill-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--m-accent-tint);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .m-home-search-pill-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .m-home-search-pill-copy strong {
+    font: 650 0.96875rem/1.2 var(--font-display);
+    color: var(--text);
+  }
+
+  .m-home-search-pill-copy span {
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Folha de busca em tela cheia (Airbnb style) */
+  .mobile-sheet.m-search-sheet {
+    height: 92dvh;
+    max-height: 92dvh;
+    background: var(--bg);
+    border-radius: 24px 24px 0 0;
+    animation: m-sheet-up 280ms var(--m-ease-drawer);
+  }
+
+  @keyframes m-sheet-up {
+    from {
+      opacity: 0;
+      transform: translateY(28px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .m-search-sheet-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 8px 0 24px;
+  }
+
+  .m-seg-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+  }
+
+  .m-seg-tab {
+    min-height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-muted);
+    font: 600 0.875rem/1 var(--font-display);
+    cursor: pointer;
+  }
+
+  .m-seg-tab.is-active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.14);
+  }
+
+  .m-search-sheet .quick-search,
+  .m-search-sheet .assistant {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .m-search-sheet .assistant-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .m-search-sheet .assistant-icon {
+    display: none;
+  }
+
+  .m-search-sheet .assistant-input {
+    min-width: 0;
+    height: 48px;
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  .m-search-sheet .assistant-examples {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+
+  .m-search-sheet .assistant-examples .chip {
+    flex: 0 0 auto;
+    min-height: 44px;
+  }
+
+  /* ========================================================================
+     4. Ofertas de Hoje — Carrossel horizontal Flighty Boarding Pass
+     ======================================================================== */
+  .today-deals {
+    padding: 8px 0 14px;
+  }
+
+  .today-deals .eyebrow {
+    display: none;
+  }
+
+  .today-deals-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .today-deals-head h2 {
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    margin: 0;
+  }
+
+  .today-deals-all {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .today-deals-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+    gap: 12px;
+    padding: 4px 16px 14px;
+    margin-inline: -16px;
+    scrollbar-width: none;
+  }
+
+  .today-deals-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .today-deals-grid > li {
+    flex: 0 0 78vw;
+    max-width: 286px;
+    min-width: 256px;
+    scroll-snap-align: start;
+  }
+
+  /* Assinatura Flighty Boarding Pass (Home + Explorar) */
+  .m-bp-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px dashed var(--border-strong);
+  }
+
+  .m-bp-route {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+  }
+
+  .m-bp-route strong {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .m-bp-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent);
+  }
+
+  .m-bp-line::before,
+  .m-bp-line::after {
+    content: "";
+    width: 14px;
+    height: 1px;
+    background: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  }
+
+  .m-bp-line svg {
+    transform: rotate(90deg);
+  }
+
+  .m-bp-trip {
+    font-size: 0.8125rem;
+    font-weight: 550;
+    color: var(--text-muted);
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    white-space: nowrap;
+  }
+
+  .today-deals-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 15px 16px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+    text-decoration: none;
+  }
+
+  .today-deals-route {
+    display: none;
+  }
+
+  .today-deals-place {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .today-deals-place strong {
+    font-size: 1.0625rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .today-deals-place small {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+  }
+
+  .today-deals-price {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    color: var(--text);
+    margin-top: 6px;
+  }
+
+  .today-deals-date {
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+  }
+
+  .today-deals-miles,
+  .today-deals-upgrade {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    color: var(--accent);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .today-deals-skeleton {
+    min-height: 184px;
+  }
+
+  /* ========================================================================
+     5. Barra de Atalhos Rápidos (Mobile Home)
+     ======================================================================== */
+  .m-home-shortcuts {
+    display: block;
+    padding: 4px 0 18px;
+  }
+
+  .m-shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .m-shortcut-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 76px;
+    padding: 10px 4px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+    font: 600 0.8125rem/1.1 var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  .m-shortcut-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-subtle);
+    color: var(--text);
+  }
+
+  .m-shortcut-icon-tg {
+    background: var(--m-accent-tint);
+    color: var(--accent);
+  }
+
+  /* ========================================================================
+     6. Ponto de Equilíbrio Compacto + Corte de Blocos Institucionais na Home
+     ======================================================================== */
+  .home-breakeven-section {
+    padding: 14px 0 22px;
+    background: transparent;
+    border: 0;
+  }
+
+  .home-breakeven {
+    gap: 12px;
+  }
+
+  .home-breakeven-copy h2 {
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.22;
+    letter-spacing: -0.025em;
+    margin: 0;
+  }
+
+  .home-breakeven-card-head {
+    align-items: center;
+    gap: 10px;
+  }
+
+  .home-breakeven-copy > p,
+  .home-breakeven-actions,
+  .home-breakeven-result-note {
+    display: none;
+  }
+
+  .home-breakeven-card {
+    padding: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+  }
+
+  .home-breakeven-facts {
+    gap: 10px;
+  }
+
+  .home-breakeven-result {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--surface-subtle);
+  }
+
+  /* Esconde as seções institucionais extensas no celular (mantidas 100% no desktop) */
+  .m-hide-section {
+    display: none !important;
+  }
+
+  /* ========================================================================
+     7. Telas Internas (/explorar, /busca, /ferias, /simulador, /carteira, /radar)
+     ======================================================================== */
+  .page,
+  .explore-page,
+  .search-page,
+  .simulator-page,
+  .wallet-page {
+    padding-top: 14px;
+    padding-bottom: 18px;
+  }
+
+  .page-bar {
+    margin-bottom: 14px;
+    padding-bottom: 0;
+    border-bottom: 0;
+    gap: 8px;
+  }
+
+  .page-bar h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.032em;
+    margin: 0;
+  }
+
+  /* Dieta de texto: subtítulos óbvios escondidos no mobile */
+  .page-bar-sub {
+    display: none;
+  }
+
+  /* Cartões elevados padronizados */
+  .card,
+  .panel {
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+    padding: 16px;
+  }
+
+  /* ---- /explorar (especificidade .explore-page para vencer explore-monitor.css) ---- */
+  .explore-page .tv-explore-shell {
+    gap: 12px;
+  }
+
+  .explore-page .tv-meta-inline {
+    font-size: 0.8125rem;
+    gap: 5px;
+  }
+
+  .explore-page .tv-tg-open-btn,
+  .explore-page [data-testid="telegram-alerts-btn"] {
+    display: none;
+  }
+
+  .explore-page .xp-mobile-bar {
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .explore-page .xp-mobile-bar :is(.ui-popover-trigger, .tv-filter-trigger, .btn) {
+    min-height: 44px;
+    padding-inline: 14px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--m-card-shadow);
+    font-weight: 600;
+  }
+
+  .explore-page .xp-destinations {
+    gap: 12px;
+  }
+
+  .explore-page .xp-card {
+    padding: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+  }
+
+  .explore-page .xp-card .m-xp-bp-top {
+    margin-bottom: 10px;
+  }
+
+  .explore-page .xp-card > header {
+    padding-bottom: 0;
+  }
+
+  .explore-page .xp-card > header .xp-route {
+    display: none;
+  }
+
+  .explore-page .xp-card > header h2 {
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+
+  .explore-page .xp-card > header small {
+    font-size: 0.8125rem;
+  }
+
+  .explore-page .xp-card .xp-itinerary {
+    font-size: 0.8125rem;
+    margin: 3px 0 8px;
+  }
+
+  .explore-page .xp-card .xp-fare {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--surface-subtle);
+    border: 0;
+  }
+
+  .explore-page .xp-card .xp-fare strong {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.4rem;
+    letter-spacing: -0.03em;
+  }
+
+  .explore-page .xp-card .xp-ref {
+    margin-top: 8px;
+    border-radius: 14px;
+    padding: 11px 13px;
+    background: var(--surface-subtle);
+  }
+
+  .explore-page .xp-card > footer {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .explore-page .xp-card > footer button {
+    min-height: 44px;
+    font-weight: 650;
+  }
+
+  /* Acordeões secundários do Explorar em linha única limpa com seta à direita */
+  .explore-page .explore-sub-section {
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+    padding: 0;
+    margin-top: 12px;
+  }
+
+  .explore-page .explore-sub-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 54px;
+    padding: 14px 16px;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .explore-page .explore-sub-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .explore-page .explore-sub-head::after {
+    content: "›";
+    font-size: 1.35rem;
+    line-height: 1;
+    color: var(--text-muted);
+    transition: transform 180ms var(--m-ease-out);
+  }
+
+  .explore-page .explore-sub-section[open] > .explore-sub-head::after {
+    transform: rotate(90deg);
+  }
+
+  .explore-page .explore-sub-head p.muted {
+    display: none;
+  }
+
+  .explore-page .explore-sub-head h2 {
+    font-size: 1rem;
+    font-weight: 650;
+    margin: 0;
+  }
+
+  .explore-page .explore-sub-section[open] > :not(summary) {
+    padding: 0 16px 16px;
+  }
+
+  /* ---- /busca ---- */
+  .search-mobile-summary {
+    border-radius: 18px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--m-card-shadow);
+  }
+
+  .trip-card {
+    padding: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--m-card-shadow);
+    gap: 12px;
+  }
+
+  .trip-price {
+    padding-top: 12px;
+    border-top: 1px dashed var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .trip-price .price {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .trip-actions {
+    width: 100%;
+  }
+
+  .trip-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    border-radius: 14px;
+    font-weight: 650;
+  }
+
+  /* ---- /ferias ---- */
+  .flex-form {
+    border-radius: 18px;
+    padding: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--m-card-shadow);
+  }
+
+  .flex-submit {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 14px;
+    font-weight: 650;
+  }
+
+  /* ---- /simulador & /carteira ---- */
+  .simulator-page .result-row,
+  .wallet-page .result-row {
+    border-radius: 16px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+  }
+
+  .simulator-page .btn-primary,
+  .wallet-page .btn-primary {
+    border-radius: 14px;
+    min-height: 48px;
+    font-weight: 650;
+  }
+
+  /* ---- /radar ---- */
+  .page .grid.grid-3 {
+    gap: 12px;
+  }
+
+  /* ---- Sheets nativos mais limpos ---- */
+  .mobile-sheet {
+    background: var(--surface);
+    border-color: var(--border);
+  }
+
+  .mobile-sheet::before {
+    content: "";
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin: 8px auto 2px;
+    flex-shrink: 0;
+  }
+
+  .sheet-heading {
+    padding: 6px 0 10px;
+  }
+
+  .sheet-heading strong {
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Impede estado :hover preso após toque em telas sensíveis */
+@media (hover: none) {
+  .today-deals-card:hover,
+  .xp-card:hover,
+  .trip-card:hover,
+  .m-shortcut-tile:hover,
+  .m-home-search-pill:hover,
+  .m-more-row:hover {
+    transform: none;
+  }
+}

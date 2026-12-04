@@ -1518,6 +1518,18 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
   const extraAwards = g.byProgram.length - 1;
 
   return <article id={"dest-" + g.destination} className="xp-card" data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
+    <div className="m-bp-top m-xp-bp-top" aria-hidden="true">
+      <span className="m-bp-route mono" translate="no">
+        <strong>{g.origin}</strong>
+        <span className="m-bp-line">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" />
+          </svg>
+        </span>
+        <strong>{g.destination}</strong>
+      </span>
+      <span className="m-bp-trip">{CABIN_LABELS[item.cabin]}</span>
+    </div>
     <header><div><small>{g.country}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
     <p className="xp-itinerary">{CABIN_LABELS[item.cabin]} · {stopsLabel(item.stops)} · {formatShortDate(item.departDate)}</p>
     {g.byProgram.map((award, index) => {

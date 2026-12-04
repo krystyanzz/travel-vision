@@ -131,7 +131,7 @@ travel-vision/
 
 ### 5.1 Decisões Consolidadas de UI/UX e Produto (Não Regredir)
 
-- **Tema padrão por dispositivo:** Desktop (`>= 769px`) abre no modo escuro (Sora) por padrão (ou segue `prefers-color-scheme: light`); Mobile (`<= 768px`) abre no **modo claro** por padrão quando não há escolha salva em `localStorage["tv-theme"]`. A escolha manual do usuário sempre prevalece.
+- **Tema padrão por dispositivo:** Sem escolha salva em `localStorage["tv-theme"]`, o site segue a preferência do sistema (`prefers-color-scheme: light` abre claro; caso contrário abre escuro). A escolha manual do usuário sempre prevalece.
 - **Home desktop preservada (`>= 960px`):** Manter intacta a coreografia original de rolagem no PC (`copy-lift`, `aircraft-dolly`, gradiente em `h1 .accent-text`, pulso do `hero-hud-dot`, glow/elevação/sheen nos cards `.feature` e reveal suave das seções).
 - **Escopo estrito de ajustes mobile:** Melhorias de UI/UX voltadas ao celular devem ficar isoladas em `@media (max-width: 768px)` / `max-width: 959px` ou em elementos exclusivamente mobile, sem alterar a versão PC.
 - **`/busca` limpa:** Não adicionar badges extras de veredito ou ponto de equilíbrio nos cards de voo da `/busca`. No mobile, manter o formulário recolhido em resumo compacto (`Origem → Destino · data · Editar`) quando aberto com parâmetros de busca e os filtros dentro de `<Sheet>` (voos primeiro).

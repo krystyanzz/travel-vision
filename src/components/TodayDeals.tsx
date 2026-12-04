@@ -138,6 +138,18 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
                 {state.cards.map(card => (
                   <li key={card.destination}>
                     <Link href={card.href} className="today-deals-card">
+                      <span className="m-bp-top" aria-hidden="true">
+                        <span className="m-bp-route mono" translate="no">
+                          <strong>{card.origin}</strong>
+                          <span className="m-bp-line">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                              <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" />
+                            </svg>
+                          </span>
+                          <strong>{card.destination}</strong>
+                        </span>
+                        <span className="m-bp-trip">{card.tripLabel}</span>
+                      </span>
                       <span className="today-deals-place">
                         <strong>{card.city}</strong>
                         {card.country && <small className="muted">{card.country}</small>}

@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { CURATED_PROMOTIONS } from "@/core/promotions";
 import { Logo } from "./Logo";
+import { TelegramConnectSheet } from "./TelegramConnect";
+import { TelegramIcon } from "./TelegramIcon";
 import { ThemeToggle } from "./ThemeToggle";
 import { isCurrentNavLink, needsFullNavigation } from "./siteHeaderNav";
 
@@ -62,9 +64,10 @@ function HeaderNavFallback({ path, className, onNavigate, mobile = false }: { pa
 export function SiteHeader() {
   const path = usePathname();
   const [menu, setMenu] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const desktop = useMedia("(min-width: 1024px)");
-  useEffect(() => { setMenu(false); }, [path, desktop]);
+  useEffect(() => { setMenu(false); setAlertsOpen(false); }, [path, desktop]);
   useEffect(() => {
     const sync = () => setScrolled(window.scrollY >= 8);
     sync();
@@ -88,6 +91,16 @@ export function SiteHeader() {
           <Link href="/explorar" className="btn btn-primary header-cta">
             Ver ofertas ao vivo →
           </Link>
+          <button
+            type="button"
+            className="m-header-alerts"
+            onClick={() => setAlertsOpen(true)}
+            aria-haspopup="dialog"
+            aria-label="Alertas no Telegram"
+          >
+            <TelegramIcon size={16} />
+            <span>Alertas</span>
+          </button>
           <ThemeToggle />
           <button className="menu-trigger" type="button" aria-expanded={menu} aria-controls="mobile-navigation" onClick={() => setMenu(true)}>
             <span aria-hidden="true">☰</span> Menu
@@ -97,6 +110,7 @@ export function SiteHeader() {
               <HeaderNav path={path} className="menu-links" onNavigate={closeMenu} mobile />
             </Suspense>
           </Sheet>}
+          {alertsOpen ? <TelegramConnectSheet onClose={() => setAlertsOpen(false)} /> : null}
         </div>
       </div>
     </header>
