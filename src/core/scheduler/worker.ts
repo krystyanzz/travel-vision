@@ -11,6 +11,7 @@ interface WorkerOptions {
   now?: () => Date;
   workerId?: string;
   batchSize?: number;
+  concurrency?: number;
   horizonDays?: number;
   datesPerRun?: number;
   dateStepDays?: number;
@@ -108,15 +109,24 @@ export class MonitoringWorker {
 
   async runOnce(): Promise<number> {
     const claims = await this.repository.claim(this.options.batchSize ?? 4, this.workerId, this.now());
-    const results = await Promise.allSettled(claims.map(claim => this.refresh(claim).catch(async error => {
-      await this.releaseFailedClaim(claim);
-      throw error;
-    })));
+    if (!claims.length) return 0;
+    const limit = Math.max(1, Math.min(this.options.concurrency ?? 3, claims.length));
+    let cursor = 0;
     let count = 0;
-    for (const result of results) {
-      if (result.status === "rejected") throw result.reason;
-      count += result.value;
-    }
+    let firstError: unknown;
+    const runners = Array.from({ length: limit }, async () => {
+      while (cursor < claims.length) {
+        const claim = claims[cursor++];
+        try {
+          count += await this.refresh(claim);
+        } catch (error) {
+          await this.releaseFailedClaim(claim).catch(() => {});
+          if (firstError === undefined) firstError = error;
+        }
+      }
+    });
+    await Promise.all(runners);
+    if (firstError !== undefined) throw firstError;
     return count;
   }
 

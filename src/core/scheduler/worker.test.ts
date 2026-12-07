@@ -362,3 +362,38 @@ it("immediately collects awards when switching from award_unconfigured to a real
   expect(route.awardProviderId).toBe(mock.award.id);
   expect(route.lastAwardStatus).toBe("OK");
 });
+
+it("caps concurrent route refreshes to avoid exhausting the worker DB pool", async () => {
+  const now = () => new Date("2026-12-07T12:00:00Z");
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  let active = 0;
+  let peak = 0;
+  const slowCash = new class extends BaseCashProvider {
+    readonly id = "slow_cash";
+    readonly compliance = mock.cash.compliance;
+    async fetchFares(query: Parameters<BaseCashProvider["fetchFares"]>[0]) {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      active--;
+      return mock.cash.fetchFares(query);
+    }
+  }();
+
+  await repo.ensureRoutes(
+    [
+      { origin: "GRU", destination: "LIS", cabin: "economy" },
+      { origin: "GIG", destination: "LIS", cabin: "economy" },
+      { origin: "GRU", destination: "MAD", cabin: "economy" },
+      { origin: "GRU", destination: "CDG", cabin: "economy" },
+      { origin: "GRU", destination: "MIA", cabin: "economy" },
+      { origin: "GRU", destination: "SCL", cabin: "economy" },
+    ],
+    now(),
+  );
+
+  await new MonitoringWorker(repo, { cash: slowCash, award: mock.award }, { now, batchSize: 6, concurrency: 2, horizonDays: 1 }).runOnce();
+  expect(peak).toBeLessThanOrEqual(2);
+  expect(peak).toBeGreaterThan(0);
+});

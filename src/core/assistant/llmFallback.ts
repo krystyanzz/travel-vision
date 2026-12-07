@@ -164,7 +164,7 @@ async function callProvider(
 }
 
 function defaultModel(provider: string): string {
-  if (provider === "gemini") return "gemini-2.5-flash";
+  if (provider === "gemini") return "gemini-flash-lite-latest";
   if (provider === "openai") return "gpt-4o-mini";
   if (provider === "anthropic") return "claude-haiku-5-5";
   return "";
