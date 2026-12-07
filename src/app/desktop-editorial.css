@@ -817,12 +817,39 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* ---- /ferias Desktop ---- */
+  /* ---- /ferias Desktop (Editorial Flighty + Airbnb) ---- */
   .flex-form {
     border-radius: 20px;
     border: 1px solid var(--border);
     background: var(--surface);
     box-shadow: var(--d-card-shadow);
+  }
+
+  .flex-route-band {
+    padding: 22px 26px 20px;
+  }
+
+  .flex-block {
+    padding: 20px 26px 22px;
+  }
+
+  .flex-more-panel {
+    padding: 18px 26px;
+  }
+
+  .flex-footer {
+    padding: 16px 26px;
+    background: color-mix(in srgb, var(--surface-subtle) 55%, var(--surface));
+    border-radius: 0 0 20px 20px;
+  }
+
+  .flex-best {
+    border-radius: 20px;
+    padding: 24px 28px;
+  }
+
+  .flex-results > .card {
+    border-radius: 20px;
   }
 
   /* ---- /simulador Desktop — Workbench 2 Colunas (Inputs à esquerda, KPIs fixos à direita) ---- */

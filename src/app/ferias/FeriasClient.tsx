@@ -66,10 +66,11 @@ const DURATIONS: { label: string; min: number; max: number }[] = [
   { label: "Fim de semana", min: 2, max: 4 },
   { label: "1 semana", min: 6, max: 9 },
   { label: "2 semanas", min: 13, max: 16 },
-  { label: "2 a 3 semanas", min: 14, max: 21 },
-  { label: "3 semanas", min: 20, max: 23 },
+  { label: "2–3 semanas", min: 14, max: 21 },
   { label: "1 mês", min: 28, max: 31 },
 ];
+
+const isPresetDuration = (min: number, max: number) => DURATIONS.some((d) => d.min === min && d.max === max);
 
 function monthAdd(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number);
@@ -132,6 +133,9 @@ export function FeriasClient() {
   const [collecting, setCollecting] = useState<{ state: CollectState; message: string; retry?: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null); // mês em destaque
+  const [selectedDay, setSelectedDay] = useState<string | null>(null); // dia clicado no heatmap
+  const [customDaysOpen, setCustomDaysOpen] = useState(() => !isPresetDuration(form.minDays, form.maxDays));
+  const [filtersOpen, setFiltersOpen] = useState(() => Boolean(form.directOnly || form.maxPrice || form.weekdays.length));
   const tried = useRef(new Set<string>());
 
   useHomeAirport(!params.get("de"), (code) => setForm((f) => (f.origin ? f : { ...f, origin: code })));
@@ -188,6 +192,7 @@ export function FeriasClient() {
       setLoading(true);
       setError(null);
       setSelected(null);
+      setSelectedDay(null);
       setCollecting(null); // a coleta (e o "Tentar de novo") era da consulta anterior
       const out = await gate.settle(query, fetchResult(query.qs));
       if (out.status === "stale") return; // outra consulta foi aplicada depois: esta resposta não mexe na tela
@@ -243,123 +248,220 @@ export function FeriasClient() {
   const months = useMemo(() => Array.from({ length: 13 }, (_, i) => monthAdd(thisMonth(), i)), []);
   const best = data?.windows[0] ?? null;
   const selectedMonth = data?.months.find((m) => m.month === selected) ?? null;
+  const selectedDayWindow = data?.days.find((d) => d.date === selectedDay)?.best ?? null;
+  const activeFilterCount = (form.directOnly ? 1 : 0) + (form.maxPrice ? 1 : 0) + (form.weekdays.length > 0 ? 1 : 0);
+  const stayLabel = form.minDays === form.maxDays ? `${form.minDays} dias` : `${form.minDays} a ${form.maxDays} dias`;
+  const rangeSummary =
+    form.fromMonth === form.toMonth
+      ? monthName(form.fromMonth, "short")
+      : `${monthShort(form.fromMonth)}–${monthName(form.toMonth, "short")}`;
 
   return (
     <>
       <form className="card flex-form" onSubmit={submit}>
-        <RoutePair idPrefix="ferias" origin={form.origin} destination={form.destination} onChange={(v) => setForm({ ...form, ...v })} />
+        <div className="flex-route-band">
+          <RoutePair idPrefix="ferias" origin={form.origin} destination={form.destination} onChange={(v) => setForm({ ...form, ...v })} />
+        </div>
 
-        <fieldset className="flex-field">
-          <legend>Quando você pode viajar</legend>
-          <div className="flex-months">
-            <div className="field">
-              <label htmlFor="ferias-from-month">De</label>
-              <SelectPopover
-                id="ferias-from-month"
-                ariaLabel="Mês inicial"
-                value={form.fromMonth}
-                minWidth={154}
-                options={months.map((m) => ({ value: m, label: monthName(m, "long") }))}
-                onChange={(val) =>
-                  setForm({ ...form, fromMonth: val, toMonth: form.toMonth < val ? val : form.toMonth })
-                }
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="ferias-to-month">Até</label>
-              <SelectPopover
-                id="ferias-to-month"
-                ariaLabel="Mês final"
-                value={form.toMonth}
-                minWidth={154}
-                options={months
-                  .filter((m) => m >= form.fromMonth && m <= monthAdd(form.fromMonth, 11))
-                  .map((m) => ({ value: m, label: monthName(m, "long") }))}
-                onChange={(val) => setForm({ ...form, toMonth: val })}
-              />
-            </div>
-          </div>
-          <div className="chip-row">
-            {[3, 6, 12].map((n) => {
-              const targetFrom = monthAdd(thisMonth(), 1);
-              const targetTo = monthAdd(thisMonth(), n);
-              const isOn = form.fromMonth === targetFrom && form.toMonth === targetTo;
-              return (
-                <button
-                  key={n}
-                  type="button"
-                  className={`chip ${isOn ? "is-on" : ""}`}
-                  aria-pressed={isOn}
-                  onClick={() => setForm({ ...form, fromMonth: targetFrom, toMonth: targetTo })}
-                >
-                  Próximos {n} meses
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-
-        <fieldset className="flex-field">
-          <legend>
-            Quanto tempo fica lá: <strong>{form.minDays === form.maxDays ? `${form.minDays} dias` : `${form.minDays} a ${form.maxDays} dias`}</strong>
-          </legend>
-          <div className="chip-row">
-            {DURATIONS.map((d) => (
-              <button
-                key={d.label}
-                type="button"
-                className={`chip ${form.minDays === d.min && form.maxDays === d.max ? "is-on" : ""}`}
-                aria-pressed={form.minDays === d.min && form.maxDays === d.max}
-                onClick={() => setForm({ ...form, minDays: d.min, maxDays: d.max })}
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex-steppers">
-            <DayStepper
-              id="ferias-min-days"
-              label="Mínimo de dias"
-              value={form.minDays}
-              onChange={(next) => setForm((f) => ({ ...f, ...clampDayRange(f, "min", next) }))}
-            />
-            <DayStepper
-              id="ferias-max-days"
-              label="Máximo de dias"
-              value={form.maxDays}
-              onChange={(next) => setForm((f) => ({ ...f, ...clampDayRange(f, "max", next) }))}
-            />
-          </div>
-        </fieldset>
-
-        <details className="flex-more">
-          <summary>Mais opções</summary>
-          <div className="flex-more-body">
-            <label className="check">
-              <input type="checkbox" checked={form.directOnly} onChange={(e) => setForm({ ...form, directOnly: e.target.checked })} />
-              Só voos diretos
-            </label>
-            <label className="flex-teto">
-              Pagar no máximo (R$, ida e volta)
-              <input className="input" inputMode="numeric" placeholder="sem limite" value={form.maxPrice} onChange={(e) => setForm({ ...form, maxPrice: e.target.value.replace(/\D/g, "") })} />
-            </label>
-            <div>
-              <span className="flex-label">Sair só em</span>
-              <div className="chip-row">
-                {WEEK.map((w, i) => (
-                  <button key={w} type="button" className={`chip ${form.weekdays.includes(i) ? "is-on" : ""}`} aria-pressed={form.weekdays.includes(i)}
-                    onClick={() => setForm({ ...form, weekdays: form.weekdays.includes(i) ? form.weekdays.filter((x) => x !== i) : [...form.weekdays, i].sort() })}>
-                    {w}
-                  </button>
-                ))}
+        <div className="flex-controls-grid">
+          <fieldset className="flex-field flex-block">
+            <div className="flex-block-head">
+              <legend>Período da viagem</legend>
+              <div className="flex-seg" role="group" aria-label="Atalhos de período">
+                {[3, 6, 12].map((n) => {
+                  const targetFrom = monthAdd(thisMonth(), 1);
+                  const targetTo = monthAdd(thisMonth(), n);
+                  const isOn = form.fromMonth === targetFrom && form.toMonth === targetTo;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`flex-seg-btn ${isOn ? "is-on" : ""}`}
+                      aria-pressed={isOn}
+                      onClick={() => setForm({ ...form, fromMonth: targetFrom, toMonth: targetTo })}
+                    >
+                      {n}m
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
-        </details>
+            <div className="flex-months">
+              <div className="field">
+                <label htmlFor="ferias-from-month">De</label>
+                <SelectPopover
+                  id="ferias-from-month"
+                  ariaLabel="Mês inicial"
+                  value={form.fromMonth}
+                  minWidth={154}
+                  options={months.map((m) => ({ value: m, label: monthName(m, "long") }))}
+                  onChange={(val) =>
+                    setForm({ ...form, fromMonth: val, toMonth: form.toMonth < val ? val : form.toMonth })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ferias-to-month">Até</label>
+                <SelectPopover
+                  id="ferias-to-month"
+                  ariaLabel="Mês final"
+                  value={form.toMonth}
+                  minWidth={154}
+                  options={months
+                    .filter((m) => m >= form.fromMonth && m <= monthAdd(form.fromMonth, 11))
+                    .map((m) => ({ value: m, label: monthName(m, "long") }))}
+                  onChange={(val) => setForm({ ...form, toMonth: val })}
+                />
+              </div>
+            </div>
+          </fieldset>
 
-        <button className="btn btn-primary flex-submit" type="submit" disabled={loading}>
-          {loading ? "Buscando…" : "Ver as datas mais baratas"}
-        </button>
+          <fieldset className="flex-field flex-block">
+            <div className="flex-block-head">
+              <legend>
+                Duração <span className="flex-stay-pill">{stayLabel}</span>
+              </legend>
+              <button
+                type="button"
+                className={`flex-custom-toggle ${customDaysOpen ? "is-on" : ""}`}
+                aria-expanded={customDaysOpen}
+                onClick={() => setCustomDaysOpen((v) => !v)}
+              >
+                {customDaysOpen ? "Fechar ajuste" : "Personalizar"}
+              </button>
+            </div>
+            <div className="flex-presets">
+              {DURATIONS.map((d) => {
+                const isOn = form.minDays === d.min && form.maxDays === d.max;
+                return (
+                  <button
+                    key={d.label}
+                    type="button"
+                    className={`flex-preset ${isOn ? "is-on" : ""}`}
+                    aria-pressed={isOn}
+                    onClick={() => setForm({ ...form, minDays: d.min, maxDays: d.max })}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
+            </div>
+            {customDaysOpen && (
+              <div className="flex-steppers">
+                <DayStepper
+                  id="ferias-min-days"
+                  label="Mínimo de dias"
+                  value={form.minDays}
+                  onChange={(next) => setForm((f) => ({ ...f, ...clampDayRange(f, "min", next) }))}
+                />
+                <DayStepper
+                  id="ferias-max-days"
+                  label="Máximo de dias"
+                  value={form.maxDays}
+                  onChange={(next) => setForm((f) => ({ ...f, ...clampDayRange(f, "max", next) }))}
+                />
+              </div>
+            )}
+          </fieldset>
+        </div>
+
+        {filtersOpen && (
+          <div className="flex-more-panel" id="ferias-more-panel">
+            <div className="flex-more-body">
+              <label className="flex-switch-chip">
+                <input type="checkbox" checked={form.directOnly} onChange={(e) => setForm({ ...form, directOnly: e.target.checked })} />
+                <span>Só voos diretos</span>
+              </label>
+              <label className="flex-teto">
+                <span>Pagar no máximo (ida e volta)</span>
+                <div className="flex-teto-wrap">
+                  <span className="flex-teto-prefix" aria-hidden>R$</span>
+                  <input
+                    className="input flex-teto-input"
+                    inputMode="numeric"
+                    placeholder="Sem limite"
+                    value={form.maxPrice}
+                    onChange={(e) => setForm({ ...form, maxPrice: e.target.value.replace(/\D/g, "") })}
+                  />
+                </div>
+              </label>
+              <div className="flex-weekdays-field">
+                <span className="flex-label">Sair somente em</span>
+                <div className="chip-row flex-weekdays">
+                  {WEEK.map((w, i) => {
+                    const isOn = form.weekdays.includes(i);
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        className={`flex-preset flex-day-pill ${isOn ? "is-on" : ""}`}
+                        aria-pressed={isOn}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            weekdays: isOn ? form.weekdays.filter((x) => x !== i) : [...form.weekdays, i].sort(),
+                          })
+                        }
+                      >
+                        {w}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            {activeFilterCount > 0 && (
+              <div className="flex-more-actions">
+                <button
+                  type="button"
+                  className="flex-clear-filters"
+                  onClick={() => setForm({ ...form, directOnly: false, maxPrice: "", weekdays: [] })}
+                >
+                  Limpar filtros
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex-footer">
+          <button
+            type="button"
+            className={`flex-filter-toggle ${filtersOpen || activeFilterCount > 0 ? "is-active" : ""}`}
+            aria-expanded={filtersOpen}
+            aria-controls="ferias-more-panel"
+            onClick={() => setFiltersOpen((v) => !v)}
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden>
+              <path d="M3 5h14M6 10h8M8.5 15h3" />
+            </svg>
+            <span>Filtros avançados</span>
+            {activeFilterCount > 0 && <span className="flex-filter-badge">{activeFilterCount}</span>}
+            <svg
+              className={`flex-chevron ${filtersOpen ? "is-open" : ""}`}
+              viewBox="0 0 20 20"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M5 7.5 10 12.5 15 7.5" />
+            </svg>
+          </button>
+
+          <div className="flex-footer-cta">
+            <span className="flex-live-summary">
+              {rangeSummary} · {stayLabel}
+            </span>
+            <button className="btn btn-primary flex-submit" type="submit" disabled={loading}>
+              {loading ? "Buscando…" : "Ver datas mais baratas"}
+            </button>
+          </div>
+        </div>
       </form>
 
       {error && (
@@ -445,10 +547,24 @@ export function FeriasClient() {
             <div className="flex-section-head">
               <h2>Por dia de saída</h2>
               <span className="muted">
-                {Math.round(data.coverage * 100)}% dos dias do período têm preço real{data.coverage < 0.3 ? ": o Google entrega a melhor janela de cada mês, não todos os dias" : ""}
+                {Math.round(data.coverage * 100)}% dos dias do período têm preço real · clique num dia para ver a janela
               </span>
             </div>
-            <Heatmap days={data.days} months={data.months} selected={selected} />
+            <Heatmap
+              days={data.days}
+              months={data.months}
+              selected={selected}
+              selectedDay={selectedDay}
+              onSelectDay={(date) => setSelectedDay((prev) => (prev === date ? null : date))}
+            />
+            {selectedDayWindow && (
+              <WindowRow
+                w={selectedDayWindow}
+                q={data.query}
+                highlight
+                label={`Saída em ${shortLabel(selectedDayWindow.departDate)}`}
+              />
+            )}
           </section>
         </div>
         )
@@ -563,12 +679,19 @@ function BestWindow({ best, data, collectState }: { best: FlexWindow | null; dat
   }
   return (
     <section className="card flex-best" aria-label="Melhor janela do período">
-      <div>
-        <span className="eyebrow">Melhor janela do período</span>
+      <div className="flex-best-main">
+        <div className="flex-best-route">
+          <span className="flex-best-iata">{data.query.origin}</span>
+          <svg className="flex-best-plane" viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden>
+            <path d="M18 10.6 11.4 12l-2.1 5.2-1.6.3 1-5.1-4.1.7-1.4 1.9-1.1.2.6-3.1-.6-3.1 1.1.2 1.4 1.9 4.1.7-1-5.1 1.6.3 2.1 5.2 6.6 1.4c.7.2.7 1.2 0 1.4Z" />
+          </svg>
+          <span className="flex-best-iata">{data.query.destination}</span>
+          <span className="flex-best-tag">Melhor janela</span>
+        </div>
         <h2>
           {shortLabel(best.departDate)} → {shortLabel(best.returnDate)} <span className="muted">· {best.days} dias</span>
         </h2>
-        <p className="muted">
+        <p className="muted flex-best-meta">
           {carriers(best.carrier)} · {best.stops === 0 ? "direto" : best.stops != null ? `até ${best.stops} escala${best.stops > 1 ? "s" : ""}` : "escalas não informadas"} ·{" "}
           {best.ticket === "ida_e_volta" ? "bilhete único de ida e volta" : "2 bilhetes só de ida"}
         </p>
@@ -667,7 +790,19 @@ function heatSummary(month: string, md: FlexDay[]): string {
 }
 
 /** Um quadrado por dia de saída; intensidade pelo preço (mais forte = mais barato). */
-function Heatmap({ days, months, selected }: { days: FlexDay[]; months: FlexMonth[]; selected: string | null }) {
+function Heatmap({
+  days,
+  months,
+  selected,
+  selectedDay,
+  onSelectDay,
+}: {
+  days: FlexDay[];
+  months: FlexMonth[];
+  selected: string | null;
+  selectedDay: string | null;
+  onSelectDay: (date: string) => void;
+}) {
   const prices = days.filter((d) => d.best).map((d) => d.best!.totalBrl).sort((a, b) => a - b);
   const q = (f: number) => prices[Math.min(prices.length - 1, Math.floor(prices.length * f))];
   const level = (v: number) => (prices.length < 4 ? 3 : v <= q(0.25) ? 4 : v <= q(0.5) ? 3 : v <= q(0.75) ? 2 : 1);
@@ -679,22 +814,29 @@ function Heatmap({ days, months, selected }: { days: FlexDay[]; months: FlexMont
         return (
           <div key={m.month} className={`heat-month ${selected === m.month ? "is-selected" : ""}`}>
             <span className="heat-title" aria-hidden>{monthShort(m.month)}</span>
-            {/* para leitor de tela: um resumo do mês em vez de 30 quadrados soltos */}
-            <div className="heat-grid" role="img" aria-label={heatSummary(m.month, md)}>
+            <div className="heat-grid" role="group" aria-label={heatSummary(m.month, md)}>
               {Array.from({ length: offset }, (_, i) => (
                 <span key={`e${i}`} />
               ))}
-              {md.map((d) => (
-                <span
-                  key={d.date}
-                  className={`heat-day ${d.best ? `lv${level(d.best.totalBrl)}` : `is-${d.status}`}`}
-                  title={
-                    d.best
-                      ? `Sai ${shortLabel(d.date)} → volta ${shortLabel(d.best.returnDate)} (${d.best.days} dias): ${brl(d.best.totalBrl)}`
-                      : `${shortLabel(d.date)}: ${d.status === "ainda_nao_a_venda" ? "ainda não à venda" : d.status === "passado" ? "já passou" : d.status === "fora_do_filtro" ? "fora dos dias escolhidos" : "sem preço"}`
-                  }
-                />
-              ))}
+              {md.map((d) =>
+                d.best ? (
+                  <button
+                    key={d.date}
+                    type="button"
+                    className={`heat-day lv${level(d.best.totalBrl)} is-clickable ${selectedDay === d.date ? "is-picked" : ""}`}
+                    aria-pressed={selectedDay === d.date}
+                    aria-label={`Sair ${shortLabel(d.date)}, volta ${shortLabel(d.best.returnDate)}, ${brl(d.best.totalBrl)}`}
+                    title={`Sai ${shortLabel(d.date)} → volta ${shortLabel(d.best.returnDate)} (${d.best.days} dias): ${brl(d.best.totalBrl)}`}
+                    onClick={() => onSelectDay(d.date)}
+                  />
+                ) : (
+                  <span
+                    key={d.date}
+                    className={`heat-day is-${d.status}`}
+                    title={`${shortLabel(d.date)}: ${d.status === "ainda_nao_a_venda" ? "ainda não à venda" : d.status === "passado" ? "já passou" : d.status === "fora_do_filtro" ? "fora dos dias escolhidos" : "sem preço"}`}
+                  />
+                ),
+              )}
             </div>
           </div>
         );

@@ -1089,10 +1089,41 @@ html {
   /* ---- /ferias ---- */
   .flex-form {
     border-radius: 18px;
-    padding: 16px;
+    padding: 0;
     background: var(--surface);
     border: 1px solid var(--border);
     box-shadow: var(--m-card-shadow);
+  }
+
+  .flex-route-band,
+  .flex-block,
+  .flex-more-panel,
+  .flex-footer {
+    padding: 16px;
+  }
+
+  .flex-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .flex-filter-toggle {
+    justify-content: space-between;
+    width: 100%;
+    border-radius: 12px;
+  }
+
+  .flex-footer-cta {
+    width: 100%;
+    margin-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .flex-live-summary {
+    text-align: center;
   }
 
   .flex-submit {
