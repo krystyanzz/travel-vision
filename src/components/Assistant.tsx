@@ -13,6 +13,7 @@ import {
 import { buildAssistantAlertDraft, type AssistantWatchDraft } from "./assistantAlertDraft";
 import { OriginPicker } from "./OriginPicker";
 import { conversationOrigin, originChangePlan, previousForHome, rebuildOriginText, withOrigin } from "./originConversation";
+import { readRememberedOrigin } from "./originHelpers";
 import { TelegramConnectSheet } from "./TelegramConnect";
 import { TelegramIcon } from "./TelegramIcon";
 import { rememberOrigin, useHomeAirport } from "./useHomeAirport";
@@ -179,12 +180,22 @@ export function Assistant({ initialQuery }: { initialQuery?: string } = {}) {
     else void applyOrigin(code);
   };
 
-  // Quando aberto a partir da Home mobile com um pedido já escrito, envia automaticamente uma única vez.
+  // Quando aberto a partir da Home mobile com um pedido já escrito, envia automaticamente uma única vez,
+  // lendo a origem salva de forma síncrona para não disparar o primeiro POST com home: null.
   useEffect(() => {
     const q = initialQuery?.trim();
     if (!q || initialSentRef.current === q) return;
     initialSentRef.current = q;
-    void send(q);
+    let savedOrigin = home;
+    if (!savedOrigin) {
+      try {
+        savedOrigin = readRememberedOrigin(window.localStorage);
+      } catch {
+        savedOrigin = null;
+      }
+      if (savedOrigin) setHome(savedOrigin);
+    }
+    void send(q, savedOrigin ? { origin: savedOrigin } : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery]);
 

@@ -101,6 +101,14 @@ describe("assistente: regras", () => {
     expect(summary(parse("voos de vitória", noHome))).toBe("Entendi: saindo de Vitória (VIX) · só ida");
   });
 
+  it("resumo não antecipa o primeiro aeroporto quando o destino ainda está ambíguo", () => {
+    const p = parse("voos para san jose dia 10/01/2027", { today: ctx.today, home: "GRU" });
+    expect(p.ambiguous.length).toBeGreaterThan(0);
+    const s = summary(p);
+    expect(s).toContain('"san jose"');
+    expect(s).not.toContain("(SJC)");
+  });
+
   it("entende que o cliente quer milhas quando fala em milhas ou pontos", () => {
     const noHome = { today: ctx.today, home: null };
     expect(parse("milhas pra Lisboa", noHome).prefersMiles).toBe(true);

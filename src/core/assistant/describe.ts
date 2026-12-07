@@ -9,9 +9,14 @@ const range = (a: number, b: number) => (a === b ? `${a} dias` : `${a} a ${b} di
 
 /** Trecho do resumo sem "?": o que falta é perguntado logo abaixo, não exibido como lacuna. */
 function routeText(p: Parsed): string | null {
-  if (p.intent === "parceiros") return p.destination ? `programas que levam a ${p.destination.label}` : "programas de milhas";
-  const to = p.destination?.label ?? (p.intent === "explorar" ? "qualquer destino" : null);
-  const from = p.origin?.label ?? null;
+  const ambOrigin = p.ambiguous.find((a) => a.field === "origem");
+  const ambDest = p.ambiguous.find((a) => a.field === "destino");
+  if (p.intent === "parceiros") {
+    const target = ambDest ? `"${ambDest.text}"` : p.destination?.label;
+    return target ? `programas que levam a ${target}` : "programas de milhas";
+  }
+  const to = ambDest ? `"${ambDest.text}"` : (p.destination?.label ?? (p.intent === "explorar" ? "qualquer destino" : null));
+  const from = ambOrigin ? `"${ambOrigin.text}"` : (p.origin?.label ?? null);
   if (from && to) return `${from} → ${to}`;
   if (to) return `para ${to}`;
   if (from) return `saindo de ${from}`;
