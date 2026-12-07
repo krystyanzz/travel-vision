@@ -72,8 +72,20 @@ export interface RefreshCommit {
   snapshots: SnapshotWrite[];
   updates: Partial<Record<FareKind, ChannelUpdate>>;
   invalidate: { kind: FareKind; providerId: string; departDate: string }[];
+  /** Desativa ofertas antigas da mesma rota/canal/provedor ausentes numa coleta completa bem-sucedida. */
+  replaceChannels?: { kind: FareKind; providerId: string; keepFingerprints: string[] }[];
   history?: HistorySample[];
   policy?: { tier: number; priority: number; cash: number; award: number };
+}
+export interface PruneOptions {
+  historyRetentionDays?: number;
+  inactiveSnapshotDays?: number;
+  expiredGraceHours?: number;
+}
+export interface PruneSummary {
+  deactivatedSnapshots: number;
+  deletedInactiveSnapshots: number;
+  deletedHistory: number;
 }
 export interface FxObservation {
   currency: string;
@@ -152,6 +164,7 @@ export interface MonitoringRepository {
   reserveNotification(candidate: NotificationCandidate, now: Date): Promise<NotificationRecord | null>;
   claimNotificationRetries(now: Date, limit: number): Promise<{ record: NotificationRecord; snapshot: SnapshotRecord }[]>;
   markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date, delivery?: NotificationDelivery): Promise<boolean>;
+  pruneStaleData?(now: Date, options?: PruneOptions): Promise<PruneSummary>;
   close(): Promise<void>;
 }
 

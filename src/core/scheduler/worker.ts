@@ -14,8 +14,28 @@ interface WorkerOptions {
   horizonDays?: number;
   datesPerRun?: number;
   dateStepDays?: number;
+  monthsPerRun?: number;
+  monthlyCashTtlSeconds?: number;
   seedMockHistory?: boolean;
   onSnapshotsUpserted?: (snapshots: SnapshotRecord[]) => Promise<void>;
+}
+
+interface MonthlyCashCapableProvider {
+  fetchMonthFares: (
+    origin: string,
+    destination: string,
+    month: string,
+    tier?: number,
+  ) => Promise<ProviderFetchResult<NormalizedCashFare>>;
+}
+
+function nextCivilMonths(now: Date, count: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    out.push(d.toISOString().slice(0, 7));
+  }
+  return out;
 }
 
 const civil = (time: number) => new Date(time).toISOString().slice(0, 10);
@@ -123,7 +143,9 @@ export class MonitoringWorker {
     const priorHistory = valueOrThrow(priorHistoryResult);
     const finished = this.now();
     const change: RefreshCommit = { snapshots: [], updates: { cash: cash?.update, award: award?.update },
-      invalidate: [...cash?.invalidate ?? [], ...award?.invalidate ?? []], policy };
+      invalidate: [...cash?.invalidate ?? [], ...award?.invalidate ?? []],
+      replaceChannels: [],
+      policy };
     const fetched = [...cash?.fares ?? [], ...award?.fares ?? []];
     const seeded = this.options.seedMockHistory && !priorHistory.length ? demoObservations(claim.id, fetched, fx, started) : [];
     if (seeded.length) change.history = seeded;
@@ -134,6 +156,7 @@ export class MonitoringWorker {
       const fare = snapshot.fare;
       if (fare.kind !== "cash" || fare.departDate < today || change.invalidate.some(scope =>
         scope.kind === "cash" && scope.providerId === fare.providerId && scope.departDate === fare.departDate && !fare.returnDate)) continue;
+      if (cash?.replaceChannel && fare.providerId === cash.update.providerId && !current.has(snapshot.fingerprint)) continue;
       const incoming = current.get(snapshot.fingerprint);
       cashOptions.set(snapshot.fingerprint, incoming?.kind === "cash" ? incoming : fare);
     }
@@ -150,11 +173,22 @@ export class MonitoringWorker {
       const minRouteDurationMin = duration.length ? Math.min(...duration) : undefined;
       const stats = historyStats(samples, fare);
       const fingerprint = offerKey(fare);
+      const ttlSeconds = fare.kind === "cash" && cash?.snapshotTtlSeconds
+        ? cash.snapshotTtlSeconds
+        : policy[fare.kind] * (fare.isSynthetic ? 1 : Math.max(1, cycleDates));
       const snapshot = { routeId: claim.id, fingerprint, fare, comparison, historyStats: stats, minRouteDurationMin,
         scoring: engine.evaluate({ fare, cash: comparison, fx, history: stats, minRouteDurationMin }),
-        expiresAt: new Date(finished.getTime() + policy[fare.kind] * 1000 * (fare.isSynthetic ? 1 : Math.max(1, cycleDates))).toISOString() };
+        expiresAt: new Date(finished.getTime() + ttlSeconds * 1000).toISOString() };
       byFingerprint.set(fingerprint, snapshot);
     }
+    if (cash?.replaceChannel) {
+      change.replaceChannels!.push({
+        kind: "cash",
+        providerId: cash.update.providerId,
+        keepFingerprints: cash.fares.map(offerKey),
+      });
+    }
+    if (!change.replaceChannels!.length) delete change.replaceChannels;
     // Keep saved comparison inputs in sync when an independent cash refresh changes availability.
     if (cash && cash.update.status !== "PROVIDER_ERROR"
       && (award?.update.status ?? claim.lastAwardStatus) !== "PROVIDER_ERROR") {
@@ -177,12 +211,103 @@ export class MonitoringWorker {
 
   private async collect(kind: FareKind, claim: RouteClaim, from: string, to: string,
     policy: ReturnType<typeof refreshPolicy>, started: Date): Promise<
-      { fares: NormalizedFare[]; invalidate: RefreshCommit["invalidate"]; update: ChannelUpdate } | undefined
+      {
+        fares: NormalizedFare[];
+        invalidate: RefreshCommit["invalidate"];
+        update: ChannelUpdate;
+        replaceChannel?: boolean;
+        snapshotTtlSeconds?: number;
+      } | undefined
   > {
     const channel = kind === "cash" ? {
       nextAt: claim.nextCashRefreshAt, date: claim.nextCashDate, failures: claim.cashFailures, provider: this.providers.cash,
     } : { nextAt: claim.nextAwardRefreshAt, date: claim.nextAwardDate, failures: claim.awardFailures, provider: this.providers.award };
     if (channel.nextAt > started.toISOString()) return;
+
+    // Canal de milhas sem provider pago configurado: adia 24h sem registrar PROVIDER_ERROR nem inventar assentos.
+    if (kind === "award" && channel.provider.id === "award_unconfigured") {
+      return {
+        fares: [],
+        invalidate: [],
+        update: {
+          providerId: channel.provider.id,
+          status: "NO_RESULTS",
+          fetchedAt: started.toISOString(),
+          nextDate: null,
+          nextRefreshAt: new Date(started.getTime() + DAY_MS).toISOString(),
+          consecutiveFailures: 0,
+        },
+      };
+    }
+
+    // Coleta em lote mensal para provedores cash que suportam feed por mês (ex.: Travelpayouts econômica).
+    const monthly = kind === "cash" && claim.cabin === "economy"
+      ? (channel.provider as Partial<MonthlyCashCapableProvider>)
+      : undefined;
+    if (monthly && typeof monthly.fetchMonthFares === "function") {
+      const today = civil(started.getTime());
+      const months = nextCivilMonths(started, Math.max(1, this.options.monthsPerRun ?? 2));
+      const results = await Promise.all(
+        months.map(async month => {
+          try {
+            return await monthly.fetchMonthFares!(claim.origin, claim.destination, month, policy.tier);
+          } catch {
+            return providerFailure(channel.provider.id, this.now(), "NETWORK_ERROR");
+          }
+        }),
+      );
+      const fares: NormalizedFare[] = [];
+      let error: Extract<ProviderFetchResult<NormalizedFare>, { status: "PROVIDER_ERROR" }> | undefined;
+      for (const item of results) {
+        if (item.status === "OK") {
+          for (const fare of item.fares) {
+            if (fare.departDate >= today) fares.push(fare);
+          }
+        } else if (item.status === "PROVIDER_ERROR" && !error) {
+          error = item;
+        }
+      }
+      const scheduledFrom = this.now();
+      const baseDelay = claim.activeAlerts > 0 ? 3600 : (this.options.monthlyCashTtlSeconds ?? 14400);
+      if (error && !fares.length) {
+        const failures = ["NOT_CONFIGURED", "QUOTA_EXCEEDED", "RATE_LIMITED"].includes(error.errorCode)
+          ? channel.failures
+          : Math.min(32767, channel.failures + 1);
+        const delay = refreshDelay(baseDelay, "PROVIDER_ERROR", failures, error.retryAfterSec,
+          error.retryable === false && error.errorCode !== "QUOTA_EXCEEDED");
+        return {
+          fares: [],
+          invalidate: [],
+          update: {
+            providerId: error.providerId,
+            status: "PROVIDER_ERROR",
+            fetchedAt: error.fetchedAt,
+            nextDate: null,
+            nextRefreshAt: new Date(scheduledFrom.getTime() + delay * 1000).toISOString(),
+            consecutiveFailures: failures,
+            errorCode: error.errorCode,
+            errorMessage: error.message,
+          },
+        };
+      }
+      const status = fares.length ? "OK" : "NO_RESULTS";
+      const delay = status === "OK" ? baseDelay : Math.max(baseDelay, 3600);
+      return {
+        fares,
+        invalidate: [],
+        replaceChannel: !error,
+        snapshotTtlSeconds: Math.max(6 * 3600, delay + 7200),
+        update: {
+          providerId: channel.provider.id,
+          status,
+          fetchedAt: scheduledFrom.toISOString(),
+          nextDate: null,
+          nextRefreshAt: new Date(scheduledFrom.getTime() + delay * 1000).toISOString(),
+          consecutiveFailures: 0,
+        },
+      };
+    }
+
     let date = channel.date && channel.date >= from && channel.date <= to ? channel.date : from;
     const fares: NormalizedFare[] = [];
     const invalidate: RefreshCommit["invalidate"] = [];

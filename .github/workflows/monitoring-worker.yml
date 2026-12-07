@@ -36,6 +36,9 @@ jobs:
           CASH_PROVIDER_DRIVER: ${{ secrets.CASH_PROVIDER_DRIVER || 'travelpayouts' }}
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
           TRAVELPAYOUTS_MARKER: ${{ secrets.TRAVELPAYOUTS_MARKER }}
+          WORKER_BATCH_SIZE: "15"
+          WORKER_MONTHS_PER_RUN: "2"
+          WORKER_MONTHLY_CASH_TTL_SEC: "14400"
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           SEARCHAPI_API_KEY: ${{ secrets.SEARCHAPI_API_KEY }}
           AWARD_PROVIDER: ${{ secrets.AWARD_PROVIDER || 'composite' }}

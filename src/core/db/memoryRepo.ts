@@ -3,7 +3,7 @@ import { MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPatch, type AlertRu
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, compareRank, historyPoint, InactiveTelegramLink, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
   type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate, type NotificationDelivery,
-  type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters, type RouteInput, type RouteState,
+  type NotificationRecord, type PruneOptions, type PruneSummary, type RefreshCommit, type RouteClaim, type RouteFilters, type RouteInput, type RouteState,
   type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink, type TelegramLinkInput } from "./repository";
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -13,6 +13,7 @@ const routeKey = (route: RouteInput) => [route.origin, route.destination, route.
 
 function historyChanged(previous: HistorySample | undefined, next: HistorySample): boolean {
   if (!previous) return true;
+  if (next.observedAt.slice(0, 10) > previous.observedAt.slice(0, 10)) return true;
   function changed(before: number | null, after: number | null) {
     return before === null || after === null ? before !== after
       : before !== after && Math.abs(after - before) >= Math.abs(before) * 0.03;
@@ -153,9 +154,16 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     route.consecutiveFailures = Math.max(route.cashFailures, route.awardFailures);
     if (change.policy) route.priority = Math.max(0, change.policy.priority - 50 * route.consecutiveFailures);
     for (const entry of this.snapshots.values()) {
-      const { routeId, fare } = entry.record;
-      if (routeId === claim.id && change.invalidate.some(scope => scope.kind === fare.kind
-        && scope.providerId === fare.providerId && scope.departDate === fare.departDate && !fare.returnDate)) entry.active = false;
+      const { routeId, fare, fingerprint } = entry.record;
+      if (routeId !== claim.id) continue;
+      if (change.invalidate.some(scope => scope.kind === fare.kind
+        && scope.providerId === fare.providerId && scope.departDate === fare.departDate && !fare.returnDate)) {
+        entry.active = false;
+      }
+      if (change.replaceChannels?.some(scope => scope.kind === fare.kind
+        && scope.providerId === fare.providerId && !scope.keepFingerprints.includes(fingerprint))) {
+        entry.active = false;
+      }
     }
     this.observations.push(...(change.history ?? []).map(clone));
     return change.snapshots.map(write => this.writeSnapshot(write));
@@ -348,6 +356,36 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     entry.record.status = retryAt ? "queued" : status;
     entry.nextAttemptAt = retryAt?.getTime();
     return true;
+  }
+
+  async pruneStaleData(now: Date, options: PruneOptions = {}): Promise<PruneSummary> {
+    const historyRetentionDays = Math.max(1, options.historyRetentionDays ?? 90);
+    const inactiveSnapshotDays = Math.max(1, options.inactiveSnapshotDays ?? 7);
+    const expiredGraceHours = Math.max(1, options.expiredGraceHours ?? 24);
+    const today = civil(now);
+    const expiredCutoff = new Date(now.getTime() - expiredGraceHours * 3600_000).toISOString();
+    const inactiveCutoff = new Date(now.getTime() - inactiveSnapshotDays * 86_400_000).toISOString();
+    const historyCutoff = new Date(now.getTime() - historyRetentionDays * 86_400_000).toISOString();
+    let deactivatedSnapshots = 0;
+    let deletedInactiveSnapshots = 0;
+    for (const [key, entry] of this.snapshots) {
+      if (entry.active && (entry.record.fare.departDate < today || entry.record.expiresAt <= expiredCutoff)) {
+        entry.active = false;
+        deactivatedSnapshots++;
+      }
+      if (!entry.active && entry.record.expiresAt < inactiveCutoff) {
+        this.snapshots.delete(key);
+        deletedInactiveSnapshots++;
+      }
+    }
+    let deletedHistory = 0;
+    for (let i = this.observations.length - 1; i >= 0; i--) {
+      if (this.observations[i].observedAt < historyCutoff) {
+        this.observations.splice(i, 1);
+        deletedHistory++;
+      }
+    }
+    return { deactivatedSnapshots, deletedInactiveSnapshots, deletedHistory };
   }
 
   async close() {}

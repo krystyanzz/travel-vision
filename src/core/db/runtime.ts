@@ -20,23 +20,41 @@ export function demoRoutes(): RouteInput[] {
   return MOCK_ROUTES.flatMap(([origin, destination, region]) => MOCK_CABINS.map(cabin => ({ origin, destination, region, cabin })));
 }
 
-const LIVE_CASH_ROUTES: RouteInput[] = [
+export const LIVE_CASH_ROUTES: RouteInput[] = [
+  // Europa (8)
   { origin: "GRU", destination: "LIS", region: "Europa", cabin: "economy" },
   { origin: "GIG", destination: "LIS", region: "Europa", cabin: "economy" },
   { origin: "GRU", destination: "MAD", region: "Europa", cabin: "economy" },
   { origin: "GRU", destination: "CDG", region: "Europa", cabin: "economy" },
+  { origin: "GRU", destination: "FCO", region: "Europa", cabin: "economy" },
+  { origin: "GRU", destination: "LHR", region: "Europa", cabin: "economy" },
+  { origin: "REC", destination: "LIS", region: "Europa", cabin: "economy" },
+  { origin: "CNF", destination: "LIS", region: "Europa", cabin: "economy" },
+  // EUA (5)
   { origin: "GRU", destination: "MIA", region: "EUA", cabin: "economy" },
   { origin: "GIG", destination: "MIA", region: "EUA", cabin: "economy" },
   { origin: "GRU", destination: "MCO", region: "EUA", cabin: "economy" },
+  { origin: "GRU", destination: "JFK", region: "EUA", cabin: "economy" },
+  { origin: "BSB", destination: "MIA", region: "EUA", cabin: "economy" },
+  // América do Sul (5)
   { origin: "GRU", destination: "SCL", region: "América do Sul", cabin: "economy" },
+  { origin: "GIG", destination: "SCL", region: "América do Sul", cabin: "economy" },
   { origin: "GRU", destination: "EZE", region: "América do Sul", cabin: "economy" },
-  { origin: "CWB", destination: "GRU", region: "Brasil", cabin: "economy" },
-  { origin: "CWB", destination: "LIS", region: "Europa", cabin: "economy" },
-  { origin: "POA", destination: "GRU", region: "Brasil", cabin: "economy" },
-  { origin: "POA", destination: "LIS", region: "Europa", cabin: "economy" },
-  { origin: "VIX", destination: "GRU", region: "Brasil", cabin: "economy" },
-  { origin: "BSB", destination: "GRU", region: "Brasil", cabin: "economy" },
-  { origin: "CNF", destination: "GRU", region: "Brasil", cabin: "economy" },
+  { origin: "GIG", destination: "EZE", region: "América do Sul", cabin: "economy" },
+  { origin: "GRU", destination: "MVD", region: "América do Sul", cabin: "economy" },
+  // Brasil (12)
+  { origin: "GRU", destination: "REC", region: "Brasil", cabin: "economy" },
+  { origin: "GRU", destination: "SSA", region: "Brasil", cabin: "economy" },
+  { origin: "GRU", destination: "FOR", region: "Brasil", cabin: "economy" },
+  { origin: "GRU", destination: "FLN", region: "Brasil", cabin: "economy" },
+  { origin: "GRU", destination: "POA", region: "Brasil", cabin: "economy" },
+  { origin: "GRU", destination: "CNF", region: "Brasil", cabin: "economy" },
+  { origin: "GRU", destination: "BSB", region: "Brasil", cabin: "economy" },
+  { origin: "GIG", destination: "REC", region: "Brasil", cabin: "economy" },
+  { origin: "GIG", destination: "SSA", region: "Brasil", cabin: "economy" },
+  { origin: "BSB", destination: "REC", region: "Brasil", cabin: "economy" },
+  { origin: "CNF", destination: "REC", region: "Brasil", cabin: "economy" },
+  { origin: "REC", destination: "GRU", region: "Brasil", cabin: "economy" },
 ];
 
 export async function storeMockFx(repository: MonitoringRepository, now: Date) {

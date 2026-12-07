@@ -1,6 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import { loadEnvConfig } from "@next/env";
-import { demoRoutes, storeMockFx } from "../src/core/db/runtime";
+import { demoRoutes, LIVE_CASH_ROUTES, storeMockFx } from "../src/core/db/runtime";
 import { WorkerDatabaseConfigurationError } from "../src/core/db/workerRole";
 import { createPostgresRepository } from "../src/core/db/postgresRepo";
 import { MemoryMonitoringRepository } from "../src/core/db/memoryRepo";
@@ -29,18 +29,32 @@ async function main() {
   const botStore = token && env.DATABASE_URL ? new PostgresBotStore(env) : null;
   const dispatcher = token && botStore
     ? new TelegramNotificationDispatcher(repo, botStore, new TelegramClient(token), httpsUrl(explorePage(env))) : null;
+  const positiveInt = (value: string | undefined, fallback: number) => {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+  };
   const worker = new MonitoringWorker(repo, createProviders(env, "budget" in repo ? repo.budget : undefined), {
-    ...(synthetic ? { batchSize: 16, datesPerRun: 8, dateStepDays: 14, horizonDays: 113, seedMockHistory: true } : {}),
+    ...(synthetic
+      ? { batchSize: 16, datesPerRun: 8, dateStepDays: 14, horizonDays: 113, seedMockHistory: true }
+      : {
+          batchSize: positiveInt(env.WORKER_BATCH_SIZE, 15),
+          monthsPerRun: positiveInt(env.WORKER_MONTHS_PER_RUN, 2),
+          monthlyCashTtlSeconds: positiveInt(env.WORKER_MONTHLY_CASH_TTL_SEC, 14400),
+          datesPerRun: 4,
+          dateStepDays: 7,
+          horizonDays: 60,
+        }),
     async onSnapshotsUpserted(snapshots) {
       try { await dispatcher?.onSnapshotsUpserted(snapshots); }
       catch { console.error("Falha ao avaliar alertas do Telegram."); }
     },
   });
   let nextFx = 0;
+  let nextPrune = 0;
   try {
     if ("verifyWorkerRole" in repo) await repo.verifyWorkerRole();
     await botStore?.verifyWorkerRole();
-    if (synthetic) await repo.ensureRoutes(demoRoutes(), new Date());
+    await repo.ensureRoutes(synthetic ? demoRoutes() : LIVE_CASH_ROUTES, new Date());
     do {
       try {
         await dispatcher?.retryPending().catch(() => console.error("Falha ao consultar retentativas do Telegram."));
@@ -56,6 +70,19 @@ async function main() {
           }
         }
         const count = await worker.runOnce();
+        if (repo.pruneStaleData && (process.argv.includes("--once") || now.getTime() >= nextPrune)) {
+          const pruned = await repo.pruneStaleData(new Date(), {
+            historyRetentionDays: 90,
+            inactiveSnapshotDays: 7,
+            expiredGraceHours: 24,
+          });
+          nextPrune = now.getTime() + 6 * 3600_000;
+          if (pruned.deactivatedSnapshots || pruned.deletedInactiveSnapshots || pruned.deletedHistory) {
+            console.log(
+              `Purga concluída: desativados=${pruned.deactivatedSnapshots}, removidos=${pruned.deletedInactiveSnapshots}, historico_90d=${pruned.deletedHistory}`,
+            );
+          }
+        }
         if (process.argv.includes("--once")) {
           console.log("Tarifas atualizadas: " + count);
           return;

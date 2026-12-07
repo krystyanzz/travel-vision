@@ -5,7 +5,7 @@ import { alertRuleSchema, MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPa
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { DAY_MS } from "../cpm/engine";
 import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, expandProgramFilter, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
-  type NotificationCandidate, type NotificationDelivery, type NotificationRecord, type RefreshCommit, type RouteClaim, type RouteFilters,
+  type NotificationCandidate, type NotificationDelivery, type NotificationRecord, type PruneOptions, type PruneSummary, type RefreshCommit, type RouteClaim, type RouteFilters,
   type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
   type TelegramLinkInput } from "./repository";
 import { requireWorkerUrl, verifyWorkerRole } from "./workerRole";
@@ -170,10 +170,12 @@ async function upsertSnapshots(db: Queryable, updates: SnapshotWrite[]) {
         s.cpm_achieved_brl, s.deal_score, s.is_synthetic, s.seats_available, s.observed_at
       FROM stored s
       LEFT JOIN LATERAL (
-        SELECT id, cash_brl, miles, taxes_brl, seats_available FROM fare_snapshot_history
+        SELECT id, cash_brl, miles, taxes_brl, seats_available, observed_at FROM fare_snapshot_history
         WHERE fare_snapshot_id = s.id ORDER BY observed_at DESC, id DESC LIMIT 1
       ) prev ON true
-      WHERE prev.id IS NULL OR s.seats_available IS DISTINCT FROM prev.seats_available OR
+      WHERE prev.id IS NULL
+        OR (s.observed_at AT TIME ZONE 'UTC')::date > (prev.observed_at AT TIME ZONE 'UTC')::date
+        OR s.seats_available IS DISTINCT FROM prev.seats_available OR
         ${["cash_brl", "miles", "taxes_brl"].map(column => `(s.${column} IS DISTINCT FROM prev.${column} AND
           (s.${column} IS NULL OR prev.${column} IS NULL OR abs(s.${column} - prev.${column}) >= abs(prev.${column}) * 0.03))`).join(" OR ")}
     )
@@ -383,6 +385,14 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
           WHERE f.route_id = $1 AND f.kind = scope.kind AND f.provider_id = scope."providerId"
             AND f.depart_date = scope."departDate" AND f.return_date IS NULL AND f.is_active`,
         [claim.id, JSON.stringify(change.invalidate)]);
+      }
+      if (change.replaceChannels?.length) {
+        for (const scope of change.replaceChannels) {
+          await db.query(`UPDATE fare_snapshots SET is_active = false
+            WHERE route_id = $1 AND kind = $2 AND provider_id = $3 AND is_active
+              AND NOT (offer_fingerprint = ANY($4::text[]))`,
+          [claim.id, scope.kind, scope.providerId, scope.keepFingerprints]);
+        }
       }
       if (change.history?.length) {
         await db.query(`INSERT INTO fare_snapshot_history (route_id, cabin, kind, program, depart_date, cash_brl,
@@ -663,6 +673,36 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       WHERE id = $1 AND owner_id = $2 AND delivery_status = 'queued'
         AND ($6::smallint IS NULL OR delivery_attempts = $6)`,
     [id, ownerId, retryAt ? "queued" : status, now, retryAt, delivery?.attempt])).rowCount), ownerId);
+  }
+
+  async pruneStaleData(now: Date, options: PruneOptions = {}): Promise<PruneSummary> {
+    const historyRetentionDays = Math.max(1, options.historyRetentionDays ?? 90);
+    const inactiveSnapshotDays = Math.max(1, options.inactiveSnapshotDays ?? 7);
+    const expiredGraceHours = Math.max(1, options.expiredGraceHours ?? 24);
+    const today = civil(now);
+    const expiredCutoff = new Date(now.getTime() - expiredGraceHours * 3600_000);
+    const inactiveCutoff = new Date(now.getTime() - inactiveSnapshotDays * DAY_MS);
+    const historyCutoff = new Date(now.getTime() - historyRetentionDays * DAY_MS);
+    return transaction(this.worker, true, async db => {
+      const deactivated = await db.query(
+        `UPDATE fare_snapshots SET is_active = false
+         WHERE is_active AND (depart_date < $1::date OR expires_at <= $2::timestamptz)`,
+        [today, expiredCutoff],
+      );
+      const deletedInactive = await db.query(
+        `DELETE FROM fare_snapshots WHERE NOT is_active AND updated_at < $1::timestamptz`,
+        [inactiveCutoff],
+      );
+      const deletedHistory = await db.query(
+        `DELETE FROM fare_snapshot_history WHERE observed_at < $1::timestamptz`,
+        [historyCutoff],
+      );
+      return {
+        deactivatedSnapshots: deactivated.rowCount ?? 0,
+        deletedInactiveSnapshots: deletedInactive.rowCount ?? 0,
+        deletedHistory: deletedHistory.rowCount ?? 0,
+      };
+    });
   }
 
   async close() {

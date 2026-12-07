@@ -120,3 +120,133 @@ it("keeps live snapshots valid for the collection cycle", async () => {
   expect(rows).toHaveLength(2);
   expect(rows.every(row => row.expiresAt === "2026-11-25T03:00:00.000Z")).toBe(true);
 });
+
+it("skips unconfigured award provider cleanly without PROVIDER_ERROR and defers nextAwardRefreshAt by 24h", async () => {
+  const now = () => new Date("2026-12-07T12:00:00Z");
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  const { BaseAwardProvider, providerFailure } = await import("../providers/base");
+  const unconfiguredAward = new class extends BaseAwardProvider {
+    readonly id = "award_unconfigured";
+    readonly compliance = mock.award.compliance;
+    async fetchFares() { return providerFailure(this.id, now(), "NOT_CONFIGURED"); }
+  }();
+  await repo.ensureRoutes([{ origin: "GRU", destination: "LIS", cabin: "economy" }], now());
+  await new MonitoringWorker(repo, { cash: mock.cash, award: unconfiguredAward }, { now, horizonDays: 1 }).runOnce();
+  const [route] = await repo.routeStates({});
+  expect(route.lastAwardStatus).toBe("NO_RESULTS");
+  expect(route.awardFailures).toBe(0);
+  expect(route.consecutiveFailures).toBe(0);
+  expect(route.lastAwardFetchedAt).toBe("2026-12-07T12:00:00.000Z");
+  expect(Date.parse(route.nextAwardRefreshAt)).toBe(Date.parse("2026-12-08T12:00:00Z"));
+});
+
+it("uses monthly batch collection when cash provider supports fetchMonthFares and deactivates superseded offers only on success", async () => {
+  let time = Date.parse("2026-12-07T12:00:00Z");
+  const now = () => new Date(time);
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  const { providerFailure } = await import("../providers/base");
+  let round = 1;
+  let failMonth = false;
+  const monthCalls: string[] = [];
+  const monthlyCash = new class extends BaseCashProvider {
+    readonly id = "travelpayouts";
+    readonly compliance = mock.cash.compliance;
+    async fetchFares(): Promise<never> { throw new Error("should use fetchMonthFares for economy monthly batch"); }
+    async fetchMonthFares(origin: string, destination: string, month: string) {
+      monthCalls.push(`${origin}-${destination}:${month}`);
+      if (failMonth) return providerFailure(this.id, now(), "NETWORK_ERROR");
+      const day = month === "2026-12" ? "2026-12-20" : "2027-01-15";
+      return providerSuccess(this.id, now(), [{
+        kind: "cash" as const,
+        providerId: this.id,
+        origin,
+        destination,
+        departDate: day,
+        cabin: "economy" as const,
+        operatingCarriers: ["LA"],
+        flightNumbers: [round === 1 ? "LA100" : "LA200"],
+        stops: 0,
+        durationMin: 90,
+        price: { amount: round === 1 ? 150 : 220, currency: "BRL" },
+        availability: "cached" as const,
+        isSynthetic: false,
+        observedAt: now().toISOString(),
+        sourceKey: `tp-${month}-r${round}`,
+      }], 10, false);
+    }
+  }();
+  const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "CNF", cabin: "economy" }], now());
+  const worker = new MonitoringWorker(repo, { cash: monthlyCash, award: mock.award }, { now, monthsPerRun: 2 });
+  await worker.runOnce();
+  expect(monthCalls).toEqual(["GRU-CNF:2026-12", "GRU-CNF:2027-01"]);
+  const firstSnapshots = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
+  expect(firstSnapshots.map(s => s.fare.sourceKey).sort()).toEqual(["tp-2026-12-r1", "tp-2027-01-r1"]);
+
+  // Round 2: new sourceKeys replace old ones so stale offers from round 1 do not stick around
+  round = 2;
+  time += 5 * 3600_000;
+  await worker.runOnce();
+  const secondSnapshots = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
+  expect(secondSnapshots.map(s => s.fare.sourceKey).sort()).toEqual(["tp-2026-12-r2", "tp-2027-01-r2"]);
+
+  // Round 3: provider failure preserves round 2 snapshots (Cache-First)
+  failMonth = true;
+  time += 5 * 3600_000;
+  await worker.runOnce();
+  const thirdSnapshots = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
+  expect(thirdSnapshots.map(s => s.fare.sourceKey).sort()).toEqual(["tp-2026-12-r2", "tp-2027-01-r2"]);
+});
+
+it("records one daily history point even when price stays unchanged and prunes stale data beyond retention windows", async () => {
+  let time = Date.parse("2026-12-01T12:00:00Z");
+  const now = () => new Date(time);
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "REC", cabin: "economy" }], now());
+
+  const stableCash = new class extends BaseCashProvider {
+    readonly id = "travelpayouts";
+    readonly compliance = mock.cash.compliance;
+    async fetchFares() {
+      return providerSuccess(this.id, now(), [{
+        kind: "cash" as const,
+        providerId: this.id,
+        origin: "GRU",
+        destination: "REC",
+        departDate: "2026-12-20",
+        cabin: "economy" as const,
+        operatingCarriers: ["G3"],
+        flightNumbers: ["G31500"],
+        stops: 0,
+        durationMin: 185,
+        price: { amount: 680, currency: "BRL" },
+        availability: "cached" as const,
+        isSynthetic: false,
+        observedAt: now().toISOString(),
+        sourceKey: "stable-rec-offer",
+      }], 5, true);
+    }
+  }();
+
+  const worker = new MonitoringWorker(repo, { cash: stableCash, award: mock.award }, { now, horizonDays: 1 });
+  for (let day = 0; day < 5; day++) {
+    time = Date.parse("2026-12-01T12:00:00Z") + day * 86_400_000;
+    await worker.runOnce();
+  }
+  const history = await repo.history({
+    routeIds: [route.id],
+    since: new Date("2026-11-01T00:00:00Z"),
+    until: new Date("2026-12-10T00:00:00Z"),
+    synthetic: false,
+  });
+  expect(history.length).toBeGreaterThanOrEqual(5);
+
+  // Advance 95 days: pruneStaleData deactivates past/expired snapshots and deletes >90d history
+  const pruneNow = new Date(Date.parse("2026-12-05T12:00:00Z") + 95 * 86_400_000);
+  const pruned = await repo.pruneStaleData!(pruneNow, { historyRetentionDays: 90, inactiveSnapshotDays: 7 });
+  expect(pruned.deactivatedSnapshots).toBeGreaterThan(0);
+  expect(pruned.deletedHistory).toBeGreaterThanOrEqual(5);
+  expect(await repo.routeSnapshots(route.id)).toHaveLength(0);
+});

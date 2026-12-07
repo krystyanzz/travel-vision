@@ -101,9 +101,11 @@ export async function exploreCached(repo: MonitoringRepository, synthetic: boole
   const records = page.slice(0, query.limit);
   const cash = channelState("cash", routes);
   const award = channelState("award", routes);
+  const awardUnconfigured =
+    award.providerId === "award_unconfigured" || (capabilities.mode === "live" && !capabilities.awardLive);
   const activeChannels =
     query.mode === "both"
-      ? [cash, ...(award.providerId === "award_unconfigured" && cash.lastStatus === "OK" ? [] : [award])]
+      ? [cash, ...(awardUnconfigured ? [] : [award])]
       : [query.mode === "cash" ? cash : award];
   const simulateError = synthetic && query.simulateError;
   const providerStatus = simulateError ? "PROVIDER_ERROR" : aggregateStatus(activeChannels.map(channel => channel.lastStatus));
