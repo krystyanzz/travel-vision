@@ -58,6 +58,25 @@ export interface HistoryFilter {
   synthetic: boolean;
 }
 export interface SnapshotQuery extends ExploreQuery { synthetic: boolean; today: string; lookahead?: boolean }
+export interface DailyCashQuery {
+  origins: string[];
+  destinations: string[];
+  cabin: Cabin;
+  departFrom: string;
+  departTo: string;
+  today: string;
+  synthetic: boolean;
+  directOnly?: boolean;
+}
+export interface DailyCashRow {
+  departDate: string;
+  cashBrl: number;
+  stops: number | null;
+  carrier: string | null;
+  providerId: string;
+  observedAt: string;
+  fingerprint: string;
+}
 export interface ChannelUpdate {
   providerId: string;
   status: ProviderStatus;
@@ -150,6 +169,7 @@ export interface MonitoringRepository {
   finish(claim: RouteClaim, update: RefreshCommit, now: Date): Promise<SnapshotRecord[] | null>;
   routeSnapshots(routeId: string): Promise<SnapshotRecord[]>;
   listSnapshots(query: SnapshotQuery): Promise<SnapshotRecord[]>;
+  dailyLowestCash?(query: DailyCashQuery): Promise<DailyCashRow[]>;
   history(filter: HistoryFilter): Promise<HistorySample[]>;
   latestFx(now: Date, synthetic: boolean): Promise<FxRates>;
   storeFx(rates: FxObservation[]): Promise<void>;

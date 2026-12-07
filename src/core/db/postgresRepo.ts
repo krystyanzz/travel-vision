@@ -4,7 +4,7 @@ import { alertRuleSchema, MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPa
   type ProviderStatus, type ScoringResult } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { DAY_MS } from "../cpm/engine";
-import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, expandProgramFilter, InactiveTelegramLink, selectFx, type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
+import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, expandProgramFilter, InactiveTelegramLink, selectFx, type AlertActivation, type DailyCashQuery, type DailyCashRow, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
   type NotificationCandidate, type NotificationDelivery, type NotificationRecord, type PruneOptions, type PruneSummary, type RefreshCommit, type RouteClaim, type RouteFilters,
   type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
   type TelegramLinkInput } from "./repository";
@@ -445,6 +445,62 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     });
   }
 
+  async dailyLowestCash(query: DailyCashQuery): Promise<DailyCashRow[]> {
+    if (!query.origins.length || !query.destinations.length) return [];
+    return transaction(this.api, false, async db => {
+      const { rows } = await db.query<{
+        depart_date: string;
+        cash_brl: string;
+        stops: number | null;
+        carrier: string | null;
+        provider_id: string;
+        observed_at: Date;
+        offer_fingerprint: string;
+      }>(
+        `SELECT DISTINCT ON (f.depart_date)
+           f.depart_date::text AS depart_date,
+           f.cash_brl,
+           f.stops,
+           f.operating_carriers[1] AS carrier,
+           f.provider_id,
+           f.observed_at,
+           f.offer_fingerprint
+         FROM fare_snapshots f
+         WHERE f.is_active
+           AND f.kind = 'cash'
+           AND f.return_date IS NULL
+           AND f.cabin = $1
+           AND f.is_synthetic = $2
+           AND f.origin_iata = ANY($3::text[])
+           AND f.destination_iata = ANY($4::text[])
+           AND f.depart_date BETWEEN $5::date AND $6::date
+           AND f.depart_date >= $7::date
+           AND f.cash_brl IS NOT NULL AND f.cash_brl > 0
+           AND ($8::boolean IS NOT TRUE OR f.stops = 0)
+         ORDER BY f.depart_date ASC, f.cash_brl ASC, f.observed_at DESC`,
+        [
+          query.cabin,
+          query.synthetic,
+          query.origins,
+          query.destinations,
+          query.departFrom,
+          query.departTo,
+          query.today,
+          Boolean(query.directOnly),
+        ],
+      );
+      return rows.map(row => ({
+        departDate: row.depart_date,
+        cashBrl: Number(row.cash_brl),
+        stops: row.stops,
+        carrier: row.carrier,
+        providerId: row.provider_id,
+        observedAt: iso(row.observed_at),
+        fingerprint: row.offer_fingerprint,
+      }));
+    });
+  }
+
   async history({ routeIds, since, until, synthetic }: HistoryFilter) {
     if (!routeIds.length) return [];
     return transaction(this.api, false, async db => {
@@ -698,10 +754,15 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
         `DELETE FROM fare_snapshot_history WHERE observed_at < $1::timestamptz`,
         [historyCutoff],
       );
-      const [{ exists: hasSharedCache }] = (await db.query<{ exists: boolean }>(
-        `SELECT to_regclass('public.shared_search_cache') IS NOT NULL AS exists`,
+      const [{ can_prune_cache: canPruneCache }] = (await db.query<{ can_prune_cache: boolean }>(
+        `SELECT to_regclass('public.shared_search_cache') IS NOT NULL
+           AND to_regclass('public.shared_refresh_locks') IS NOT NULL
+           AND to_regclass('public.api_rate_limits') IS NOT NULL
+           AND has_table_privilege(current_user, 'public.shared_search_cache', 'DELETE')
+           AND has_table_privilege(current_user, 'public.shared_refresh_locks', 'DELETE')
+           AND has_table_privilege(current_user, 'public.api_rate_limits', 'DELETE') AS can_prune_cache`,
       )).rows;
-      if (hasSharedCache) {
+      if (canPruneCache) {
         await db.query(`DELETE FROM shared_search_cache WHERE expires_at <= $1::timestamptz`, [expiredCutoff]);
         await db.query(`DELETE FROM shared_refresh_locks WHERE locked_until <= $1::timestamptz`, [expiredCutoff]);
         await db.query(`DELETE FROM api_rate_limits WHERE expires_at <= $1::timestamptz`, [new Date(now.getTime() - 3600_000)]);

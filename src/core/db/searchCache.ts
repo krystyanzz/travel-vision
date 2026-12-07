@@ -47,8 +47,12 @@ export function calendarioCacheKey(origin: string, destination: string, months: 
   return `cal:${code(origin)}-${code(destination)}:${sorted}`;
 }
 
-export function feriasCacheKey(q: Pick<FlexQuery, "origin" | "destination" | "fromMonth" | "toMonth" | "minDays" | "maxDays" | "directOnly">): string {
-  return `flex:${code(q.origin)}-${code(q.destination)}:${q.fromMonth}..${q.toMonth}:${q.minDays}-${q.maxDays}:${q.directOnly ? "direct" : "any"}`;
+export function feriasCacheKey(
+  q: Pick<FlexQuery, "origin" | "destination" | "fromMonth" | "toMonth" | "minDays" | "maxDays" | "directOnly" | "maxPrice" | "weekdays">,
+): string {
+  const maxPrice = q.maxPrice != null && Number.isFinite(q.maxPrice) ? String(q.maxPrice) : "";
+  const weekdays = q.weekdays?.length ? [...new Set(q.weekdays)].sort((a, b) => a - b).join(",") : "";
+  return `flex:${code(q.origin)}-${code(q.destination)}:${q.fromMonth}..${q.toMonth}:${q.minDays}-${q.maxDays}:${q.directOnly ? "direct" : "any"}:max=${maxPrice}:wd=${weekdays}`;
 }
 
 interface MemoryCacheRecord {
@@ -166,7 +170,11 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
   private readonly fallback = new MemorySharedSearchCache();
   private warnedMissingTable = false;
 
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly keyPrefix = "") {}
+
+  private scope(key: string): string {
+    return this.keyPrefix ? `${this.keyPrefix}:${key}` : key;
+  }
 
   private handleMissing(error: unknown): boolean {
     if (!isMissingTable(error)) return false;
@@ -178,6 +186,7 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
   }
 
   async get<T>(cacheKey: string, now = new Date()): Promise<CachedSearchEntry<T> | null> {
+    const scopedKey = this.scope(cacheKey);
     try {
       const { rows } = await this.pool.query<{
         payload: T;
@@ -189,7 +198,7 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
          SET hit_count = hit_count + 1
          WHERE cache_key = $1 AND expires_at > $2::timestamptz
          RETURNING payload, observed_at, expires_at, source_id`,
-        [cacheKey, now],
+        [scopedKey, now],
       );
       const row = rows[0];
       if (!row) return null;
@@ -200,12 +209,13 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
         sourceId: row.source_id,
       };
     } catch (error) {
-      if (this.handleMissing(error)) return this.fallback.get<T>(cacheKey, now);
+      if (this.handleMissing(error)) return this.fallback.get<T>(scopedKey, now);
       return null;
     }
   }
 
   async set<T>(entry: SearchCacheWrite<T>, now = new Date()): Promise<void> {
+    const scopedKey = this.scope(entry.cacheKey);
     const expiresAt = new Date(now.getTime() + Math.max(1, entry.ttlSeconds) * 1000);
     const observedAt = entry.observedAt ?? now;
     try {
@@ -218,9 +228,10 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
            source_id = excluded.source_id,
            observed_at = excluded.observed_at,
            expires_at = excluded.expires_at,
+           hit_count = 0,
            updated_at = excluded.updated_at`,
         [
-          entry.cacheKey,
+          scopedKey,
           entry.namespace,
           code(entry.originIata),
           entry.destinationIata ? code(entry.destinationIata) : null,
@@ -233,12 +244,13 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
       );
     } catch (error) {
       if (this.handleMissing(error)) {
-        await this.fallback.set(entry, now);
+        await this.fallback.set({ ...entry, cacheKey: scopedKey }, now);
       }
     }
   }
 
   async tryAcquireRefreshLock(lockKey: string, lockSeconds: number, now = new Date()): Promise<boolean> {
+    const scopedKey = this.scope(lockKey);
     const lockedUntil = new Date(now.getTime() + Math.max(5, lockSeconds) * 1000);
     try {
       const { rowCount } = await this.pool.query(
@@ -250,16 +262,17 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
            last_status = 'running'
          WHERE shared_refresh_locks.locked_until <= $3::timestamptz
          RETURNING lock_key`,
-        [lockKey, lockedUntil, now],
+        [scopedKey, lockedUntil, now],
       );
       return Boolean(rowCount);
     } catch (error) {
-      if (this.handleMissing(error)) return this.fallback.tryAcquireRefreshLock(lockKey, lockSeconds, now);
-      return this.fallback.tryAcquireRefreshLock(lockKey, lockSeconds, now);
+      if (this.handleMissing(error)) return this.fallback.tryAcquireRefreshLock(scopedKey, lockSeconds, now);
+      return this.fallback.tryAcquireRefreshLock(scopedKey, lockSeconds, now);
     }
   }
 
   async finishRefreshLock(lockKey: string, status: "ok" | "error", cooldownSeconds: number, now = new Date()): Promise<void> {
+    const scopedKey = this.scope(lockKey);
     const effectiveCooldown = status === "ok" ? Math.max(1, cooldownSeconds) : Math.min(60, Math.max(5, cooldownSeconds));
     const lockedUntil = new Date(now.getTime() + effectiveCooldown * 1000);
     try {
@@ -270,11 +283,11 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
            locked_until = excluded.locked_until,
            last_refreshed_at = excluded.last_refreshed_at,
            last_status = excluded.last_status`,
-        [lockKey, lockedUntil, now, status],
+        [scopedKey, lockedUntil, now, status],
       );
     } catch (error) {
       if (this.handleMissing(error)) {
-        await this.fallback.finishRefreshLock(lockKey, status, cooldownSeconds, now);
+        await this.fallback.finishRefreshLock(scopedKey, status, cooldownSeconds, now);
       }
     }
   }
@@ -343,7 +356,8 @@ export function getSharedSearchCache(env: NodeJS.ProcessEnv = process.env): Shar
     statement_timeout: 3000,
   });
   pool.on("error", () => console.error("Conexão ociosa encerrada no pool shared_search_cache."));
-  const cache = new PostgresSharedSearchCache(pool);
+  const keyPrefix = env.PROVIDER_MODE === "live" ? "live" : "mock";
+  const cache = new PostgresSharedSearchCache(pool, keyPrefix);
   cacheGlobal.travelVisionSharedCache = { cache, pool, dbUrl };
   return cache;
 }

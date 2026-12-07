@@ -94,4 +94,61 @@ describe("Monitoring Neon overlay for /ferias and /calendario (Sprint B2)", () =
     const prices = await dayPricesWithMonitoring(store, "GRU", "LIS", ["2027-01"], { repo, synthetic: false, today: "2026-12-07" });
     expect(prices["2027-01-15"]).toBe(2450);
   });
+
+  it("excludes business/first fares from economy calendar and flex windows", async () => {
+    const store = openStore(":memory:");
+    const repo = new MemoryMonitoringRepository();
+    const now = new Date("2026-12-07T12:00:00Z");
+    const [bizOut, bizBack] = await repo.ensureRoutes(
+      [
+        { origin: "GRU", destination: "LIS", cabin: "business" },
+        { origin: "LIS", destination: "GRU", cabin: "business" },
+      ],
+      now,
+    );
+    const [c1, c2] = await repo.claimRoutes([bizOut.id, bizBack.id], "seed", now);
+    const bizSnapOut = makeCashSnapshot(bizOut.id, "GRU", "LIS", "2027-02-10", 9800);
+    bizSnapOut.fare = { ...bizSnapOut.fare, cabin: "business" };
+    const bizSnapBack = makeCashSnapshot(bizBack.id, "LIS", "GRU", "2027-02-18", 9500);
+    bizSnapBack.fare = { ...bizSnapBack.fare, cabin: "business" };
+    await repo.finish(c1, { snapshots: [bizSnapOut], invalidate: [], updates: {} }, now);
+    await repo.finish(c2, { snapshots: [bizSnapBack], invalidate: [], updates: {} }, now);
+
+    const prices = await dayPricesWithMonitoring(store, "GRU", "LIS", ["2027-02"], { repo, synthetic: false, today: "2026-12-07" });
+    expect(prices["2027-02-10"]).toBeUndefined();
+
+    const flex = await flexSearchWithMonitoring(
+      store,
+      { origin: "GRU", destination: "LIS", fromMonth: "2027-02", toMonth: "2027-02", minDays: 5, maxDays: 10, directOnly: false },
+      { repo, synthetic: false, today: "2026-12-07" },
+    );
+    expect(flex.windows).toHaveLength(0);
+  });
+
+  it("returns lowest economy price per day via dailyLowestCash without 400-row deal_score truncation", async () => {
+    const store = openStore(":memory:");
+    const repo = new MemoryMonitoringRepository();
+    const now = new Date("2026-12-07T12:00:00Z");
+    const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "REC", cabin: "economy" }], now);
+    const [claim] = await repo.claimRoutes([route.id], "seed", now);
+
+    // Seed 420 higher-score snapshots on day 2027-01-05 + 1 lower-score snapshot on 2027-01-20
+    const snaps: SnapshotWrite[] = [];
+    for (let i = 0; i < 420; i++) {
+      const s = makeCashSnapshot(route.id, "GRU", "REC", "2027-01-05", 600 + i);
+      s.fingerprint = `fp-hi-${i}`;
+      s.scoring = { ...s.scoring, dealScore: { ...s.scoring.dealScore, total: 90 } };
+      snaps.push(s);
+    }
+    const lowDay = makeCashSnapshot(route.id, "GRU", "REC", "2027-01-20", 499);
+    lowDay.fingerprint = "fp-low-day";
+    lowDay.scoring = { ...lowDay.scoring, dealScore: { ...lowDay.scoring.dealScore, total: 10 } };
+    snaps.push(lowDay);
+
+    await repo.finish(claim, { snapshots: snaps, invalidate: [], updates: {} }, now);
+
+    const prices = await dayPricesWithMonitoring(store, "GRU", "REC", ["2027-01"], { repo, synthetic: false, today: "2026-12-07" });
+    expect(prices["2027-01-05"]).toBe(600);
+    expect(prices["2027-01-20"]).toBe(499);
+  });
 });

@@ -1,5 +1,5 @@
 import { monitoringRuntime } from "../db/runtime";
-import type { MonitoringRepository, SnapshotRecord } from "../db/repository";
+import type { DailyCashRow, MonitoringRepository } from "../db/repository";
 import type { Store } from "../robots/store";
 import { airportsFor } from "../search/flights";
 import { addDays, computeWindows, type FlexQuery, type FlexResult, type OneWayPrice } from "./engine";
@@ -10,26 +10,16 @@ function lastDayOfMonth(month: string): string {
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }
 
-function snapshotsToOneWay(snapshots: SnapshotRecord[], from: string, to: string, directOnly: boolean): OneWayPrice[] {
-  const out: OneWayPrice[] = [];
-  for (const snap of snapshots) {
-    const fare = snap.fare;
-    if (fare.kind !== "cash" || fare.returnDate) continue;
-    if (fare.departDate < from || fare.departDate > to) continue;
-    if (directOnly && fare.stops !== 0) continue;
-    const brl = snap.scoring.pricing.cashBrl;
-    if (brl == null || brl <= 0) continue;
-    out.push({
-      date: fare.departDate,
-      brl,
-      stops: fare.stops ?? null,
-      carrier: fare.operatingCarriers[0] ?? null,
-      sourceId: fare.providerId,
-      observedAt: fare.observedAt,
-      key: snap.fingerprint,
-    });
-  }
-  return out;
+function dailyRowsToOneWay(rows: DailyCashRow[]): OneWayPrice[] {
+  return rows.map((row) => ({
+    date: row.departDate,
+    brl: row.cashBrl,
+    stops: row.stops,
+    carrier: row.carrier,
+    sourceId: row.providerId,
+    observedAt: row.observedAt,
+    key: row.fingerprint,
+  }));
 }
 
 export interface FlexMonitoringOptions {
@@ -39,8 +29,8 @@ export interface FlexMonitoringOptions {
 }
 
 /**
- * Executa a busca de férias flexíveis combinando o SQLite local com os snapshots reais
- * monitorados no PostgreSQL (Neon), garantindo resultados imediatos mesmo em cold start serverless.
+ * Executa a busca de férias flexíveis combinando o SQLite local com o menor preço diário
+ * em Econômica monitorado no PostgreSQL (Neon), sem corte por deal_score nem mistura de cabines.
  */
 export async function flexSearchWithMonitoring(
   store: Store,
@@ -61,47 +51,42 @@ export async function flexSearchWithMonitoring(
       synthetic = runtime.synthetic;
     }
 
+    if (!repo.dailyLowestCash) return computeWindows(q, data, today);
+
     const from = `${q.fromMonth}-01`;
     const to = lastDayOfMonth(q.toMonth);
     const revTo = addDays(to, q.maxDays);
     const origins = airportsFor(q.origin);
     const destinations = airportsFor(q.destination);
 
-    const [fwdSnaps, revSnaps] = await Promise.all([
-      repo.listSnapshots({
+    const [fwdRows, revRows] = await Promise.all([
+      repo.dailyLowestCash({
         origins,
         destinations,
-        mode: "cash",
+        cabin: "economy",
         departFrom: from,
         departTo: to,
-        directOnly: q.directOnly || undefined,
-        limit: 400,
-        lookahead: false,
-        synthetic,
         today,
+        synthetic,
+        directOnly: q.directOnly === true,
       }),
-      repo.listSnapshots({
+      repo.dailyLowestCash({
         origins: destinations,
         destinations: origins,
-        mode: "cash",
+        cabin: "economy",
         departFrom: from,
         departTo: revTo,
-        directOnly: q.directOnly || undefined,
-        limit: 400,
-        lookahead: false,
-        synthetic,
         today,
+        synthetic,
+        directOnly: q.directOnly === true,
       }),
     ]);
-
-    const extraOut = snapshotsToOneWay(fwdSnaps, from, to, q.directOnly === true);
-    const extraIn = snapshotsToOneWay(revSnaps, from, revTo, q.directOnly === true);
 
     return computeWindows(
       q,
       {
-        outbound: [...data.outbound, ...extraOut],
-        inbound: [...data.inbound, ...extraIn],
+        outbound: [...data.outbound, ...dailyRowsToOneWay(fwdRows)],
+        inbound: [...data.inbound, ...dailyRowsToOneWay(revRows)],
         roundTrips: data.roundTrips,
       },
       today,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPatch, type AlertRuleDTO, type ExploreQuery, type ParsedAlertDraft } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, compareRank, historyPoint, InactiveTelegramLink, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
-  type AlertActivation, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate, type NotificationDelivery,
+  type AlertActivation, type DailyCashQuery, type DailyCashRow, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate, type NotificationDelivery,
   type NotificationRecord, type PruneOptions, type PruneSummary, type RefreshCommit, type RouteClaim, type RouteFilters, type RouteInput, type RouteState,
   type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink, type TelegramLinkInput } from "./repository";
 
@@ -193,6 +193,34 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return [...this.snapshots.values()].filter(({ record, active }) => active && matchesSnapshot(record, query)
       && (!query.region || this.routes.get(record.routeId)?.region === query.region))
       .map(entry => entry.record).sort(compareRank).slice(0, query.limit + (query.lookahead === false ? 0 : 1)).map(clone);
+  }
+
+  async dailyLowestCash(query: DailyCashQuery): Promise<DailyCashRow[]> {
+    const byDate = new Map<string, DailyCashRow>();
+    for (const { record, active } of this.snapshots.values()) {
+      if (!active) continue;
+      const { fare } = record;
+      if (fare.kind !== "cash" || fare.returnDate) continue;
+      if (fare.isSynthetic !== query.synthetic || fare.cabin !== query.cabin) continue;
+      if (!query.origins.includes(fare.origin) || !query.destinations.includes(fare.destination)) continue;
+      if (fare.departDate < query.today || fare.departDate < query.departFrom || fare.departDate > query.departTo) continue;
+      if (query.directOnly && fare.stops !== 0) continue;
+      const cashBrl = record.scoring.pricing.cashBrl;
+      if (cashBrl == null || cashBrl <= 0) continue;
+      const prev = byDate.get(fare.departDate);
+      if (!prev || cashBrl < prev.cashBrl || (cashBrl === prev.cashBrl && fare.observedAt > prev.observedAt)) {
+        byDate.set(fare.departDate, {
+          departDate: fare.departDate,
+          cashBrl,
+          stops: fare.stops ?? null,
+          carrier: fare.operatingCarriers[0] ?? null,
+          providerId: fare.providerId,
+          observedAt: fare.observedAt,
+          fingerprint: record.fingerprint,
+        });
+      }
+    }
+    return [...byDate.values()].sort((a, b) => a.departDate.localeCompare(b.departDate));
   }
 
   async history(filter: HistoryFilter) {

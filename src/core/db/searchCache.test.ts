@@ -82,13 +82,52 @@ describe("SharedSearchCache (Sprint B2)", () => {
     expect(pruned.locksDeleted).toBe(1);
   });
 
-  it("builds deterministic canonical cache keys", () => {
+  it("builds deterministic canonical cache keys including all flex filters", () => {
     expect(
       voosCacheKey({ origin: "gru", destination: "lis", departDate: "2026-12-20", returnDate: "2026-12-30", cabin: "economy" }),
     ).toBe("voos:GRU-LIS:2026-12-20:2026-12-30:economy");
     expect(calendarioCacheKey("gru", "rec", ["2027-01", "2026-12"])).toBe("cal:GRU-REC:2026-12,2027-01");
-    expect(
-      feriasCacheKey({ origin: "gru", destination: "lis", fromMonth: "2027-01", toMonth: "2027-03", minDays: 7, maxDays: 14, directOnly: false }),
-    ).toBe("flex:GRU-LIS:2027-01..2027-03:7-14:any");
+    const base = feriasCacheKey({
+      origin: "gru",
+      destination: "lis",
+      fromMonth: "2027-01",
+      toMonth: "2027-03",
+      minDays: 7,
+      maxDays: 14,
+      directOnly: false,
+    });
+    const withCap = feriasCacheKey({
+      origin: "gru",
+      destination: "lis",
+      fromMonth: "2027-01",
+      toMonth: "2027-03",
+      minDays: 7,
+      maxDays: 14,
+      directOnly: false,
+      maxPrice: 2000,
+    });
+    const withWeekdaysA = feriasCacheKey({
+      origin: "gru",
+      destination: "lis",
+      fromMonth: "2027-01",
+      toMonth: "2027-03",
+      minDays: 7,
+      maxDays: 14,
+      directOnly: false,
+      weekdays: [5, 1, 5],
+    });
+    const withWeekdaysB = feriasCacheKey({
+      origin: "gru",
+      destination: "lis",
+      fromMonth: "2027-01",
+      toMonth: "2027-03",
+      minDays: 7,
+      maxDays: 14,
+      directOnly: false,
+      weekdays: [1, 5],
+    });
+    expect(base).not.toBe(withCap);
+    expect(base).not.toBe(withWeekdaysA);
+    expect(withWeekdaysA).toBe(withWeekdaysB);
   });
 });

@@ -15,8 +15,8 @@ export interface MonitoringCalendarOptions {
 }
 
 /**
- * Menor preço real por dia (só ida) mesclando o banco SQLite local com snapshots reais
- * persistidos no Neon PostgreSQL.
+ * Menor preço real por dia em Econômica (só ida), mesclando o SQLite local com
+ * a consulta diária dedicada no Neon PostgreSQL (sem corte por deal_score nem mistura de cabines).
  */
 export async function dayPricesWithMonitoring(
   store: Store,
@@ -37,32 +37,28 @@ export async function dayPricesWithMonitoring(
       synthetic = runtime.synthetic;
     }
 
+    if (!repo.dailyLowestCash) return out;
+
     const sorted = [...months].sort();
     const departFrom = `${sorted[0]}-01`;
     const departTo = lastDayOfMonth(sorted[sorted.length - 1]);
     const today = options.today ?? new Date().toISOString().slice(0, 10);
 
-    const snaps = await repo.listSnapshots({
+    const rows = await repo.dailyLowestCash({
       origins: airportsFor(origin),
       destinations: airportsFor(destination),
-      mode: "cash",
+      cabin: "economy",
       departFrom,
       departTo,
-      limit: 400,
-      lookahead: false,
-      synthetic,
       today,
+      synthetic,
     });
 
-    for (const snap of snaps) {
-      const fare = snap.fare;
-      if (fare.kind !== "cash" || fare.returnDate) continue;
-      const month = fare.departDate.slice(0, 7);
+    for (const row of rows) {
+      const month = row.departDate.slice(0, 7);
       if (!months.includes(month)) continue;
-      const brl = snap.scoring.pricing.cashBrl;
-      if (brl == null || brl <= 0) continue;
-      if (out[fare.departDate] === undefined || brl < out[fare.departDate]) {
-        out[fare.departDate] = brl;
+      if (out[row.departDate] === undefined || row.cashBrl < out[row.departDate]) {
+        out[row.departDate] = row.cashBrl;
       }
     }
   } catch {
