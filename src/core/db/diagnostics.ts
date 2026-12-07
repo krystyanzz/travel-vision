@@ -1,7 +1,28 @@
-import type { Pool } from "pg";
+import { Pool } from "pg";
 import type { MonitoringRepository } from "./repository";
 import { monitoringRuntime } from "./runtime";
 import { getSharedAuxPool, getSharedSearchCache, type SearchCacheStats, type SharedSearchCache } from "./searchCache";
+
+const workerDiagGlobal = globalThis as typeof globalThis & {
+  travelVisionDiagWorkerPool?: { url: string; pool: Pool };
+};
+
+function getDiagnosticsWorkerPool(env: Record<string, string | undefined>): Pool | null {
+  const url = env.DATABASE_WORKER_URL?.trim();
+  if (!url) return null;
+  const existing = workerDiagGlobal.travelVisionDiagWorkerPool;
+  if (existing && existing.url === url) return existing.pool;
+  if (existing) void existing.pool.end().catch(() => {});
+  const pool = new Pool({
+    connectionString: url,
+    max: 2,
+    connectionTimeoutMillis: 3000,
+    statement_timeout: 3000,
+  });
+  pool.on("error", () => console.error("Conexão ociosa encerrada no pool diagnóstico worker."));
+  workerDiagGlobal.travelVisionDiagWorkerPool = { url, pool };
+  return pool;
+}
 
 export interface ProviderQuotaDiagnostic {
   providerId: string;
@@ -51,6 +72,7 @@ export interface DiagnosticsOptions {
   repo?: MonitoringRepository;
   sharedCache?: SharedSearchCache;
   pool?: Pool | null;
+  workerPool?: Pool | null;
   now?: Date;
   checkWebhook?: boolean;
   fetchImpl?: typeof fetch;
@@ -175,26 +197,41 @@ export async function collectBackendDiagnostics(options: DiagnosticsOptions = {}
       // Tabelas ou privilégios parciais não derrubam o diagnóstico.
     }
 
-    try {
-      const [linksRes, rulesRes, notifRes] = await Promise.all([
-        pool.query<{ count: number }>(`SELECT count(*)::integer AS count FROM telegram_links WHERE status = 'linked'`),
-        pool.query<{ count: number }>(`SELECT count(*)::integer AS count FROM alert_rules WHERE is_active`),
-        pool.query<{ sent_24h: number; failed_24h: number; queued: number }>(
-          `SELECT
-             count(*) FILTER (WHERE delivery_status = 'sent' AND sent_at >= $1::timestamptz - interval '24 hours')::integer AS sent_24h,
-             count(*) FILTER (WHERE delivery_status = 'failed' AND created_at >= $1::timestamptz - interval '24 hours')::integer AS failed_24h,
-             count(*) FILTER (WHERE delivery_status = 'queued')::integer AS queued
-           FROM sent_notifications`,
-          [now],
-        ),
-      ]);
-      linkedUsersCount = linksRes.rows[0]?.count ?? 0;
-      activeRulesCount = rulesRes.rows[0]?.count ?? 0;
-      sentLast24h = notifRes.rows[0]?.sent_24h ?? 0;
-      failedLast24h = notifRes.rows[0]?.failed_24h ?? 0;
-      queuedPending = notifRes.rows[0]?.queued ?? 0;
-    } catch {
-      // Quando a role da API tem RLS restrito em tabelas de usuário, mantém null sem erro.
+    const alertPool =
+      options.workerPool !== undefined
+        ? options.workerPool
+        : options.pool !== undefined
+          ? pool
+          : (getDiagnosticsWorkerPool(env) ?? pool);
+    if (alertPool) {
+      try {
+        const rlsCheck = await alertPool.query<{ rls: boolean }>(
+          `SELECT row_security_active('public.telegram_links') AS rls`,
+        );
+        // Só consulta contagens agregadas se o papel tiver BYPASSRLS (row_security_active = false),
+        // evitando retornar falsos zeros silenciosos quando FORCE ROW LEVEL SECURITY está ativo.
+        if (rlsCheck.rows[0]?.rls === false) {
+          const [linksRes, rulesRes, notifRes] = await Promise.all([
+            alertPool.query<{ count: number }>(`SELECT count(*)::integer AS count FROM telegram_links WHERE status = 'linked'`),
+            alertPool.query<{ count: number }>(`SELECT count(*)::integer AS count FROM alert_rules WHERE is_active`),
+            alertPool.query<{ sent_24h: number; failed_24h: number; queued: number }>(
+              `SELECT
+                 count(*) FILTER (WHERE delivery_status = 'sent' AND sent_at >= $1::timestamptz - interval '24 hours')::integer AS sent_24h,
+                 count(*) FILTER (WHERE delivery_status = 'failed' AND created_at >= $1::timestamptz - interval '24 hours')::integer AS failed_24h,
+                 count(*) FILTER (WHERE delivery_status = 'queued')::integer AS queued
+               FROM sent_notifications`,
+              [now],
+            ),
+          ]);
+          linkedUsersCount = linksRes.rows[0]?.count ?? 0;
+          activeRulesCount = rulesRes.rows[0]?.count ?? 0;
+          sentLast24h = notifRes.rows[0]?.sent_24h ?? 0;
+          failedLast24h = notifRes.rows[0]?.failed_24h ?? 0;
+          queuedPending = notifRes.rows[0]?.queued ?? 0;
+        }
+      } catch {
+        // Sem permissão ou tabela indisponível: mantém null honestamente.
+      }
     }
   }
 

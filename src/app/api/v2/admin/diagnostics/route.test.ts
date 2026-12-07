@@ -78,4 +78,47 @@ describe("GET /api/v2/admin/diagnostics (Sprint B4)", () => {
     expect(body.sharedCache).toEqual({ activeEntries: 1, totalHits: 1 });
     expect(body.telegram.configured).toBe(true);
   });
+
+  it("keeps alert counts as null (never false 0) when row_security_active is true on the pool", async () => {
+    const now = new Date("2026-12-07T12:00:00Z");
+    const repo = new MemoryMonitoringRepository();
+    const cache = new MemorySharedSearchCache();
+    const rlsPool = {
+      async query(sql: string) {
+        if (sql.includes("row_security_active")) return { rows: [{ rls: true }] };
+        if (sql.includes("monitoring_provider_budget")) return { rows: [] };
+        if (sql.includes("sent_notifications")) return { rows: [{ sent_24h: 0, failed_24h: 0, queued: 0 }] };
+        return { rows: [{ count: 0 }] };
+      },
+    };
+
+    const okAuth = Buffer.from("ops:super-secret-admin-password").toString("base64");
+    const req = new Request("https://travel-vision.vercel.app/api/v2/admin/diagnostics", {
+      headers: { Authorization: `Basic ${okAuth}` },
+    });
+    const res = await handleAdminDiagnostics(req, {
+      env: baseEnv,
+      repo,
+      sharedCache: cache,
+      pool: rlsPool as never,
+      now,
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      alerts: {
+        linkedUsersCount: number | null;
+        activeRulesCount: number | null;
+        sentLast24h: number | null;
+        failedLast24h: number | null;
+        queuedPending: number | null;
+      };
+    };
+    expect(body.alerts).toEqual({
+      linkedUsersCount: null,
+      activeRulesCount: null,
+      sentLast24h: null,
+      failedLast24h: null,
+      queuedPending: null,
+    });
+  });
 });

@@ -40,8 +40,8 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
   try {
     const { repo, synthetic, wake, ensureLiveSearch, capabilities } = await monitoringRuntime();
     const now = new Date();
-    const trackDemand = await canTrackDemand(request, now);
     const filters = query.data;
+    const trackDemand = filters.cursor ? false : await canTrackDemand(request, now);
     let response = await exploreCached(repo, synthetic, filters, now, trackDemand, capabilities);
     if (!synthetic && !filters.cursor && trackDemand && needsLiveSearch(filters, response, capabilities)) {
       await ensureLiveSearch(filters.origins, filters.destinations, {

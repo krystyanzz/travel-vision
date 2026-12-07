@@ -15,13 +15,16 @@ const buckets = new Map<string, number[]>();
 
 /** Extrai identificador de cliente (IP) para rate limit de rotas públicas de coleta/checkout. */
 export function clientIpFromRequest(req: Request): string {
+  const vercelFwd = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelFwd) return vercelFwd.slice(0, 64);
+  const real = req.headers.get("x-real-ip")?.trim();
+  if (real) return real.slice(0, 64);
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) {
-    const first = fwd.split(",")[0]?.trim();
-    if (first) return first;
+    const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
+    const last = parts.at(-1);
+    if (last) return last.slice(0, 64);
   }
-  const real = req.headers.get("x-real-ip")?.trim();
-  if (real) return real;
   return "anonymous";
 }
 
