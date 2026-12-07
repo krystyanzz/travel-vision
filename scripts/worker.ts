@@ -55,6 +55,7 @@ async function main() {
     if ("verifyWorkerRole" in repo) await repo.verifyWorkerRole();
     await botStore?.verifyWorkerRole();
     await repo.ensureRoutes(synthetic ? demoRoutes() : LIVE_CASH_ROUTES, new Date());
+    console.log(`Worker iniciado (modo=${synthetic ? "mock" : "live"}, alertas_telegram=${dispatcher ? "ativos" : "inativos"}).`);
     do {
       try {
         await dispatcher?.retryPending().catch(() => console.error("Falha ao consultar retentativas do Telegram."));

@@ -2,22 +2,15 @@ import { exploreQuerySchema, type ErrorResponse, type ExploreQuery, type Explore
   type ProviderCapabilities } from "../../../core/contracts";
 import { exploreCached } from "../../../core/db/explore";
 import { monitoringRuntime, MonitoringUnavailable } from "../../../core/db/runtime";
+import { checkRateLimitAsync, clientIpFromRequest } from "../../../core/http/rateLimit";
 
-const demandWindowMs = 60_000;
-const requestsByIp = new Map<string, number>();
-let demandWindow = -1;
-
-function canTrackDemand(request: Request, now: Date) {
-  const window = Math.floor(now.getTime() / demandWindowMs);
-  if (window !== demandWindow) {
-    requestsByIp.clear();
-    demandWindow = window;
-  }
-  const ip = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown";
-  const hits = requestsByIp.get(ip) ?? 0;
-  if (hits >= 10 || (!hits && requestsByIp.size >= 4096)) return false;
-  requestsByIp.set(ip, hits + 1);
-  return true;
+async function canTrackDemand(request: Request, now: Date): Promise<boolean> {
+  const rl = await checkRateLimitAsync(`explore-demand:${clientIpFromRequest(request)}`, {
+    maxRequests: 10,
+    windowMs: 60_000,
+    nowMs: now.getTime(),
+  });
+  return rl.allowed;
 }
 
 /**
@@ -47,7 +40,7 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
   try {
     const { repo, synthetic, wake, ensureLiveSearch, capabilities } = await monitoringRuntime();
     const now = new Date();
-    const trackDemand = canTrackDemand(request, now);
+    const trackDemand = await canTrackDemand(request, now);
     const filters = query.data;
     let response = await exploreCached(repo, synthetic, filters, now, trackDemand, capabilities);
     if (!synthetic && !filters.cursor && trackDemand && needsLiveSearch(filters, response, capabilities)) {

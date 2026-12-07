@@ -336,6 +336,13 @@ const cacheGlobal = globalThis as typeof globalThis & {
   travelVisionSharedCache?: { cache: SharedSearchCache; pool?: Pool; dbUrl: string | undefined };
 };
 
+export function getSharedAuxPool(env: NodeJS.ProcessEnv = process.env): Pool | null {
+  const dbUrl = env.DATABASE_URL?.trim() || undefined;
+  if (!dbUrl) return null;
+  getSharedSearchCache(env);
+  return cacheGlobal.travelVisionSharedCache?.pool ?? null;
+}
+
 export function getSharedSearchCache(env: NodeJS.ProcessEnv = process.env): SharedSearchCache {
   const dbUrl = env.DATABASE_URL?.trim() || undefined;
   const existing = cacheGlobal.travelVisionSharedCache;

@@ -3,7 +3,7 @@ import { feriasCacheKey, getSharedSearchCache } from "@/core/db/searchCache";
 import type { FlexResult } from "@/core/flex/engine";
 import { flexMonths, parseFlexQuery } from "@/core/flex/query";
 import { flexSearchWithMonitoring } from "@/core/flex/withMonitoring";
-import { checkRateLimit, clientIpFromRequest } from "@/core/http/rateLimit";
+import { checkRateLimitAsync, clientIpFromRequest } from "@/core/http/rateLimit";
 import { policyBlock, refreshRoute } from "@/core/robots/engine";
 import { ROBOTS } from "@/core/robots/registry";
 import { defaultStore } from "@/core/robots/store";
@@ -15,7 +15,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 // Coleta para as Férias flexíveis com lock/cache compartilhado no Neon PostgreSQL
 // (evita duplicação de chamadas SerpAPI e garante consistência entre lambdas serverless).
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`ferias-atualizar:${clientIpFromRequest(req)}`, { maxRequests: 8, windowMs: 60_000 });
+  const rl = await checkRateLimitAsync(`ferias-atualizar:${clientIpFromRequest(req)}`, { maxRequests: 8, windowMs: 60_000 });
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Muitas consultas seguidas. Aguarde alguns segundos e tente novamente." },

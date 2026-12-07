@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { ago, AvailabilityBadge, dateTime, FreshBadge, money, OpportunityBadge } from "@/components/FareBadges";
 import { duration, int } from "@/components/format";
+import { collectBackendDiagnostics, type BackendDiagnostics } from "@/core/db/diagnostics";
 import { robotsDashboard } from "@/core/robots/dashboard";
 import type { ConnectionStatus, RobotStatus } from "@/core/robots/registry";
 
@@ -47,9 +48,15 @@ function RobotState({ r }: { r: RobotStatus }) {
   return <span className="robot-state is-idle">Aguardando primeira execução</span>;
 }
 
-export default function RobotsPage() {
+export default async function RobotsPage() {
   const d = robotsDashboard();
   const priceRobotsConnected = d.robots.filter((r) => r.produces.startsWith("fares") && r.connection === "conectada").length;
+  let diag: BackendDiagnostics | null = null;
+  try {
+    diag = await collectBackendDiagnostics({ checkWebhook: false });
+  } catch {
+    diag = null;
+  }
 
   return (
     <div className="page">
@@ -69,6 +76,42 @@ export default function RobotsPage() {
             <strong>Área sem senha.</strong>
             <span>Aberta só porque o servidor está em desenvolvimento. Defina <code>ADMIN_PASSWORD</code> em <code>.env.local</code>; em produção, sem senha, esta área responde 404.</span>
           </div>
+        )}
+
+        {diag && (
+          <>
+            <h2 className="section-title">Monitoramento Neon &amp; Cache Compartilhado</h2>
+            <div className="table-wrap card" style={{ marginBottom: "var(--space-5)" }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Banco / Modo</th>
+                    <th>Rotas ativas (frescas / stale)</th>
+                    <th>Idade mediana</th>
+                    <th>Snapshots ativos</th>
+                    <th>Rotas com P50 (≥5d)</th>
+                    <th>Hits cache compartilhado</th>
+                    <th>Alertas Telegram (24h)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>{diag.database} · {diag.mode}</td>
+                    <td className="num">{int(diag.routes.totalActive)} ({int(diag.routes.fresh)} / {int(diag.routes.stale)})</td>
+                    <td className="num">{diag.routes.medianAgeSec != null ? `${Math.round(diag.routes.medianAgeSec / 60)} min` : "—"}</td>
+                    <td className="num">{diag.snapshots.active != null ? int(diag.snapshots.active) : "—"}</td>
+                    <td className="num">{diag.snapshots.routesWithP50Ready != null ? int(diag.snapshots.routesWithP50Ready) : "—"}</td>
+                    <td className="num">{int(diag.sharedCache.totalHits)} ({int(diag.sharedCache.activeEntries)} chaves)</td>
+                    <td className="num">
+                      {diag.telegram.configured
+                        ? `${diag.alerts.sentLast24h ?? "—"} enviadas / ${diag.alerts.failedLast24h ?? "—"} falhas`
+                        : "bot não configurado"}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         <h2 className="section-title">Consumo de cotas</h2>

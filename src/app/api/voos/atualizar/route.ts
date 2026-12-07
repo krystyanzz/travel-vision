@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSharedSearchCache, voosCacheKey } from "@/core/db/searchCache";
-import { checkRateLimit, clientIpFromRequest } from "@/core/http/rateLimit";
+import { checkRateLimitAsync, clientIpFromRequest } from "@/core/http/rateLimit";
 import { refreshRoute } from "@/core/robots/engine";
 import { ROBOTS } from "@/core/robots/registry";
 import { defaultStore } from "@/core/robots/store";
@@ -13,7 +13,7 @@ export const maxDuration = 60;
 // Atualização sob demanda com trava/cooldown distribuído no Neon PostgreSQL para proteger a cota SerpAPI
 // e compartilhar resultados entre todas as instâncias serverless da Vercel.
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`voos-atualizar:${clientIpFromRequest(req)}`, { maxRequests: 10, windowMs: 60_000 });
+  const rl = await checkRateLimitAsync(`voos-atualizar:${clientIpFromRequest(req)}`, { maxRequests: 10, windowMs: 60_000 });
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Muitas atualizações seguidas. Aguarde alguns segundos e tente novamente." },

@@ -755,12 +755,14 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
         [historyCutoff],
       );
       const [{ can_prune_cache: canPruneCache }] = (await db.query<{ can_prune_cache: boolean }>(
-        `SELECT to_regclass('public.shared_search_cache') IS NOT NULL
-           AND to_regclass('public.shared_refresh_locks') IS NOT NULL
-           AND to_regclass('public.api_rate_limits') IS NOT NULL
-           AND has_table_privilege(current_user, 'public.shared_search_cache', 'DELETE')
-           AND has_table_privilege(current_user, 'public.shared_refresh_locks', 'DELETE')
-           AND has_table_privilege(current_user, 'public.api_rate_limits', 'DELETE') AS can_prune_cache`,
+        `SELECT
+           (CASE WHEN to_regclass('public.shared_search_cache') IS NOT NULL
+             THEN has_table_privilege(current_user, 'public.shared_search_cache', 'DELETE') ELSE false END)
+           AND (CASE WHEN to_regclass('public.shared_refresh_locks') IS NOT NULL
+             THEN has_table_privilege(current_user, 'public.shared_refresh_locks', 'DELETE') ELSE false END)
+           AND (CASE WHEN to_regclass('public.api_rate_limits') IS NOT NULL
+             THEN has_table_privilege(current_user, 'public.api_rate_limits', 'DELETE') ELSE false END)
+           AS can_prune_cache`,
       )).rows;
       if (canPruneCache) {
         await db.query(`DELETE FROM shared_search_cache WHERE expires_at <= $1::timestamptz`, [expiredCutoff]);
