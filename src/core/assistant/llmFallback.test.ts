@@ -144,4 +144,86 @@ describe("Assistant optional LLM fallback (Sprint B3)", () => {
 
     expect(result).toEqual(unresolved);
   });
+
+  it("preserves ambiguity when LLM returns empty/non-option and resolves only when LLM picks an exact option", async () => {
+    const text = "voos para san jose dia 10/01/2027";
+    const ambiguousParsed = parse(text, { today, home: "GRU" });
+    expect(ambiguousParsed.ambiguous.length).toBeGreaterThan(0);
+
+    // Case 1: LLM returns {} -> ambiguity MUST remain intact
+    const emptyFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const kept = await enhanceParsedWithLlmFallback(
+      text,
+      ambiguousParsed,
+      { today, home: "GRU" },
+      { env: { LLM_PROVIDER: "gemini", LLM_API_KEY: "dummy" }, fetchImpl: emptyFetch as unknown as typeof fetch },
+    );
+    expect(kept.ambiguous).toEqual(ambiguousParsed.ambiguous);
+
+    // Case 2: LLM picks a valid option from ambiguous.options -> resolves cleanly
+    const targetOption = ambiguousParsed.ambiguous[0].options[1] ?? ambiguousParsed.ambiguous[0].options[0];
+    const resolvedFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ destinationCode: targetOption.code }) }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const resolved = await enhanceParsedWithLlmFallback(
+      text,
+      ambiguousParsed,
+      { today, home: "GRU" },
+      { env: { LLM_PROVIDER: "gemini", LLM_API_KEY: "dummy" }, fetchImpl: resolvedFetch as unknown as typeof fetch },
+    );
+    expect(resolved.destination?.code).toBe(targetOption.code);
+    expect(resolved.ambiguous).toEqual([]);
+  });
+
+  it("matches parser default ferias duration (14-21d), tracks assumed values and sets originFromHome when invalid originCode falls back to home", async () => {
+    const text = "quero ferias no nordeste em julho de 2027";
+    const base = parse(text, { today, home: "GRU" });
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: "ferias",
+                      originCode: "ZZZ",
+                      destinationCode: "REC",
+                      fromMonth: "2027-07",
+                      toMonth: "2027-07",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const enriched = await enhanceParsedWithLlmFallback(
+      text,
+      { ...base, origin: null, originFromHome: false },
+      { today, home: "GRU" },
+      { env: { LLM_PROVIDER: "gemini", LLM_API_KEY: "dummy" }, fetchImpl: mockFetch as unknown as typeof fetch },
+    );
+
+    expect(enriched.origin?.code).toBe("GRU");
+    expect(enriched.originFromHome).toBe(true);
+    expect(enriched.duration).toEqual({ min: 14, max: 21 });
+    expect(enriched.assumed).toContain("de 14 a 21 dias");
+    expect(enriched.assumed.some((item) => item.includes("REC"))).toBe(true);
+  });
 });

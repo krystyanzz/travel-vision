@@ -166,29 +166,84 @@ async function callProvider(
 function defaultModel(provider: string): string {
   if (provider === "gemini") return "gemini-2.5-flash";
   if (provider === "openai") return "gpt-4o-mini";
-  if (provider === "anthropic") return "claude-3-5-haiku-latest";
+  if (provider === "anthropic") return "claude-haiku-5-5";
   return "";
 }
 
+function maxHorizonDate(todayIso: string): string {
+  const dt = new Date(`${todayIso}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + 370);
+  return dt.toISOString().slice(0, 10);
+}
+
 function mergeExtractIntoParsed(base: Parsed, ext: LlmExtract, todayIso: string, homeCode: string | null): Parsed {
-  const origin = base.origin ?? toPlaceRef(ext.originCode) ?? toPlaceRef(homeCode);
-  const candidateDest = toPlaceRef(ext.destinationCode);
-  const destination =
-    base.destination ?? (candidateDest && (!origin || candidateDest.code !== origin.code) ? candidateDest : null);
+  const maxDateIso = maxHorizonDate(todayIso);
+  const maxMonth = maxDateIso.slice(0, 7);
+  const assumed = [...base.assumed];
+
+  const origAmbig = base.ambiguous.find((a) => a.field === "origem");
+  const destAmbig = base.ambiguous.find((a) => a.field === "destino");
+  const remainingAmbiguous = [...base.ambiguous];
+
+  const validExtOrigin = toPlaceRef(ext.originCode);
+  const homePlace = toPlaceRef(homeCode);
+
+  let origin = base.origin;
+  let originFromHome = base.originFromHome;
+  if (origAmbig) {
+    const matched = ext.originCode ? origAmbig.options.find((opt) => opt.code === ext.originCode) : undefined;
+    if (matched) {
+      origin = matched;
+      originFromHome = false;
+      const idx = remainingAmbiguous.indexOf(origAmbig);
+      if (idx >= 0) remainingAmbiguous.splice(idx, 1);
+    }
+  } else if (!origin) {
+    const candidateOrigin = validExtOrigin && validExtOrigin.code !== base.destination?.code ? validExtOrigin : null;
+    if (candidateOrigin) {
+      origin = candidateOrigin;
+      originFromHome = false;
+    } else if (homePlace) {
+      origin = homePlace;
+      originFromHome = true;
+    }
+  }
+
+  let destination = base.destination;
+  const validExtDest = toPlaceRef(ext.destinationCode);
+  if (destAmbig) {
+    const matched = ext.destinationCode ? destAmbig.options.find((opt) => opt.code === ext.destinationCode) : undefined;
+    if (matched && (!origin || matched.code !== origin.code)) {
+      destination = matched;
+      const idx = remainingAmbiguous.indexOf(destAmbig);
+      if (idx >= 0) remainingAmbiguous.splice(idx, 1);
+    }
+  } else if (!destination && validExtDest && (!origin || validExtDest.code !== origin.code)) {
+    destination = validExtDest;
+    assumed.push(`destino sugerido: ${validExtDest.label}`);
+  }
 
   const departDate =
     base.departDate ??
-    (ext.departDate && isValidCivilDate(ext.departDate) && ext.departDate >= todayIso ? ext.departDate : null);
+    (ext.departDate && isValidCivilDate(ext.departDate) && ext.departDate >= todayIso && ext.departDate <= maxDateIso
+      ? ext.departDate
+      : null);
   const returnDate =
     base.returnDate ??
-    (ext.returnDate && isValidCivilDate(ext.returnDate) && departDate && ext.returnDate >= departDate
+    (ext.returnDate &&
+    isValidCivilDate(ext.returnDate) &&
+    departDate &&
+    ext.returnDate >= departDate &&
+    ext.returnDate <= maxDateIso
       ? ext.returnDate
       : null);
 
   const todayMonth = todayIso.slice(0, 7);
-  const validFromMonth = ext.fromMonth && ext.fromMonth >= todayMonth ? ext.fromMonth : null;
+  const validFromMonth = ext.fromMonth && ext.fromMonth >= todayMonth && ext.fromMonth <= maxMonth ? ext.fromMonth : null;
   const validToMonth =
-    ext.toMonth && validFromMonth && ext.toMonth >= validFromMonth ? ext.toMonth : validFromMonth;
+    ext.toMonth && validFromMonth && ext.toMonth >= validFromMonth && ext.toMonth <= maxMonth
+      ? ext.toMonth
+      : validFromMonth;
   const period = base.period ?? (validFromMonth && validToMonth ? { fromMonth: validFromMonth, toMonth: validToMonth } : null);
 
   const duration =
@@ -200,7 +255,10 @@ function mergeExtractIntoParsed(base: Parsed, ext: LlmExtract, todayIso: string,
         }
       : null);
 
-  let intent = base.intent && base.intent !== "ajuda" ? base.intent : (ext.intent ?? base.intent);
+  let intent =
+    base.intent && base.intent !== "ajuda" && !(base.intent === "buscar" && !base.destination && ext.intent)
+      ? base.intent
+      : (ext.intent ?? base.intent);
   if (!intent && destination) intent = duration ? "ferias" : "buscar";
 
   const dateWindow =
@@ -212,12 +270,23 @@ function mergeExtractIntoParsed(base: Parsed, ext: LlmExtract, todayIso: string,
         }
       : null);
 
-  const effectiveDuration = intent === "ferias" ? (duration ?? { min: 7, max: 10 }) : duration;
+  let effectiveDuration = duration;
+  if (intent === "ferias" && !effectiveDuration) {
+    effectiveDuration = { min: 14, max: 21 };
+    if (!assumed.includes("de 14 a 21 dias")) assumed.push("de 14 a 21 dias");
+  }
+
+  const tripType = returnDate ? "ida_e_volta" : base.tripType;
 
   const missing: Missing[] = [];
-  if (intent === "buscar" || intent === "ferias" || intent === "parceiros") {
+  if (intent === "buscar" || intent === "ferias") {
     if (!origin) missing.push("origem");
     if (!destination) missing.push("destino");
+  } else if (intent === "parceiros") {
+    if (!base.program) {
+      if (!origin) missing.push("origem");
+      if (!destination) missing.push("destino");
+    }
   } else if (intent === "explorar") {
     if (!origin) missing.push("origem");
   }
@@ -228,18 +297,20 @@ function mergeExtractIntoParsed(base: Parsed, ext: LlmExtract, todayIso: string,
     ...base,
     intent,
     origin,
-    originFromHome: base.origin ? base.originFromHome : Boolean(!ext.originCode && origin && homeCode === origin.code),
+    originFromHome,
     destination,
     departDate,
     returnDate,
     dateWindow,
     period,
     duration: effectiveDuration,
+    tripType,
     cabin: base.cabin ?? ext.cabin ?? null,
     directOnly: base.directOnly || Boolean(ext.directOnly),
     prefersMiles: base.prefersMiles || Boolean(ext.prefersMiles),
     maxPrice: base.maxPrice ?? ext.maxPriceBrl ?? null,
-    ambiguous: destination ? [] : base.ambiguous,
+    ambiguous: remainingAmbiguous,
+    assumed,
     missing,
   };
 }
