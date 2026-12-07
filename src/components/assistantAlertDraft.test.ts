@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parsedAlertDraftSchema } from "@/core/contracts";
 import type { Parsed } from "@/core/assistant/parse";
 import type { AssistantReply } from "@/core/assistant/reply";
-import { buildAssistantAlertDraft } from "./assistantAlertDraft";
+import { buildAssistantAlertDraft, buildFlexAlertDraft } from "./assistantAlertDraft";
 
 const NOW = new Date("2026-11-28T15:00:00Z");
 
@@ -86,5 +86,31 @@ describe("buildAssistantAlertDraft", () => {
     expect(
       buildAssistantAlertDraft(baseReply({ parsed: baseParsed({ intent: "simulador" }) }), NOW),
     ).toBeNull();
+  });
+});
+
+
+describe("buildFlexAlertDraft (P3)", () => {
+  it("converte uma pesquisa de /ferias em rascunho de alerta válido com janela mensal e teto em dinheiro", () => {
+    const watch = buildFlexAlertDraft(
+      {
+        origin: "VIX",
+        destination: "REC",
+        fromMonth: "2027-01",
+        toMonth: "2027-03",
+        directOnly: true,
+        maxPrice: 1200,
+      },
+      NOW,
+    );
+    expect(watch).not.toBeNull();
+    expect(watch?.draft.originIatas).toEqual(["VIX"]);
+    expect(watch?.draft.destinationIatas).toEqual(["REC"]);
+    expect(watch?.draft.departFrom).toBe("2027-01-01");
+    expect(watch?.draft.departTo).toBe("2027-03-31");
+    expect(watch?.draft.directOnly).toBe(true);
+    expect(watch?.draft.maxCashBrl).toBe(1200);
+    expect(watch?.draft.mode).toBe("cash");
+    expect(parsedAlertDraftSchema.safeParse(watch?.draft).success).toBe(true);
   });
 });

@@ -1,9 +1,18 @@
-import type { ParsedAlertDraft, Verdict, ScoringResult } from "../../../src/core/contracts";
+import type { NormalizedFare, ParsedAlertDraft, Verdict, ScoringResult } from "../../../src/core/contracts";
 import type { Button, TelegramCard } from "./client";
+
+type AvailabilityLevel = NormalizedFare["availability"];
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const integer = new Intl.NumberFormat("pt-BR");
 const verdictLabels: Record<Verdict, string> = { MILES: "VALE MILHAS", CASH: "VALE DINHEIRO", HOLD: "AGUARDAR" };
+const availabilityLabels: Record<AvailabilityLevel, string> = {
+  confirmed: "Preço confirmado",
+  cached: "Tarifa em cache · confirmar no site",
+  unconfirmed: "Tarifa em cache · confirmar no site",
+  historical: "Referência histórica",
+  mock: "Demonstração",
+};
 const cabinLabels = { economy: "Econômica", premium_economy: "Econômica premium", business: "Executiva", first: "Primeira classe" };
 const date = (value: string) => value.split("-").reverse().join("/");
 const brl = (value?: number | null) => value == null ? "—" : money.format(value);
@@ -17,19 +26,35 @@ export interface OfferRow {
   cpmBrl: number | null;
   score: number;
   verdict: Verdict;
+  availability?: AvailabilityLevel;
 }
 
 export function offerLabel(offer: { origin: string; destination: string; departDate: string }) {
   return offer.origin + " → " + offer.destination + " · " + date(offer.departDate);
 }
 
-export function offerRow(offer: ScoringResult & { origin: string; destination: string; departDate: string }): OfferRow {
+export function offerRow(
+  offer: ScoringResult & { origin: string; destination: string; departDate: string; availability?: AvailabilityLevel },
+): OfferRow {
   const { pricing, cpm, dealScore } = offer;
   return {
     label: offerLabel(offer),
     miles: pricing.miles, taxesBrl: pricing.taxesBrl, cashBrl: pricing.cashReferenceBrl ?? pricing.cashBrl,
-    cpmBrl: cpm.achievedBrl, score: dealScore.total, verdict: cpm.verdict,
+    cpmBrl: cpm.achievedBrl, score: dealScore.total, verdict: cpm.verdict, availability: offer.availability,
   };
+}
+
+function formatVerticalOffer(row: OfferRow): string {
+  const lines = ["<b>" + escape(row.label) + "</b>"];
+  if (row.miles !== undefined) {
+    const milesText = integer.format(row.miles) + " + " + (row.taxesBrl == null ? "taxas indisponíveis" : brl(row.taxesBrl));
+    lines.push("Milhas + taxas: " + escape(milesText));
+  }
+  if (row.cashBrl != null) lines.push("Dinheiro: " + brl(row.cashBrl));
+  if (row.cpmBrl != null) lines.push("CPM (R$/milheiro): " + brl(row.cpmBrl));
+  if (row.availability) lines.push("Status: " + escape(availabilityLabels[row.availability]));
+  lines.push("Deal Score: " + row.score + "/100 · " + verdictLabels[row.verdict]);
+  return lines.join("\n");
 }
 
 export function formatOffers(title: string, offers: OfferRow[], buttons: Button[] = [], note?: string): TelegramCard {
@@ -44,9 +69,7 @@ export function formatOffers(title: string, offers: OfferRow[], buttons: Button[
   return {
     rich: { blocks: [{ type: "paragraph", text: title }, { type: "table", cells, is_compact: true },
       ...(note ? [{ type: "paragraph" as const, text: note }] : [])] },
-    fallback: ["<b>" + escape(title) + "</b>", ...data.map(([flight, miles, cash, cpm, score, verdict]) =>
-      "<b>" + escape(flight) + "</b>\nMilhas + taxas: " + escape(miles) + " | Dinheiro: " + cash
-      + "\nCPM (R$/milheiro): " + cpm + " | Deal Score: " + score + "\n" + verdict), ...(note ? [escape(note)] : [])].join("\n\n"),
+    fallback: ["<b>" + escape(title) + "</b>", ...offers.map(formatVerticalOffer), ...(note ? [escape(note)] : [])].join("\n\n"),
     keyboard: buttons.length ? { inline_keyboard: [buttons] } : undefined,
   };
 }

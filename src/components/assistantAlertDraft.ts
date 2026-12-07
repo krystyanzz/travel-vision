@@ -182,3 +182,77 @@ export function buildAssistantAlertDraft(reply: AssistantReply, now = new Date()
     draft,
   };
 }
+
+
+export interface FlexAlertInput {
+  origin: string;
+  destination: string;
+  fromMonth: string;
+  toMonth: string;
+  directOnly?: boolean;
+  maxPrice?: number | null;
+  bestTotalBrl?: number | null;
+}
+
+/**
+ * Converte uma pesquisa da página `/ferias` em rascunho de alerta pré-preenchido para o Telegram,
+ * preservando origem, destino, janela mensal e teto em dinheiro.
+ */
+export function buildFlexAlertDraft(input: FlexAlertInput, now = new Date()): AssistantWatchDraft | null {
+  const origin = toAirportIata(input.origin);
+  const destination = toAirportIata(input.destination);
+  if (!origin || !destination || origin === destination) return null;
+  if (!/^\d{4}-\d{2}$/.test(input.fromMonth) || !/^\d{4}-\d{2}$/.test(input.toMonth)) return null;
+
+  const today = now.toISOString().slice(0, 10);
+  const maxDate = addDays(today, 330);
+  const start = `${input.fromMonth}-01`;
+  const end = monthEnd(input.toMonth >= input.fromMonth ? input.toMonth : input.fromMonth);
+
+  let departFrom = start < today ? today : start;
+  let departTo = end > maxDate ? maxDate : end;
+  if (departFrom > departTo) departFrom = departTo;
+
+  const maxCashBrl =
+    input.maxPrice != null && Number.isFinite(input.maxPrice) && input.maxPrice > 0
+      ? Math.round(input.maxPrice)
+      : input.bestTotalBrl != null && Number.isFinite(input.bestTotalBrl) && input.bestTotalBrl > 0
+        ? Math.round(input.bestTotalBrl * 0.95)
+        : undefined;
+
+  const windowLabel =
+    input.fromMonth === input.toMonth
+      ? input.fromMonth.split("-").reverse().join("/")
+      : `${input.fromMonth.split("-").reverse().join("/")} a ${input.toMonth.split("-").reverse().join("/")}`;
+
+  const brlFmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  const thresholdLabel = maxCashBrl
+    ? `abaixo de ${brlFmt.format(maxCashBrl)}`
+    : "qualquer queda relevante em dinheiro";
+
+  const draft: ParsedAlertDraft = {
+    name: `${origin} → ${destination} (Férias)`,
+    originIatas: [origin],
+    destinationIatas: [destination],
+    departFrom,
+    departTo,
+    cabins: ["economy"],
+    mode: "cash",
+    programs: [],
+    maxCashBrl,
+    directOnly: Boolean(input.directOnly),
+    minSeats: 1,
+    minDealScore: 0,
+    verdictFilter: [],
+    cooldownSeconds: 86_400,
+    isActive: true,
+  };
+
+  return {
+    summary: `${origin} → ${destination} · Econômica`,
+    windowLabel,
+    thresholdLabel,
+    samplePrompt: `${origin} pra ${destination} · ${windowLabel}${maxCashBrl ? ` · até ${brlFmt.format(maxCashBrl)}` : ""}`,
+    draft,
+  };
+}

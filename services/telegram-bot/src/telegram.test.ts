@@ -30,11 +30,30 @@ describe("Telegram", () => {
   it("compõe tabela compacta com estilos de ação", () => {
     const card = formatOffers("Melhores ofertas", [{
       label: "GRU → LIS", miles: 50000, taxesBrl: 235, cashBrl: 3800, cpmBrl: 71.3, score: 85, verdict: "MILES",
+      availability: "confirmed",
     }], [{ text: "Ver oferta", url: "https://example.com", style: "success" },
       { text: "Pausar", callback_data: "pause", style: "danger" }]);
     expect(card.rich.blocks[1]).toMatchObject({ type: "table", is_compact: true });
     expect(card.fallback).toContain("VALE MILHAS");
+    expect(card.fallback).toContain("Preço confirmado");
     expect(card.keyboard?.inline_keyboard[0].map(button => button.style)).toEqual(["success", "danger"]);
+  });
+
+  it("monta card vertical limpo para oferta em dinheiro com selo de disponibilidade e registra setMyCommands (P4)", async () => {
+    const card = formatOffers("Oferta encontrada", [{
+      label: "GRU → LIS · 20/03/2027", cashBrl: 2450, cpmBrl: null, score: 78, verdict: "CASH",
+      availability: "unconfirmed",
+    }]);
+    expect(card.fallback).toContain("Tarifa em cache · confirmar no site");
+    expect(card.fallback).not.toContain("Milhas + taxas: —");
+    expect(card.fallback).not.toContain("CPM (R$/milheiro): —");
+
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response({ ok: true, result: true }));
+    const { BOT_COMMANDS } = await import("./client");
+    await new TelegramClient("test", fetcher).setMyCommands(BOT_COMMANDS);
+    expect(String(fetcher.mock.calls[0][0])).toMatch(/\/setMyCommands$/);
+    const body = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+    expect(body.commands.map((c: { command: string }) => c.command)).toEqual(["start", "explorar", "alertas", "esquecer"]);
   });
 
   it("atualiza o mesmo rascunho enquanto a interpretação está em andamento", async () => {
@@ -58,6 +77,7 @@ describe("Telegram", () => {
 
 describe("Parser de alertas", () => {
   const query = "Me avise de GRU para Europa em março de 2027, executiva, Smiles ou Avios, até 60 mil milhas, R$ 3.000, score 80";
+  const ambiguousQuery = "quero escapar pra um lugar quente saindo daqui em março de 2027";
   it("expande região, programas e limites sem rede", () => {
     expect(parseOffline(query, clock)).toMatchObject({
       originIatas: ["GRU"], destinationIatas: expect.arrayContaining(["LIS", "MAD"]),
@@ -66,7 +86,21 @@ describe("Parser de alertas", () => {
     });
   });
 
-  it("valida structured output e ignora a LLM no modo mock", async () => {
+  it("usa parseOffline antes da LLM e evita chamada externa para pedidos claros (E8)", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const env = { PROVIDER_MODE: "live", LLM_PROVIDER: "gemini", LLM_API_KEY: "test" };
+    const draft = await parseAlert("GRU para LIS em março de 2027 até R$ 3.000", clock, env, fetcher);
+    expect(draft).toMatchObject({
+      originIatas: ["GRU"],
+      destinationIatas: ["LIS"],
+      departFrom: "2027-03-01",
+      departTo: "2027-03-31",
+      maxCashBrl: 3000,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("valida structured output no fallback LLM e ignora a LLM no modo mock", async () => {
     const { originIatas, destinationIatas, departFrom, departTo, cabins, mode, programs, maxCashBrl, maxMiles, directOnly } =
       parseOffline(query, clock)!;
     const draft = { originIatas, destinationIatas, departFrom, departTo, cabins, mode, programs, maxCashBrl, maxMiles, directOnly };
@@ -74,15 +108,15 @@ describe("Parser de alertas", () => {
       choices: [{ message: { content: JSON.stringify({ ...draft, minDealScore: 91 }) } }],
     }));
     const env = { PROVIDER_MODE: "live", LLM_PROVIDER: "openai", LLM_API_KEY: "test" };
-    expect((await parseAlert(query, clock, env, fetcher))?.minDealScore).toBe(91);
+    expect((await parseAlert(ambiguousQuery, clock, env, fetcher))?.minDealScore).toBe(91);
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({
       response_format: { json_schema: { strict: true, schema: { additionalProperties: false } } },
     });
-    expect((await parseAlert(query, clock, { ...env, PROVIDER_MODE: "mock" }, fetcher))?.minDealScore).toBe(80);
+    expect(await parseAlert(ambiguousQuery, clock, { ...env, PROVIDER_MODE: "mock" }, fetcher)).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["gemini", "anthropic"] as const)("interpreta a resposta estruturada de %s", async provider => {
+  it.each(["gemini", "anthropic"] as const)("interpreta a resposta estruturada de %s quando parseOffline não resolve", async provider => {
     const json = JSON.stringify({ originIatas: ["VIX"], destinationIatas: ["MIA"], departFrom: "2027-03-01",
       departTo: "2027-03-31", cabins: ["economy"], mode: "cash", programs: [], maxCashBrl: 2700, maxMiles: null,
       minDealScore: 82, directOnly: true });
@@ -90,7 +124,7 @@ describe("Parser de alertas", () => {
       ? { candidates: [{ content: { parts: [{ text: json }] } }] }
       : { content: [{ type: "text", text: json }] }));
     const env = { PROVIDER_MODE: "live", LLM_PROVIDER: provider, LLM_API_KEY: "test" };
-    expect(await parseAlert(query, clock, env, fetcher)).toMatchObject({ originIatas: ["VIX"], destinationIatas: ["MIA"],
+    expect(await parseAlert(ambiguousQuery, clock, env, fetcher)).toMatchObject({ originIatas: ["VIX"], destinationIatas: ["MIA"],
       maxCashBrl: 2700, minDealScore: 82, directOnly: true });
     const request = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
     if (provider === "anthropic") expect(request.model).toBe("claude-haiku-4-5");

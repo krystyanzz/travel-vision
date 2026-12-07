@@ -646,6 +646,32 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     });
   }
 
+  async recentSnapshotsForActiveAlerts(since: Date, now: Date, limit = 200): Promise<SnapshotRecord[]> {
+    return transaction(this.worker, true, async db => {
+      const { rows } = await db.query<SnapshotRow>(
+        `SELECT f.id, f.route_id, f.offer_fingerprint, f.raw_meta, f.expires_at
+         FROM fare_snapshots f
+         WHERE f.is_active
+           AND f.expires_at > $2::timestamptz
+           AND f.updated_at >= $1::timestamptz
+           AND EXISTS (
+             SELECT 1 FROM alert_rules a
+             JOIN telegram_links t ON t.id = a.telegram_link_id AND t.owner_id = a.owner_id AND t.status = 'linked'
+             WHERE a.is_active
+               AND a.depart_to >= ($2 AT TIME ZONE 'UTC')::date
+               AND a.origin_iatas @> ARRAY[f.origin_iata]
+               AND a.destination_iatas @> ARRAY[f.destination_iata]
+               AND f.cabin = ANY(a.cabins)
+               AND f.depart_date BETWEEN a.depart_from AND a.depart_to
+           )
+         ORDER BY f.updated_at DESC, f.id ASC
+         LIMIT $3`,
+        [since, now, limit],
+      );
+      return rows.map(snapshot);
+    });
+  }
+
   async reserveNotification(candidate: NotificationCandidate, now: Date) {
     const { ownerId, telegramLinkId, alertRuleId, price, dealScore } = candidate;
     return transaction(this.worker, true, async db => {

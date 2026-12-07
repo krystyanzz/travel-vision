@@ -13,6 +13,7 @@ import { offerFingerprint } from "./fingerprint";
 import { MemoryMonitoringRepository } from "./memoryRepo";
 import { createPostgresRepository } from "./postgresRepo";
 import type { HistorySample, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
+import { getSharedSearchCache, type SharedSearchCache } from "./searchCache";
 
 export class MonitoringUnavailable extends Error {}
 
@@ -196,8 +197,12 @@ const AWARD_RADAR_ORIGINS = ["GRU", "GIG"];
 const runtimeGlobal = globalThis as typeof globalThis & { travelVisionMonitoring?: MonitoringRuntime };
 
 /** Liga o coordenador híbrido às fontes reais configuradas (sem fonte configurada = coordenador inerte). */
-function liveCoordinator(repo: MonitoringRepository, providers: ProviderSet,
-  onSnapshots: (snapshots: SnapshotRecord[]) => Promise<void>) {
+function liveCoordinator(
+  repo: MonitoringRepository,
+  providers: ProviderSet,
+  onSnapshots?: (snapshots: SnapshotRecord[]) => Promise<void>,
+  lockStore?: Pick<SharedSearchCache, "tryAcquireRefreshLock">,
+) {
   const awardCandidate = providers.award as Partial<AwardExplorer>;
   const award =
     isUsableAwardProvider(providers.award) && typeof awardCandidate.fetchExploreAwards === "function"
@@ -206,7 +211,7 @@ function liveCoordinator(repo: MonitoringRepository, providers: ProviderSet,
   const economyCash = providers.cash instanceof TravelpayoutsCashProvider && providers.cash.isConfigured ? providers.cash : undefined;
   const premium = providers.premiumCash ?? (providers.cash instanceof GoogleFlightsProvider ? providers.cash : undefined);
   return new LiveSearchCoordinator({ repo, award, economyCash, premiumCash: premium?.isConfigured ? premium : undefined,
-    unconfiguredAwardId: award ? undefined : providers.award.id, onSnapshots });
+    unconfiguredAwardId: award ? undefined : providers.award.id, lockStore, onSnapshots });
 }
 
 export async function monitoringRuntime(): Promise<MonitoringRuntime> {
@@ -239,7 +244,9 @@ export async function monitoringRuntime(): Promise<MonitoringRuntime> {
     const repo = createPostgresRepository(env);
     const providers = createProviders(env, repo.budget);
     const capabilities = describeProviderCapabilities(providers, mode);
-    const coordinator = synthetic ? undefined : liveCoordinator(repo, providers, notify);
+    // Com PostgreSQL, o worker central avalia snapshots recentes (sem depender de assinante em memória) e
+    // shared_refresh_locks persiste cooldowns de provedores (ex.: SerpAPI 6h) entre instâncias serverless.
+    const coordinator = synthetic ? undefined : liveCoordinator(repo, providers, undefined, getSharedSearchCache(env));
     const ready = repo.verifyWorkerRole().catch(async error => {
       delete runtimeGlobal.travelVisionMonitoring;
       await repo.close();

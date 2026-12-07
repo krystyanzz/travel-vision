@@ -3936,7 +3936,7 @@ a.today-deals-card:focus-visible {
   gap: 6px;
 }
 .tv-tg-chat-label {
-  font-size: 0.76rem;
+  font-size: 0.8125rem;
   color: var(--text-muted);
 }
 .tv-tg-chat-bubble {
@@ -3976,15 +3976,15 @@ a.today-deals-card:focus-visible {
 .tv-tg-copy .input {
   flex: 1;
   min-width: 0;
-  font-size: 0.78rem;
+  font-size: 1rem;
 }
 .tv-tg-copy .btn {
   min-height: 44px;
 }
 .tv-tg-note {
   margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.4;
+  font-size: 0.8125rem;
+  line-height: 1.45;
 }
 .tv-tg-error {
   width: 100%;
@@ -3994,7 +3994,7 @@ a.today-deals-card:focus-visible {
   background: var(--warning-bg);
   border: 1px solid var(--warning-border);
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   text-align: left;
 }
 .tv-tg-draft {

@@ -30,6 +30,18 @@ const envelope = z.object({
 const updates = z.array(z.looseObject({ update_id: z.number().int().nonnegative() }));
 export const allowedUpdates = ["message", "callback_query"];
 
+export interface BotCommand {
+  command: string;
+  description: string;
+}
+
+export const BOT_COMMANDS: BotCommand[] = [
+  { command: "start", description: "Vincular chat e ver exemplos" },
+  { command: "explorar", description: "Ver melhores ofertas por aeroporto (ex.: /explorar GRU)" },
+  { command: "alertas", description: "Listar, pausar ou excluir seus alertas" },
+  { command: "esquecer", description: "Excluir vínculo, alertas e histórico (LGPD)" },
+];
+
 export class TelegramClient {
   private blockedUntil = 0;
 
@@ -100,6 +112,10 @@ export class TelegramClient {
 
   deleteWebhook() {
     return this.call("deleteWebhook", { drop_pending_updates: false });
+  }
+
+  setMyCommands(commands: BotCommand[] = BOT_COMMANDS) {
+    return this.call("setMyCommands", { commands });
   }
 
   async sendCard(chatId: string | number, card: TelegramCard) {

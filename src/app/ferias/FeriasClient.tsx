@@ -11,6 +11,9 @@ import { brl } from "@/components/format";
 import { PopularRoutes } from "@/components/PopularRoutes";
 import { RouteLoader } from "@/components/RouteLoader";
 import { SelectPopover } from "@/components/ui/SelectPopover";
+import { buildFlexAlertDraft } from "@/components/assistantAlertDraft";
+import { TelegramConnectSheet } from "@/components/TelegramConnect";
+import { TelegramIcon } from "@/components/TelegramIcon";
 import { rememberOrigin, useHomeAirport } from "@/components/useHomeAirport";
 import {
   clampDayRange,
@@ -136,6 +139,7 @@ export function FeriasClient() {
   const [selectedDay, setSelectedDay] = useState<string | null>(null); // dia clicado no heatmap
   const [customDaysOpen, setCustomDaysOpen] = useState(() => !isPresetDuration(form.minDays, form.maxDays));
   const [filtersOpen, setFiltersOpen] = useState(() => Boolean(form.directOnly || form.maxPrice || form.weekdays.length));
+  const [watchOpen, setWatchOpen] = useState(false);
   const tried = useRef(new Set<string>());
 
   useHomeAirport(!params.get("de"), (code) => setForm((f) => (f.origin ? f : { ...f, origin: code })));
@@ -247,6 +251,21 @@ export function FeriasClient() {
 
   const months = useMemo(() => Array.from({ length: 13 }, (_, i) => monthAdd(thisMonth(), i)), []);
   const best = data?.windows[0] ?? null;
+  const flexWatchDraft = useMemo(
+    () =>
+      data
+        ? buildFlexAlertDraft({
+            origin: data.query.origin,
+            destination: data.query.destination,
+            fromMonth: data.query.fromMonth,
+            toMonth: data.query.toMonth,
+            directOnly: data.query.directOnly,
+            maxPrice: data.query.maxPrice,
+            bestTotalBrl: best?.totalBrl ?? null,
+          })
+        : null,
+    [data, best],
+  );
   const selectedMonth = data?.months.find((m) => m.month === selected) ?? null;
   const selectedDayWindow = data?.days.find((d) => d.date === selectedDay)?.best ?? null;
   const activeFilterCount = (form.directOnly ? 1 : 0) + (form.maxPrice ? 1 : 0) + (form.weekdays.length > 0 ? 1 : 0);
@@ -515,7 +534,12 @@ export function FeriasClient() {
             </p>
           )}
 
-          <BestWindow best={best} data={data} collectState={collecting?.state ?? "idle"} />
+          <BestWindow
+            best={best}
+            data={data}
+            collectState={collecting?.state ?? "idle"}
+            onWatch={flexWatchDraft ? () => setWatchOpen(true) : undefined}
+          />
 
           <section className="card flex-chart-card" aria-label="Melhor janela de cada mês">
             <div className="flex-section-head">
@@ -569,6 +593,10 @@ export function FeriasClient() {
         </div>
         )
       )}
+
+      {watchOpen && flexWatchDraft ? (
+        <TelegramConnectSheet watchDraft={flexWatchDraft} onClose={() => setWatchOpen(false)} />
+      ) : null}
     </>
   );
 }
@@ -667,13 +695,28 @@ function DayStepper({
   );
 }
 
-function BestWindow({ best, data, collectState }: { best: FlexWindow | null; data: Result; collectState: CollectState }) {
+function BestWindow({
+  best,
+  data,
+  collectState,
+  onWatch,
+}: {
+  best: FlexWindow | null;
+  data: Result;
+  collectState: CollectState;
+  onWatch?: () => void;
+}) {
   if (!best) {
     const stay = data.query.minDays === data.query.maxDays ? `${data.query.minDays}` : `${data.query.minDays} a ${data.query.maxDays}`;
     return (
       <div className="card empty-state">
         <p>Ainda não encontramos preço real de ida e volta para ficar {stay} dias no período.</p>
         <p className="muted">{emptyWindowHint(collectState, data.onDemand)}</p>
+        {onWatch && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onWatch}>
+            <TelegramIcon size={15} /> Vigiar no Telegram
+          </button>
+        )}
       </div>
     );
   }
@@ -705,6 +748,11 @@ function BestWindow({ best, data, collectState }: { best: FlexWindow | null; dat
         <Link className="btn btn-primary" href={`/busca?de=${data.query.origin}&para=${data.query.destination}&ida=${best.departDate}&volta=${best.returnDate}`}>
           Ver voos e preço de agora
         </Link>
+        {onWatch && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onWatch}>
+            <TelegramIcon size={15} /> Vigiar no Telegram
+          </button>
+        )}
       </div>
     </section>
   );

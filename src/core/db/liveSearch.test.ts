@@ -205,4 +205,33 @@ describe("LiveSearchCoordinator (miles-first hybrid on-demand)", () => {
     const cashSnapshots = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
     expect(cashSnapshots).toHaveLength(1);
   });
+
+  it("shares the 6h premium cooldown across separate coordinator instances via lockStore to protect SerpAPI quota (E5)", async () => {
+    const { MemorySharedSearchCache } = await import("./searchCache");
+    let t = Date.parse("2027-01-10T12:00:00Z");
+    const clock = () => new Date(t);
+    const repo = new MemoryMonitoringRepository();
+    const lockStore = new MemorySharedSearchCache();
+    const premiumCash = {
+      id: "google_flights_serpapi",
+      fetchFares: vi.fn(async (q: ProviderQuery): Promise<ProviderFetchResult<NormalizedCashFare>> =>
+        providerSuccess("google_flights_serpapi", clock(), [cashFare({ departDate: q.departDate, sourceKey: q.departDate })], 1)),
+    };
+
+    const instanceA = new LiveSearchCoordinator({ repo, premiumCash, lockStore, now: clock });
+    const instanceB = new LiveSearchCoordinator({ repo, premiumCash, lockStore, now: clock });
+
+    await instanceA.search(["GRU"], ["MAD"], { cabin: "business", mode: "cash", departFrom: "2027-02-14", departTo: "2027-02-14" });
+    expect(premiumCash.fetchFares).toHaveBeenCalledTimes(1);
+
+    // Instance B (cold serverless lambda 2h later) must respect the persisted 6h cooldown
+    t += 2 * 3_600_000;
+    await instanceB.search(["GRU"], ["MAD"], { cabin: "business", mode: "cash", departFrom: "2027-02-14", departTo: "2027-02-14" });
+    expect(premiumCash.fetchFares).toHaveBeenCalledTimes(1);
+
+    // After 6h cooldown expires, Instance B may fetch again
+    t += 4 * 3_600_000 + 1000;
+    await instanceB.search(["GRU"], ["MAD"], { cabin: "business", mode: "cash", departFrom: "2027-02-14", departTo: "2027-02-14" });
+    expect(premiumCash.fetchFares).toHaveBeenCalledTimes(2);
+  });
 });

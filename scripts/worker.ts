@@ -60,6 +60,8 @@ async function main() {
       try {
         await dispatcher?.retryPending().catch(() => console.error("Falha ao consultar retentativas do Telegram."));
         const now = new Date();
+        await dispatcher?.evaluateRecentSnapshots(new Date(now.getTime() - 2 * 3_600_000))
+          .catch(() => console.error("Falha ao avaliar snapshots recentes para alertas do Telegram."));
         if (now.getTime() >= nextFx) {
           if (synthetic) {
             await storeMockFx(repo, now);

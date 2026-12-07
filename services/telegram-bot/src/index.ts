@@ -1,7 +1,7 @@
 import { WorkerDatabaseConfigurationError } from "../../../src/core/db/workerRole";
 import { loadEnvConfig } from "@next/env";
 import { telegramMode, webhookSecretPattern } from "./config";
-import { TelegramApiError, TelegramClient } from "./client";
+import { BOT_COMMANDS, TelegramApiError, TelegramClient } from "./client";
 import { runPolling } from "./polling";
 import { telegramRuntime } from "./runtime";
 
@@ -16,9 +16,11 @@ async function main() {
     const explicitUrl = env.TELEGRAM_WEBHOOK_URL?.trim();
     const url = explicitUrl ? new URL(explicitUrl) : new URL("/api/telegram/webhook", env.APP_BASE_URL);
     if (url.protocol !== "https:" || url.username || url.password) throw new Error("Configure uma URL HTTPS para o webhook.");
-    // Next.js receives updates. This command only registers the endpoint with Telegram.
-    await new TelegramClient(env.TELEGRAM_BOT_TOKEN).setWebhook(url.href, secret);
-    console.log("Webhook do Telegram registrado.");
+    // Next.js receives updates. This command only registers the endpoint and command menu with Telegram.
+    const client = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+    await client.setWebhook(url.href, secret);
+    await client.setMyCommands(BOT_COMMANDS).catch(() => {});
+    console.log("Webhook e comandos do Telegram registrados.");
     return;
   }
   const { client, handle, close } = await telegramRuntime();
@@ -27,6 +29,7 @@ async function main() {
   process.once("SIGINT", () => stop.abort());
   process.once("SIGTERM", () => stop.abort());
   try {
+    await client.setMyCommands(BOT_COMMANDS).catch(() => {});
     const username = env.TELEGRAM_BOT_USERNAME ? ` (@${env.TELEGRAM_BOT_USERNAME})` : "";
     console.log(`Bot do Telegram pronto em modo polling${username}.`);
     await runPolling(client, handle, stop.signal);

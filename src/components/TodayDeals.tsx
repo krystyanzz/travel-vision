@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fetchExplore } from "@/lib/exploreApi";
+import { useMedia } from "./ui/Sheet";
 import { defaultMonitorOrigin, readRememberedOrigin, type MetroOrigins } from "./exploreState";
 import { localCivilDate } from "./format";
 import {
@@ -29,10 +30,13 @@ function rememberedOrigin(metros: MetroOrigins): string | null {
 }
 
 export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
+  const isDesktop = useMedia("(min-width: 769px)");
   const [state, setState] = useState<State>({ status: "loading", origin: null });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    // `.d-home-page` fica oculta no mobile (<= 768px): evita fetch desperdiçado de 100 linhas no Neon.
+    if (!isDesktop) return;
     const controller = new AbortController();
     const origin = rememberedOrigin(metroOrigins);
     setState({ status: "loading", origin });
@@ -63,7 +67,7 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
         setState({ status: "error", origin });
       });
     return () => controller.abort();
-  }, [attempt, metroOrigins]);
+  }, [attempt, isDesktop, metroOrigins]);
 
   const retry = useCallback(() => setAttempt(n => n + 1), []);
   const exploreHref = todayDealsExploreHref(state.origin);

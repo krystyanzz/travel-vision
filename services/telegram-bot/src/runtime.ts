@@ -20,14 +20,12 @@ async function initialize() {
   const token = env.TELEGRAM_BOT_TOKEN;
   const client = token ? new TelegramClient(token) : null;
   let retries: ReturnType<typeof setInterval> | undefined;
-  if (client) {
+  if (client && memoryRepo) {
     const dispatcher = new TelegramNotificationDispatcher(repo, store, client, httpsUrl(explorePage(env)));
     subscribeSnapshots(snapshots => dispatcher.onSnapshotsUpserted(snapshots));
-    if (memoryRepo) {
-      retries = setInterval(() => void dispatcher.retryPending()
-        .catch(() => console.error("Falha ao consultar retentativas do Telegram.")), 30_000);
-      retries.unref();
-    }
+    retries = setInterval(() => void dispatcher.retryPending()
+      .catch(() => console.error("Falha ao consultar retentativas do Telegram.")), 30_000);
+    retries.unref();
   }
   const handle = client && token ? createBot({ client, repo, store, secret: env.TELEGRAM_CALLBACK_SECRET?.trim() || createHmac("sha256", token).update("travel-vision:telegram-callback").digest("hex"), wake, appBase: explorePage(env), capabilities,
     explore: origin => exploreCached(repo, synthetic, { origins: [origin], mode: "both", limit: 5 }, new Date(), false, capabilities),

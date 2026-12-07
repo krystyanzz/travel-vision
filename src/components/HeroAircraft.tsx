@@ -70,12 +70,12 @@ export function HeroAircraft() {
 
   return <div className={`hero-backdrop${enabled && playing ? " is-video" : ""}`}>
     <link rel="preload" as="image" fetchPriority="high" media="(min-width: 960px)" imageSrcSet={poster.srcSet} imageSizes={poster.sizes} />
-    <link rel="preload" as="image" fetchPriority="high" media="(max-width: 959px)" imageSrcSet={mobilePoster.srcSet} imageSizes={mobilePoster.sizes} />
+    <link rel="preload" as="image" fetchPriority="high" media="(min-width: 769px) and (max-width: 959px)" imageSrcSet={mobilePoster.srcSet} imageSizes={mobilePoster.sizes} />
     <>
       <div className="hero-media" aria-hidden="true">
         <picture>
           <source media="(min-width: 960px)" srcSet={poster.srcSet} sizes={poster.sizes} />
-          <source media="(max-width: 959px)" srcSet={mobilePoster.srcSet} sizes={mobilePoster.sizes} />
+          <source media="(min-width: 769px) and (max-width: 959px)" srcSet={mobilePoster.srcSet} sizes={mobilePoster.sizes} />
           <img className="hero-still" fetchPriority="high" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" width={1920} height={1080} alt="" />
         </picture>
         {enabled && <video ref={videoRef} className="hero-video" src="/hero-aircraft.mp4"

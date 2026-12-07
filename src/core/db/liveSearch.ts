@@ -5,6 +5,7 @@ import type { ExploreAwardOptions } from "../providers/award/seatsAero";
 import { historyStats } from "../scheduler/history";
 import { offerFingerprint } from "./fingerprint";
 import type { ChannelUpdate, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
+import type { SharedSearchCache } from "./searchCache";
 
 /** Fonte de milhas com radar multi-rota (Seats.aero Cached Search). */
 export interface AwardExplorer {
@@ -36,6 +37,8 @@ export interface LiveSearchDeps {
   premiumCash?: CashFetcher;
   /** Id gravado no canal de milhas das rotas de econômica quando não há fonte de milhas (semântica legada). */
   unconfiguredAwardId?: string;
+  /** Lock persistente compartilhado (`shared_refresh_locks` no Neon) para proteger cotas entre instâncias serverless. */
+  lockStore?: Pick<SharedSearchCache, "tryAcquireRefreshLock">;
   now?: () => Date;
   onSnapshots?: (snapshots: SnapshotRecord[]) => Promise<void>;
 }
@@ -94,8 +97,15 @@ export class LiveSearchCoordinator {
     return Boolean(this.deps.award || this.deps.economyCash || this.deps.premiumCash);
   }
 
-  /** Marca a chave como em uso e expira entradas antigas; retorna `false` se ainda estiver no cooldown. */
-  private take(key: string, windowMs: number, at: number) {
+  /** Marca a chave como em uso (persistindo no `lockStore` compartilhado quando disponível); retorna `false` em cooldown. */
+  private async take(key: string, windowMs: number, at: number): Promise<boolean> {
+    if (this.deps.lockStore) {
+      return this.deps.lockStore.tryAcquireRefreshLock(
+        `live:${key}`,
+        Math.max(5, Math.ceil(windowMs / 1000)),
+        new Date(at),
+      );
+    }
     for (const [entryKey, ts] of this.lastRun) {
       if (at - ts >= MAX_COOLDOWN_MS) this.lastRun.delete(entryKey);
     }
@@ -155,9 +165,16 @@ export class LiveSearchCoordinator {
       ? originList.flatMap(origin => destinationList.filter(dest => dest !== origin).map(dest => routeKey(origin, dest, cabin)))
       : [];
     const awardLockedOut = concreteAwardTargets.length > 0 && concreteAwardTargets.every(key => !preclaimed.has(key));
-    const awardJob = this.deps.award && mode !== "cash" && !awardLockedOut
-      && this.take(["award", originList.join(","), destinationList?.join(",") ?? "*", cabin ?? "*",
-        options.departFrom ?? "", options.departTo ?? ""].join("|"), AWARD_COOLDOWN_MS, at)
+    const awardAllowed =
+      this.deps.award && mode !== "cash" && !awardLockedOut
+        ? await this.take(
+            ["award", originList.join(","), destinationList?.join(",") ?? "*", cabin ?? "*",
+              options.departFrom ?? "", options.departTo ?? ""].join("|"),
+            AWARD_COOLDOWN_MS,
+            at,
+          )
+        : false;
+    const awardJob = awardAllowed && this.deps.award
       ? this.deps.award.fetchExploreAwards({ origin: originList.join(","), destination: destinationList, cabin,
         departFrom: options.departFrom && options.departFrom >= today ? options.departFrom : undefined,
         departTo: options.departTo, limit: 250, tier: 1 })
@@ -170,7 +187,7 @@ export class LiveSearchCoordinator {
       for (const origin of originList) for (const destination of destinationList) for (const departDate of dates) {
         if (origin === destination || premiumJobs.length >= MAX_PREMIUM_CALLS) continue;
         if (!canQueryConcrete(origin, destination, cabin)) continue;
-        if (!this.take(["premium", origin, destination, cabin, departDate].join("|"), PREMIUM_CACHE_MS, at)) continue;
+        if (!(await this.take(["premium", origin, destination, cabin, departDate].join("|"), PREMIUM_CACHE_MS, at))) continue;
         premiumJobs.push({ origin, destination, cabin,
           result: this.deps.premiumCash.fetchFares({ origin, destination, departDate, cabin, tier: 1 }) });
       }
@@ -182,7 +199,7 @@ export class LiveSearchCoordinator {
       for (const origin of originList) for (const destination of destinationList ?? [undefined]) {
         if (origin === destination || economyJobs.length >= MAX_ECONOMY_CALLS) continue;
         if (destination && !canQueryConcrete(origin, destination, "economy")) continue;
-        if (!this.take(["economy", origin, destination ?? "*"].join("|"), ECONOMY_COOLDOWN_MS, at)) continue;
+        if (!(await this.take(["economy", origin, destination ?? "*"].join("|"), ECONOMY_COOLDOWN_MS, at))) continue;
         economyJobs.push({ origin, destination, result: this.deps.economyCash.fetchExploreFares(origin, destination, 25, 2) });
       }
     }

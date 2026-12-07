@@ -333,6 +333,26 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       && records.some(({ fare }) => matchesAlertRoute(rule, fare, fare.departDate) && rule.departFrom <= fare.departDate)).map(clone);
   }
 
+  async recentSnapshotsForActiveAlerts(since: Date, now: Date, limit = 200): Promise<SnapshotRecord[]> {
+    const activeRules = [...this.alerts.values()].filter(
+      rule => rule.isActive && this.links.get(rule.ownerId)?.status === "linked" && rule.departTo >= civil(now),
+    );
+    if (!activeRules.length) return [];
+    const sinceMs = since.getTime();
+    const nowMs = now.getTime();
+    return [...this.snapshots.values()]
+      .filter(entry => {
+        if (!entry.active) return false;
+        if (Date.parse(entry.record.expiresAt) <= nowMs) return false;
+        if (Date.parse(entry.record.fare.observedAt) < sinceMs) return false;
+        const { fare } = entry.record;
+        return activeRules.some(rule => matchesAlertRoute(rule, fare, fare.departDate) && rule.departFrom <= fare.departDate);
+      })
+      .sort((a, b) => b.record.fare.observedAt.localeCompare(a.record.fare.observedAt) || compareIds(a.record.id, b.record.id))
+      .slice(0, limit)
+      .map(entry => clone(entry.record));
+  }
+
   async reserveNotification(candidate: NotificationCandidate, now: Date) {
     const { ownerId, telegramLinkId, alertRuleId, price, dealScore } = candidate;
     const rule = [...this.alerts.values()].find(alert => alert.id === alertRuleId && alert.ownerId === ownerId && alert.isActive);

@@ -181,6 +181,8 @@ export interface MonitoringRepository {
   linkTelegram(ownerId: string, input: TelegramLinkInput): Promise<TelegramLink>;
   unlinkTelegram(ownerId: string): Promise<boolean>;
   matchingAlerts(snapshots: SnapshotRecord[]): Promise<AlertRuleDTO[]>;
+  /** Lista snapshots ativos recentes elegíveis a alertas vinculados (usado pelo worker para cobrir gravações de outras instâncias). */
+  recentSnapshotsForActiveAlerts?(since: Date, now: Date, limit?: number): Promise<SnapshotRecord[]>;
   reserveNotification(candidate: NotificationCandidate, now: Date): Promise<NotificationRecord | null>;
   claimNotificationRetries(now: Date, limit: number): Promise<{ record: NotificationRecord; snapshot: SnapshotRecord }[]>;
   markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date, delivery?: NotificationDelivery): Promise<boolean>;

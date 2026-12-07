@@ -14,6 +14,15 @@ export class TelegramNotificationDispatcher {
     for (const record of records) await this.deliver(record, byId.get(record.fareSnapshotId));
   }
 
+  /** Avalia snapshots recentes gravados no banco (inclusive por outras instâncias serverless) sem depender de memória. */
+  async evaluateRecentSnapshots(since: Date, limit = 200): Promise<number> {
+    if (!this.repo.recentSnapshotsForActiveAlerts) return 0;
+    const snapshots = await this.repo.recentSnapshotsForActiveAlerts(since, this.now(), limit);
+    if (!snapshots.length) return 0;
+    await this.onSnapshotsUpserted(snapshots);
+    return snapshots.length;
+  }
+
   async retryPending() {
     // Claim each item immediately before delivery so waiting behind other sends cannot expire its lease.
     for (let count = 0; count < 10; count++) {
@@ -30,14 +39,18 @@ export class TelegramNotificationDispatcher {
       const link = await this.repo.getTelegramLink(record.ownerId);
       if (link?.status === "linked" && link.id === record.telegramLinkId && link.chatId && snapshot) {
         const url = httpsUrl(snapshot.fare.deepLink) ?? this.exploreUrl;
+        const ownerAlerts = await this.repo.listAlerts(record.ownerId, 20).catch(() => ({ items: [], nextCursor: null }));
+        const rulePublicId = ownerAlerts.items.find(rule => rule.id === record.alertRuleId)?.publicId;
         const buttons: Button[] = [
           url ? { text: "Ver oferta", style: "success", url }
             : { text: "Explorar saídas", style: "success", callback_data: "explore:" + snapshot.fare.origin },
-          { text: "Ignorar", style: "danger", callback_data: "ignore" },
+          rulePublicId
+            ? { text: "Pausar esta rota", style: "danger", callback_data: "pause:" + rulePublicId }
+            : { text: "Ignorar", style: "danger", callback_data: "ignore" },
         ];
         const row = { label: offerLabel(snapshot.fare), miles: record.miles ?? undefined,
           taxesBrl: record.taxesBrl, cashBrl: record.cashBrl, cpmBrl: record.cpmBrl,
-          score: record.dealScore, verdict: record.verdict };
+          score: record.dealScore, verdict: record.verdict, availability: snapshot.fare.availability };
         const title = record.reason === "price_drop" ? "Oferta melhorou" : "Oferta encontrada para seu alerta";
         try {
           await this.client.sendCard(link.chatId, formatOffers(title, [row], buttons,

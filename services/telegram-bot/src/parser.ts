@@ -96,7 +96,7 @@ export function parseOffline(text: string, now: Date): ParsedAlertDraft | null {
   }, now);
 }
 
-const defaults = { openai: "gpt-4o-mini", gemini: "gemini-2.5-flash", anthropic: "claude-haiku-4-5" };
+const defaults = { openai: "gpt-4o-mini", gemini: "gemini-flash-lite-latest", anthropic: "claude-haiku-4-5" };
 const providerSchema = z.enum(["openai", "gemini", "anthropic"]);
 const outputSchemas = {
   openai: z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })) })
@@ -120,7 +120,7 @@ function modelRequest(provider: z.infer<typeof providerSchema>, model: string, k
         headers: { "x-goog-api-key": key }, body: { systemInstruction: { parts: [{ text: prompt }] },
           contents: [{ role: "user", parts: [{ text }] }],
           generationConfig: { responseMimeType: "application/json", responseJsonSchema: jsonSchema, maxOutputTokens: 2048,
-            ...(model === defaults.gemini ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } } };
+            ...(model === "gemini-2.5-flash" ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } } };
     case "anthropic":
       return { url: "https://api.anthropic.com/v1/messages", headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
         body: { model, max_tokens: 1200, system: prompt, messages,
@@ -134,6 +134,9 @@ const sensitiveInput = /@|\b(?:cpf|cnpj|senha|password|token|credencial|api[ _-]
 type ParserEnv = Record<string, string | undefined>;
 
 export async function parseAlert(text: string, now: Date, env: ParserEnv = process.env, fetcher = fetch) {
+  // Parser determinístico roda primeiro (<1ms, zero cota); só aciona LLM quando houver ambiguidade ou lacuna.
+  const offline = parseOffline(text, now);
+  if (offline) return offline;
   const provider = providerSchema.safeParse(env.LLM_PROVIDER);
   const key = env.LLM_API_KEY;
   if (env.PROVIDER_MODE === "live" && provider.success && key && !sensitiveInput.test(text)) {
@@ -158,8 +161,8 @@ export async function parseAlert(text: string, now: Date, env: ParserEnv = proce
       }
     } catch (error) {
       if (error instanceof AlertLimitExceeded) throw error;
-      // Offline parsing also covers timeouts and malformed responses.
+      // Falha ou timeout da LLM retorna null (parseOffline já foi tentado acima).
     }
   }
-  return parseOffline(text, now);
+  return null;
 }

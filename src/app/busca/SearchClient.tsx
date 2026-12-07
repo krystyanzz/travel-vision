@@ -797,6 +797,7 @@ export function SearchClient() {
                     onReturn={(d) => go({ ...shownForm, returnDate: d })}
                     onDepart={(d) => go({ ...shownForm, departDate: d, returnDate: shownForm.returnDate && shownForm.returnDate < d ? "" : shownForm.returnDate })}
                     onOneWay={() => go({ ...shownForm, roundTrip: false })}
+                    onWatch={searchWatchDraft ? () => setWatchOpen(true) : undefined}
                   />
                 )}
               </section>
@@ -913,6 +914,7 @@ function EmptyTrips(p: {
   onReturn: (d: string) => void;
   onDepart: (d: string) => void;
   onOneWay: () => void;
+  onWatch?: () => void;
 }) {
   if (p.roundTrip && p.idaFrom !== null) {
     return (
@@ -934,7 +936,15 @@ function EmptyTrips(p: {
       ) : (
         <p className="muted">
           Só mostramos preço real, e ainda não encontramos um para esta rota.{" "}
-          <Link href="/explorar?telegram=1">Crie um alerta no Telegram</Link> para saber quando aparecer.
+          {p.onWatch ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={p.onWatch} style={{ marginTop: "var(--space-3)", display: "inline-flex" }}>
+              Vigiar esta rota no Telegram
+            </button>
+          ) : (
+            <>
+              <Link href="/explorar?telegram=1">Crie um alerta no Telegram</Link> para saber quando aparecer.
+            </>
+          )}
         </p>
       )}
     </div>

@@ -68,3 +68,64 @@ it.each([429, 503])("retries delivery after Telegram status %s without a new sna
   await Promise.all([dispatcher.retryPending(), dispatcher.retryPending()]);
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+
+it("evaluates recent snapshots written by another instance (LiveSearch) without relying on in-memory subscribers and never duplicates (E4)", async () => {
+  const { LiveSearchCoordinator } = await import("../../../src/core/db/liveSearch");
+  const { providerSuccess } = await import("../../../src/core/providers/base");
+  const now = new Date("2027-03-10T12:00:00Z");
+  const owner = "01234567-1234-4321-8123-123456789abc";
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const client = new TelegramClient("test");
+  const send = vi.spyOn(client, "sendCard").mockResolvedValue({});
+
+  await store.accept(owner, "123", now);
+  await repo.createAlert(owner, parsedAlertDraftSchema.parse({
+    name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"],
+    departFrom: "2027-03-15", departTo: "2027-03-25",
+    cabins: ["economy"], mode: "cash", maxCashBrl: 3000, minDealScore: 0,
+  }), now);
+
+  // Instance A (web lambda): writes snapshot via LiveSearchCoordinator WITHOUT any in-memory onSnapshots subscriber
+  const live = new LiveSearchCoordinator({
+    repo,
+    economyCash: {
+      id: "travelpayouts",
+      fetchExploreFares: async () => providerSuccess("travelpayouts", now, [{
+        kind: "cash",
+        providerId: "travelpayouts",
+        sourceKey: "tp-gru-lis-cross-instance",
+        origin: "GRU",
+        destination: "LIS",
+        departDate: "2027-03-20",
+        cabin: "economy",
+        price: { amount: 2450, currency: "BRL" },
+        operatingCarriers: ["TP"],
+        flightNumbers: ["TP88"],
+        stops: 0,
+        durationMin: 580,
+        availability: "unconfirmed",
+        isSynthetic: false,
+        observedAt: now.toISOString(),
+      }], 1),
+    },
+    now: () => now,
+  });
+  await live.search(["GRU"], ["LIS"], { cabin: "economy", mode: "cash" });
+  expect(send).toHaveBeenCalledTimes(0);
+
+  // Instance B (worker): sweeps recent snapshots from shared repo and delivers exactly once
+  const dispatcher = new TelegramNotificationDispatcher(repo, store, client, undefined, () => now);
+  await dispatcher.evaluateRecentSnapshots(new Date(now.getTime() - 2 * 3_600_000));
+  expect(send).toHaveBeenCalledTimes(1);
+  const deliveredCard = send.mock.calls[0][1];
+  expect(deliveredCard.fallback).toContain("Tarifa em cache");
+  const pauseBtn = deliveredCard.keyboard?.inline_keyboard[0]?.[1];
+  expect(pauseBtn).toMatchObject({ text: "Pausar esta rota", style: "danger" });
+  expect(pauseBtn && "callback_data" in pauseBtn ? pauseBtn.callback_data : "").toMatch(/^pause:[0-9a-f-]{36}$/i);
+
+  // Second sweep must deduplicate cleanly (0 extra notifications)
+  await dispatcher.evaluateRecentSnapshots(new Date(now.getTime() - 2 * 3_600_000));
+  expect(send).toHaveBeenCalledTimes(1);
+});
