@@ -70,17 +70,23 @@ async function main() {
           }
         }
         const count = await worker.runOnce();
-        if (repo.pruneStaleData && (process.argv.includes("--once") || now.getTime() >= nextPrune)) {
-          const pruned = await repo.pruneStaleData(new Date(), {
-            historyRetentionDays: 90,
-            inactiveSnapshotDays: 7,
-            expiredGraceHours: 24,
-          });
-          nextPrune = now.getTime() + 6 * 3600_000;
-          if (pruned.deactivatedSnapshots || pruned.deletedInactiveSnapshots || pruned.deletedHistory) {
-            console.log(
-              `Purga concluída: desativados=${pruned.deactivatedSnapshots}, removidos=${pruned.deletedInactiveSnapshots}, historico_90d=${pruned.deletedHistory}`,
-            );
+        const shouldPrune = process.argv.includes("--prune")
+          || (process.argv.includes("--once") ? now.getUTCHours() === 3 : now.getTime() >= nextPrune);
+        if (repo.pruneStaleData && shouldPrune) {
+          try {
+            const pruned = await repo.pruneStaleData(new Date(), {
+              historyRetentionDays: 90,
+              inactiveSnapshotDays: 7,
+              expiredGraceHours: 24,
+            });
+            nextPrune = now.getTime() + 6 * 3600_000;
+            if (pruned.deactivatedSnapshots || pruned.deletedInactiveSnapshots || pruned.deletedHistory) {
+              console.log(
+                `Purga concluída: desativados=${pruned.deactivatedSnapshots}, removidos=${pruned.deletedInactiveSnapshots}, historico_90d=${pruned.deletedHistory}`,
+              );
+            }
+          } catch {
+            console.error("Falha na purga de snapshots/histórico; coleta preservada.");
           }
         }
         if (process.argv.includes("--once")) {

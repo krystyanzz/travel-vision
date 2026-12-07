@@ -390,8 +390,9 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
         for (const scope of change.replaceChannels) {
           await db.query(`UPDATE fare_snapshots SET is_active = false
             WHERE route_id = $1 AND kind = $2 AND provider_id = $3 AND is_active
-              AND NOT (offer_fingerprint = ANY($4::text[]))`,
-          [claim.id, scope.kind, scope.providerId, scope.keepFingerprints]);
+              AND depart_date BETWEEN $4::date AND $5::date
+              AND NOT (offer_fingerprint = ANY($6::text[]))`,
+          [claim.id, scope.kind, scope.providerId, scope.departFrom, scope.departTo, scope.keepFingerprints]);
         }
       }
       if (change.history?.length) {

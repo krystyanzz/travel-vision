@@ -72,8 +72,8 @@ export interface RefreshCommit {
   snapshots: SnapshotWrite[];
   updates: Partial<Record<FareKind, ChannelUpdate>>;
   invalidate: { kind: FareKind; providerId: string; departDate: string }[];
-  /** Desativa ofertas antigas da mesma rota/canal/provedor ausentes numa coleta completa bem-sucedida. */
-  replaceChannels?: { kind: FareKind; providerId: string; keepFingerprints: string[] }[];
+  /** Desativa ofertas antigas da mesma rota/canal/provedor no intervalo coletado ausentes numa coleta completa bem-sucedida. */
+  replaceChannels?: { kind: FareKind; providerId: string; departFrom: string; departTo: string; keepFingerprints: string[] }[];
   history?: HistorySample[];
   policy?: { tier: number; priority: number; cash: number; award: number };
 }

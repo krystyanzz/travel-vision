@@ -250,3 +250,115 @@ it("records one daily history point even when price stays unchanged and prunes s
   expect(pruned.deletedHistory).toBeGreaterThanOrEqual(5);
   expect(await repo.routeSnapshots(route.id)).toHaveLength(0);
 });
+
+it("respects alert date windows in monthly collection and preserves offers outside collected months", async () => {
+  const now = () => new Date("2026-12-07T12:00:00Z");
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+
+  // Create an active alert for GRU -> LIS in April 2027 (4th month ahead)
+  await repo.createAlert("owner-1", {
+    name: "Lisboa abril 2027",
+    originIatas: ["GRU"],
+    destinationIatas: ["LIS"],
+    departFrom: "2027-04-05",
+    departTo: "2027-04-25",
+    cabins: ["economy"],
+    mode: "cash",
+    programs: [],
+    maxCashBrl: 3500,
+    maxMiles: null,
+    minCpmBrl: null,
+    userCpmCostBrl: null,
+    minDealScore: 60,
+    verdictFilter: [],
+    directOnly: false,
+    minSeats: 1,
+    cooldownSeconds: 21600,
+    isActive: true,
+  }, now());
+
+  const [route] = await repo.routeStates({ origins: ["GRU"], destinations: ["LIS"], cabin: "economy" });
+  // Seed an existing offer in May 2027 (outside the April alert window, e.g., from LiveSearchCoordinator)
+  const [seedClaim] = await repo.claimRoutes([route.id], "live-seed", now());
+  const mayFare = {
+    kind: "cash" as const,
+    providerId: "travelpayouts",
+    origin: "GRU",
+    destination: "LIS",
+    departDate: "2027-05-12",
+    cabin: "economy" as const,
+    operatingCarriers: ["TP"],
+    flightNumbers: ["TP82"],
+    stops: 0,
+    durationMin: 600,
+    price: { amount: 2900, currency: "BRL" },
+    availability: "cached" as const,
+    isSynthetic: false,
+    observedAt: now().toISOString(),
+    sourceKey: "live-may-offer",
+  };
+  await repo.finish(seedClaim, {
+    snapshots: [{
+      routeId: route.id,
+      fingerprint: "fp-live-may-offer",
+      fare: mayFare,
+      scoring: {
+        pricing: { cashOriginal: mayFare.price, cashBrl: 2900, taxesOriginal: null, taxesBrl: null, fxRateUsed: null, fxQuotedAt: null, cashReferenceBrl: 2900 },
+        cpm: { achievedBrl: null, referenceCostBrl: null, awardEffectiveCostBrl: null, savingsBrl: null, savingsPct: null, verdict: "CASH", verdictLabelPtBr: "VALE DINHEIRO", reason: "MISSING_CASH_REFERENCE" },
+        dealScore: { total: 65, label: "Bom Negócio", breakdown: { cpm: 0, historical: 0, quality: 0, availability: 40, penalties: 0 } },
+        warnings: [],
+      },
+      expiresAt: "2026-12-08T12:00:00.000Z",
+    }],
+    invalidate: [],
+    updates: {},
+  }, now());
+
+  const monthCalls: string[] = [];
+  const monthlyCash = new class extends BaseCashProvider {
+    readonly id = "travelpayouts";
+    readonly compliance = mock.cash.compliance;
+    async fetchFares(): Promise<never> { throw new Error("should use fetchMonthFares"); }
+    async fetchMonthFares(origin: string, destination: string, month: string) {
+      monthCalls.push(`${origin}-${destination}:${month}`);
+      return providerSuccess(this.id, now(), [{
+        ...mayFare,
+        departDate: `${month}-15`,
+        price: { amount: 3100, currency: "BRL" },
+        sourceKey: `tp-${month}-15`,
+      }], 5, false);
+    }
+  }();
+
+  await new MonitoringWorker(repo, { cash: monthlyCash, award: mock.award }, { now, monthsPerRun: 2 }).runOnce();
+
+  expect(monthCalls).toEqual(["GRU-LIS:2027-04"]);
+  const activeKeys = (await repo.routeSnapshots(route.id))
+    .filter(s => s.fare.kind === "cash")
+    .map(s => s.fare.sourceKey)
+    .sort();
+  expect(activeKeys).toEqual(["live-may-offer", "tp-2027-04-15"]);
+});
+
+it("immediately collects awards when switching from award_unconfigured to a real award provider", async () => {
+  let time = Date.parse("2026-12-07T12:00:00Z");
+  const now = () => new Date(time);
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  const { BaseAwardProvider, providerFailure } = await import("../providers/base");
+  const unconfiguredAward = new class extends BaseAwardProvider {
+    readonly id = "award_unconfigured";
+    readonly compliance = mock.award.compliance;
+    async fetchFares() { return providerFailure(this.id, now(), "NOT_CONFIGURED"); }
+  }();
+  await repo.ensureRoutes([{ origin: "GRU", destination: "LIS", cabin: "business" }], now());
+  await new MonitoringWorker(repo, { cash: mock.cash, award: unconfiguredAward }, { now, horizonDays: 1 }).runOnce();
+
+  // Only 5 minutes later, a real award provider is plugged in while cash is due again (or route is claimed)
+  time += 61 * 60_000;
+  await new MonitoringWorker(repo, { cash: mock.cash, award: mock.award }, { now, horizonDays: 1 }).runOnce();
+  const [route] = await repo.routeStates({});
+  expect(route.awardProviderId).toBe(mock.award.id);
+  expect(route.lastAwardStatus).toBe("OK");
+});

@@ -161,7 +161,9 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
         entry.active = false;
       }
       if (change.replaceChannels?.some(scope => scope.kind === fare.kind
-        && scope.providerId === fare.providerId && !scope.keepFingerprints.includes(fingerprint))) {
+        && scope.providerId === fare.providerId
+        && fare.departDate >= scope.departFrom && fare.departDate <= scope.departTo
+        && !scope.keepFingerprints.includes(fingerprint))) {
         entry.active = false;
       }
     }

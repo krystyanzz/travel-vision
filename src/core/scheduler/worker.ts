@@ -29,13 +29,32 @@ interface MonthlyCashCapableProvider {
   ) => Promise<ProviderFetchResult<NormalizedCashFare>>;
 }
 
-function nextCivilMonths(now: Date, count: number): string[] {
+function monthsInWindow(from: string, to: string): string[] {
   const out: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
-    out.push(d.toISOString().slice(0, 7));
+  let [year, month] = from.slice(0, 7).split("-").map(Number);
+  const end = to.slice(0, 7);
+  while (out.length < 24) {
+    const label = `${year}-${String(month).padStart(2, "0")}`;
+    if (label > end) break;
+    out.push(label);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
   }
   return out;
+}
+
+function monthBounds(month: string, from: string, to: string): { departFrom: string; departTo: string } {
+  const [year, mon] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const start = `${month}-01`;
+  const end = `${month}-${String(lastDay).padStart(2, "0")}`;
+  return {
+    departFrom: start > from ? start : from,
+    departTo: end < to ? end : to,
+  };
 }
 
 const civil = (time: number) => new Date(time).toISOString().slice(0, 10);
@@ -156,7 +175,8 @@ export class MonitoringWorker {
       const fare = snapshot.fare;
       if (fare.kind !== "cash" || fare.departDate < today || change.invalidate.some(scope =>
         scope.kind === "cash" && scope.providerId === fare.providerId && scope.departDate === fare.departDate && !fare.returnDate)) continue;
-      if (cash?.replaceChannel && fare.providerId === cash.update.providerId && !current.has(snapshot.fingerprint)) continue;
+      if (cash?.replaceRanges?.some(range => fare.providerId === cash.update.providerId
+        && fare.departDate >= range.departFrom && fare.departDate <= range.departTo) && !current.has(snapshot.fingerprint)) continue;
       const incoming = current.get(snapshot.fingerprint);
       cashOptions.set(snapshot.fingerprint, incoming?.kind === "cash" ? incoming : fare);
     }
@@ -181,12 +201,19 @@ export class MonitoringWorker {
         expiresAt: new Date(finished.getTime() + ttlSeconds * 1000).toISOString() };
       byFingerprint.set(fingerprint, snapshot);
     }
-    if (cash?.replaceChannel) {
-      change.replaceChannels!.push({
-        kind: "cash",
-        providerId: cash.update.providerId,
-        keepFingerprints: cash.fares.map(offerKey),
-      });
+    if (cash?.replaceRanges?.length) {
+      for (const range of cash.replaceRanges) {
+        const keepFingerprints = cash.fares
+          .filter(fare => fare.departDate >= range.departFrom && fare.departDate <= range.departTo)
+          .map(offerKey);
+        change.replaceChannels!.push({
+          kind: "cash",
+          providerId: cash.update.providerId,
+          departFrom: range.departFrom,
+          departTo: range.departTo,
+          keepFingerprints,
+        });
+      }
     }
     if (!change.replaceChannels!.length) delete change.replaceChannels;
     // Keep saved comparison inputs in sync when an independent cash refresh changes availability.
@@ -215,14 +242,16 @@ export class MonitoringWorker {
         fares: NormalizedFare[];
         invalidate: RefreshCommit["invalidate"];
         update: ChannelUpdate;
-        replaceChannel?: boolean;
+        replaceRanges?: { departFrom: string; departTo: string }[];
         snapshotTtlSeconds?: number;
       } | undefined
   > {
     const channel = kind === "cash" ? {
       nextAt: claim.nextCashRefreshAt, date: claim.nextCashDate, failures: claim.cashFailures, provider: this.providers.cash,
     } : { nextAt: claim.nextAwardRefreshAt, date: claim.nextAwardDate, failures: claim.awardFailures, provider: this.providers.award };
-    if (channel.nextAt > started.toISOString()) return;
+    const newlyConfiguredAward =
+      kind === "award" && claim.awardProviderId === "award_unconfigured" && channel.provider.id !== "award_unconfigured";
+    if (!newlyConfiguredAward && channel.nextAt > started.toISOString()) return;
 
     // Canal de milhas sem provider pago configurado: adia 24h sem registrar PROVIDER_ERROR nem inventar assentos.
     if (kind === "award" && channel.provider.id === "award_unconfigured") {
@@ -240,36 +269,50 @@ export class MonitoringWorker {
       };
     }
 
-    // Coleta em lote mensal para provedores cash que suportam feed por mês (ex.: Travelpayouts econômica).
+    // Coleta em lote mensal para provedores cash que suportam feed por mês (ex.: Travelpayouts econômica),
+    // respeitando estritamente a janela [from, to] (incluindo alertas futuros) com rodízio por nextDate.
     const monthly = kind === "cash" && claim.cabin === "economy"
       ? (channel.provider as Partial<MonthlyCashCapableProvider>)
       : undefined;
     if (monthly && typeof monthly.fetchMonthFares === "function") {
-      const today = civil(started.getTime());
-      const months = nextCivilMonths(started, Math.max(1, this.options.monthsPerRun ?? 2));
+      const windowMonths = monthsInWindow(from, to);
+      const batchLimit = Math.max(1, this.options.monthsPerRun ?? 2);
+      const cursorMonth = channel.date && channel.date >= from && channel.date <= to ? channel.date.slice(0, 7) : windowMonths[0];
+      const startIdx = Math.max(0, windowMonths.indexOf(cursorMonth));
+      const months: string[] = [];
+      for (let i = 0; i < Math.min(batchLimit, windowMonths.length); i++) {
+        months.push(windowMonths[(startIdx + i) % windowMonths.length]);
+      }
+      const nextMonth = windowMonths[(startIdx + months.length) % windowMonths.length];
+      const nextDate = nextMonth === windowMonths[0] ? from : `${nextMonth}-01`;
+
       const results = await Promise.all(
         months.map(async month => {
           try {
-            return await monthly.fetchMonthFares!(claim.origin, claim.destination, month, policy.tier);
+            return { month, res: await monthly.fetchMonthFares!(claim.origin, claim.destination, month, policy.tier) };
           } catch {
-            return providerFailure(channel.provider.id, this.now(), "NETWORK_ERROR");
+            return { month, res: providerFailure(channel.provider.id, this.now(), "NETWORK_ERROR") };
           }
         }),
       );
       const fares: NormalizedFare[] = [];
+      const replaceRanges: { departFrom: string; departTo: string }[] = [];
       let error: Extract<ProviderFetchResult<NormalizedFare>, { status: "PROVIDER_ERROR" }> | undefined;
-      for (const item of results) {
+      for (const { month, res: item } of results) {
         if (item.status === "OK") {
           for (const fare of item.fares) {
-            if (fare.departDate >= today) fares.push(fare);
+            if (fare.departDate >= from && fare.departDate <= to) fares.push(fare);
           }
+          replaceRanges.push(monthBounds(month, from, to));
+        } else if (item.status === "NO_RESULTS") {
+          replaceRanges.push(monthBounds(month, from, to));
         } else if (item.status === "PROVIDER_ERROR" && !error) {
           error = item;
         }
       }
       const scheduledFrom = this.now();
       const baseDelay = claim.activeAlerts > 0 ? 3600 : (this.options.monthlyCashTtlSeconds ?? 14400);
-      if (error && !fares.length) {
+      if (error && !replaceRanges.length) {
         const failures = ["NOT_CONFIGURED", "QUOTA_EXCEEDED", "RATE_LIMITED"].includes(error.errorCode)
           ? channel.failures
           : Math.min(32767, channel.failures + 1);
@@ -282,7 +325,7 @@ export class MonitoringWorker {
             providerId: error.providerId,
             status: "PROVIDER_ERROR",
             fetchedAt: error.fetchedAt,
-            nextDate: null,
+            nextDate: channel.date,
             nextRefreshAt: new Date(scheduledFrom.getTime() + delay * 1000).toISOString(),
             consecutiveFailures: failures,
             errorCode: error.errorCode,
@@ -295,13 +338,13 @@ export class MonitoringWorker {
       return {
         fares,
         invalidate: [],
-        replaceChannel: !error,
+        replaceRanges,
         snapshotTtlSeconds: Math.max(6 * 3600, delay + 7200),
         update: {
           providerId: channel.provider.id,
           status,
           fetchedAt: scheduledFrom.toISOString(),
-          nextDate: null,
+          nextDate,
           nextRefreshAt: new Date(scheduledFrom.getTime() + delay * 1000).toISOString(),
           consecutiveFailures: 0,
         },
