@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import type { Cabin, ExploreQuery, NormalizedAwardFare, NormalizedCashFare, NormalizedFare, ProviderFetchResult,
   ProviderQuery, ProviderStatus } from "../contracts";
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
 import type { ExploreAwardOptions } from "../providers/award/seatsAero";
 import { historyStats } from "../scheduler/history";
+import { offerFingerprint } from "./fingerprint";
 import type { ChannelUpdate, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
 
 /** Fonte de milhas com radar multi-rota (Seats.aero Cached Search). */
@@ -65,9 +65,7 @@ const civil = (date: Date) => date.toISOString().slice(0, 10);
 const addDays = (date: string, days: number) => civil(new Date(Date.parse(date + "T00:00:00Z") + days * DAY_MS));
 const routeKey = (origin: string, destination: string, cabin: Cabin) => `${origin}|${destination}|${cabin}`;
 const pairDateKey = (fare: NormalizedFare) => `${fare.origin}|${fare.destination}|${fare.cabin}|${fare.departDate}`;
-const fingerprint = (fare: NormalizedFare) => createHash("sha256")
-  .update(JSON.stringify([fare.providerId, fare.kind, fare.origin, fare.destination, fare.cabin, fare.departDate, fare.sourceKey]))
-  .digest("hex");
+const fingerprint = offerFingerprint;
 
 interface PendingRoute {
   input: RouteInput;

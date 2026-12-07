@@ -6,6 +6,7 @@ import { Assistant } from "./Assistant";
 import { DEFAULT_ASSISTANT_EXAMPLES } from "./assistantHelpers";
 import { brl, brl2 } from "./format";
 import { buildHomeBreakEvenView, HOME_BREAK_EVEN_EXAMPLE } from "./homeBreakEven";
+import { homeCopy } from "./homeCopy";
 import { previewMobileHomeQuery } from "./mobileHomePreview";
 import { QuickSearch } from "./QuickSearch";
 import { TelegramConnectSheet } from "./TelegramConnect";
@@ -39,7 +40,8 @@ const BREAK_EVEN = buildHomeBreakEvenView(HOME_BREAK_EVEN_EXAMPLE.defaultCpmBrl)
  * conta de milhas pronta + compra direta, Férias flexíveis, alertas no Telegram sem senha,
  * Explorar no mapa e Carteira local privada). Invisível no desktop (>= 769px).
  */
-export function MobileHomeShowcase() {
+export function MobileHomeShowcase({ awardLive = false }: { awardLive?: boolean }) {
+  const copy = homeCopy(awardLive);
   const [query, setQuery] = useState<string>(DEFAULT_ASSISTANT_EXAMPLES[0]);
   const [rememberedOrigin, setRememberedOrigin] = useState<string | null>(null);
   const [assistantSheetQuery, setAssistantSheetQuery] = useState<string | null>(null);
@@ -73,13 +75,13 @@ export function MobileHomeShowcase() {
         <div className="container">
           <p className="m-hs-kicker">
             <span className="m-hs-dot" aria-hidden="true" />
-            Passagens em dinheiro e em milhas
+            {copy.mobileKicker}
           </p>
           <h1 id="m-hs-title" className="m-hs-h1">
             Escreva a viagem como você <span className="m-hs-accent">falaria.</span>
           </h1>
           <p className="m-hs-lead">
-            Buscamos em dinheiro e em milhas, dizemos qual compensa mais e levamos você direto ao site da companhia.
+            {copy.mobileLead}
           </p>
 
           <form
@@ -298,7 +300,7 @@ export function MobileHomeShowcase() {
         <div className="container">
           <h2 id="m-hs-tg-title">Peça um alerta no chat. Sem senha, sem cadastro.</h2>
           <p className="m-hs-sub">
-            Nosso bot vigia tarifas e milhas em segundo plano e avisa no Telegram assim que bater seu teto.
+            {copy.mobileTelegramSub}
           </p>
 
           <div className="m-hs-card m-hs-chat">
@@ -312,10 +314,10 @@ export function MobileHomeShowcase() {
               </div>
             </div>
 
-            <div className="m-hs-bubble is-user">GRU pra Europa em executiva até 90k milhas</div>
+            <div className="m-hs-bubble is-user">{copy.mobileTelegramExample}</div>
             <div className="m-hs-bubble is-bot">
               <span className="m-hs-bubble-k">Confere se entendi:</span>
-              <strong>GRU → Europa · Executiva até 90 mil milhas</strong>
+              <strong>{copy.mobileTelegramSummary}</strong>
               <span className="m-hs-bubble-ok">Alerta ativado · use /alertas para gerenciar</span>
             </div>
 

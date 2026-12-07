@@ -174,7 +174,7 @@ it("uses monthly batch collection when cash provider supports fetchMonthFares an
         isSynthetic: false,
         observedAt: now().toISOString(),
         sourceKey: `tp-${month}-r${round}`,
-      }], 10, false);
+      }], 1, true);
     }
   }();
   const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "CNF", cabin: "economy" }], now());
@@ -197,6 +197,93 @@ it("uses monthly batch collection when cash provider supports fetchMonthFares an
   await worker.runOnce();
   const thirdSnapshots = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
   expect(thirdSnapshots.map(s => s.fare.sourceKey).sort()).toEqual(["tp-2026-12-r2", "tp-2027-01-r2"]);
+});
+
+it("preserves existing monthly offers when fetchMonthFares returns a partial page or incomplete NO_RESULTS (E2)", async () => {
+  let time = Date.parse("2026-12-07T12:00:00Z");
+  const now = () => new Date(time);
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  const { providerFailure } = await import("../providers/base");
+  let phase: "initial" | "partial_plus_error" | "incomplete_empty" = "initial";
+
+  const monthlyCash = new class extends BaseCashProvider {
+    readonly id = "travelpayouts";
+    readonly compliance = mock.cash.compliance;
+    async fetchFares(): Promise<never> { throw new Error("should use fetchMonthFares"); }
+    async fetchMonthFares(origin: string, destination: string, month: string) {
+      if (phase === "initial") {
+        const day = month === "2026-12" ? "2026-12-20" : "2027-01-15";
+        return providerSuccess(this.id, now(), [{
+          kind: "cash" as const,
+          providerId: this.id,
+          origin,
+          destination,
+          departDate: day,
+          cabin: "economy" as const,
+          operatingCarriers: ["LA"],
+          flightNumbers: ["LA100"],
+          stops: 0,
+          durationMin: 90,
+          price: { amount: 450, currency: "BRL" },
+          availability: "unconfirmed" as const,
+          isSynthetic: false,
+          observedAt: now().toISOString(),
+          sourceKey: `tp-${month}-old`,
+        }], 1, true);
+      }
+      if (phase === "partial_plus_error") {
+        if (month === "2027-01") return providerFailure(this.id, now(), "NETWORK_ERROR");
+        return providerSuccess(this.id, now(), [{
+          kind: "cash" as const,
+          providerId: this.id,
+          origin,
+          destination,
+          departDate: "2026-12-22",
+          cabin: "economy" as const,
+          operatingCarriers: ["G3"],
+          flightNumbers: ["G3200"],
+          stops: 0,
+          durationMin: 95,
+          price: { amount: 390, currency: "BRL" },
+          availability: "unconfirmed" as const,
+          isSynthetic: false,
+          observedAt: now().toISOString(),
+          sourceKey: "tp-2026-12-top30",
+        }], 1, false);
+      }
+      return providerSuccess<never>(this.id, now(), [], 1, false);
+    }
+  }();
+
+  const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "CNF", cabin: "economy" }], now());
+  const worker = new MonitoringWorker(repo, { cash: monthlyCash, award: mock.award }, { now, monthsPerRun: 2 });
+  await worker.runOnce();
+  expect((await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash").map(s => s.fare.sourceKey).sort())
+    .toEqual(["tp-2026-12-old", "tp-2027-01-old"]);
+
+  // Phase 2: Dec returns partial=true (capped at 30) and Jan errors -> old Dec offer is preserved, new Dec offer is added, status stays OK
+  phase = "partial_plus_error";
+  time += 5 * 3600_000;
+  await worker.runOnce();
+  const afterPartial = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
+  expect(afterPartial.map(s => s.fare.sourceKey).sort()).toEqual([
+    "tp-2026-12-old",
+    "tp-2026-12-top30",
+    "tp-2027-01-old",
+  ]);
+  expect((await repo.routeStates({}))[0].lastCashStatus).toBe("OK");
+
+  // Phase 3: incomplete NO_RESULTS (complete=false) also preserves cached offers
+  phase = "incomplete_empty";
+  time += 5 * 3600_000;
+  await worker.runOnce();
+  const afterIncompleteEmpty = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
+  expect(afterIncompleteEmpty.map(s => s.fare.sourceKey).sort()).toEqual([
+    "tp-2026-12-old",
+    "tp-2026-12-top30",
+    "tp-2027-01-old",
+  ]);
 });
 
 it("records one daily history point even when price stays unchanged and prunes stale data beyond retention windows", async () => {

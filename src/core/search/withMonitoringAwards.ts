@@ -46,11 +46,15 @@ export async function searchWithMonitoringAwards(
       capabilities ??= DEFAULT_INJECTED_CAPS;
     }
     const now = options.now ?? new Date();
-    const routes = await repo.routeStates({
-      origins: airportsFor(query.origin),
-      destinations: airportsFor(query.destination),
-      ...(query.cabin !== "any" ? { cabin: query.cabin } : {}),
-    });
+    const origins = airportsFor(query.origin);
+    const destinations = airportsFor(query.destination);
+    const cabinFilter = query.cabin !== "any" ? { cabin: query.cabin } : {};
+    const routeGroups = await Promise.all([
+      repo.routeStates({ origins, destinations, ...cabinFilter }),
+      ...(query.returnDate ? [repo.routeStates({ origins: destinations, destinations: origins, ...cabinFilter })] : []),
+    ]);
+    const uniqueRoutes = new Map(routeGroups.flat().map((r) => [r.id, r]));
+    const routes = [...uniqueRoutes.values()];
     if (!routes.length) return base;
     const [snapshotsByRoute, fx] = await Promise.all([
       Promise.all(routes.map((r) => repo.routeSnapshots(r.id))),

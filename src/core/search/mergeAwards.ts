@@ -4,7 +4,16 @@ import type { SnapshotRecord } from "../db/repository";
 import { LOYALTY_PROGRAMS } from "../partners/data";
 import { airlineName } from "../partners/partners";
 import type { Availability } from "../robots/types";
-import { airportsFor, mergeSameTrips, type FlightResult, type SearchResponse, type Trip, type TripLeg } from "./flights";
+import {
+  airportsFor,
+  buildTwoTicketTrips,
+  mergeSameTrips,
+  type FlightResult,
+  type LegResult,
+  type SearchResponse,
+  type Trip,
+  type TripLeg,
+} from "./flights";
 
 const RECENT_MS = 6 * 3_600_000;
 
@@ -38,61 +47,56 @@ function cashPriceToBrl(fare: NormalizedCashFare, fx: FxRates, now: Date): numbe
   return converted.amount == null ? null : round2(converted.amount);
 }
 
-/**
- * Integra snapshots reais (milhas e dinheiro) do MonitoringRuntime (PostgreSQL)
- * à resposta da busca consolidada (`/api/voos`), mantendo 100% de fidelidade: nunca mistura mocks,
- * nunca chuta câmbio sem PTAX e mantém consistência entre `/explorar` e `/busca`.
- */
-export function mergeMonitoringAwardsIntoSearch(
-  response: SearchResponse,
+interface LegMergeOutput {
+  addedOneWayResults: FlightResult[];
+  addedDirectTrips: Trip[];
+  latestCashObservedAt: string | null;
+  programUpdatedAt: Map<string, string>;
+}
+
+function convertSnapshotsForLeg(
+  leg: LegResult,
   snapshots: SnapshotRecord[],
+  validOrigins: Set<string>,
+  validDestinations: Set<string>,
+  targetDate: string,
+  matchReturnDate: string | null,
+  cabin: SearchResponse["query"]["cabin"],
   fx: FxRates,
   capabilities: ProviderCapabilities,
-  now = new Date(),
-): SearchResponse {
+  now: Date,
+): LegMergeOutput {
   const cashLive = capabilities.economyCashLive || capabilities.premiumCashLive;
-  if ((!capabilities.awardLive && !cashLive) || !snapshots.length || !response.legs.length) return response;
-
-  const ida = response.legs[0];
-  const validOrigins = new Set(airportsFor(response.query.origin));
-  const validDestinations = new Set(airportsFor(response.query.destination));
-
-  const matchingAwards = capabilities.awardLive
-    ? snapshots.filter((snap) => {
-        const f = snap.fare;
-        if (f.kind !== "award" || f.isSynthetic) return false;
-        if (!validOrigins.has(f.origin) || !validDestinations.has(f.destination)) return false;
-        if (f.departDate !== response.query.departDate) return false;
-        if (response.query.cabin !== "any" && f.cabin !== response.query.cabin) return false;
-        return f.miles > 0;
-      })
-    : [];
+  const existingKeys = new Set(leg.results.map((r) => r.key));
+  const addedOneWayResults: FlightResult[] = [];
+  const addedDirectTrips: Trip[] = [];
+  const programUpdatedAt = new Map<string, string>();
+  let latestCashObservedAt: string | null = null;
 
   const matchingCash = cashLive
     ? snapshots.filter((snap) => {
         const f = snap.fare;
         if (f.kind !== "cash" || f.isSynthetic) return false;
         if (!validOrigins.has(f.origin) || !validDestinations.has(f.destination)) return false;
-        if (f.departDate !== response.query.departDate) return false;
-        if (response.query.returnDate) {
-          if (f.returnDate !== response.query.returnDate) return false;
-        } else if (f.returnDate) {
-          return false;
+        if (f.departDate !== targetDate) return false;
+        if (f.returnDate) {
+          if (!matchReturnDate || f.returnDate !== matchReturnDate) return false;
         }
-        if (response.query.cabin !== "any" && f.cabin !== response.query.cabin) return false;
+        if (cabin !== "any" && f.cabin !== cabin) return false;
         return f.price.amount > 0;
       })
     : [];
 
-  if (!matchingAwards.length && !matchingCash.length) return response;
-
-  const existingKeys = new Set(ida.results.map((r) => r.key));
-  const addedResults: FlightResult[] = [];
-  const addedTrips: Trip[] = [];
-  const programUpdatedAt = new Map<string, string>();
-  const programCounts = new Map<string, number>();
-  let addedCashCount = 0;
-  let latestCashObservedAt: string | null = null;
+  const matchingAwards = capabilities.awardLive
+    ? snapshots.filter((snap) => {
+        const f = snap.fare;
+        if (f.kind !== "award" || f.isSynthetic) return false;
+        if (!validOrigins.has(f.origin) || !validDestinations.has(f.destination)) return false;
+        if (f.departDate !== targetDate) return false;
+        if (cabin !== "any" && f.cabin !== cabin) return false;
+        return f.miles > 0;
+      })
+    : [];
 
   for (const snap of matchingCash) {
     const f = snap.fare as NormalizedCashFare;
@@ -108,6 +112,7 @@ export function mergeMonitoringAwardsIntoSearch(
     const observedMs = Date.parse(f.observedAt);
     const recent = Number.isFinite(observedMs) && now.getTime() - observedMs <= RECENT_MS;
     const flightNumbers = f.flightNumbers.length ? f.flightNumbers.join("+") : null;
+    const opportunity = snap.scoring.dealScore.total >= 70;
 
     const resultRow: FlightResult = {
       key,
@@ -138,87 +143,87 @@ export function mergeMonitoringAwardsIntoSearch(
       deepLink: f.deepLink ?? null,
       observedAt: f.observedAt,
       recent,
-      opportunity: snap.scoring.dealScore.total >= 70,
-      leg: "ida",
+      opportunity,
+      leg: leg.leg,
       carrierName,
       programName: null,
       brl: { amount: brlAmount, fx: null },
       taxesBrl: null,
       valuePerThousand: null,
     };
-    addedResults.push(resultRow);
 
-    const outLeg: TripLeg = {
-      origin: f.origin,
-      destination: f.destination,
-      date: f.departDate,
-      departAt: f.departAt ?? null,
-      arriveAt: f.arriveAt ?? null,
-      durationMin: f.durationMin ?? null,
-      stops: f.stops ?? null,
-      carrier,
-      carrierName,
-      flightNumbers,
-      cabin: f.cabin,
-    };
-    const backLeg: TripLeg | null = f.returnDate
-      ? {
-          origin: f.destination,
-          destination: f.origin,
-          date: f.returnDate,
-          departAt: null,
-          arriveAt: null,
-          durationMin: null,
-          stops: null,
-          carrier,
-          carrierName,
-          flightNumbers: null,
-          cabin: f.cabin,
-        }
-      : null;
-
-    addedTrips.push({
-      id: key,
-      kind: "cash",
-      ticket: backLeg ? "ida_e_volta" : "so_ida",
-      out: outLeg,
-      back: backLeg,
-      totalBrl: brlAmount,
-      totalMiles: null,
-      taxesBrl: null,
-      totalDurationMin: f.durationMin ?? null,
-      program: null,
-      programName: null,
-      availability,
-      observedAt: f.observedAt,
-      recent,
-      opportunity: resultRow.opportunity,
-      offers: [
-        {
-          key,
-          sourceId: f.providerId,
-          seller: null,
-          url: f.deepLink ?? null,
-          brl: brlAmount,
-          fx: null,
-          cashAmount: f.price.amount,
-          cashCurrency: f.price.currency,
-          miles: null,
-          taxesBrl: null,
-          observedAt: f.observedAt,
-        },
-      ],
-      alsoFrom: [],
-    });
-
-    addedCashCount++;
     if (!latestCashObservedAt || f.observedAt > latestCashObservedAt) latestCashObservedAt = f.observedAt;
+
+    if (f.returnDate) {
+      const outLeg: TripLeg = {
+        origin: f.origin,
+        destination: f.destination,
+        date: f.departDate,
+        departAt: f.departAt ?? null,
+        arriveAt: f.arriveAt ?? null,
+        durationMin: f.durationMin ?? null,
+        stops: f.stops ?? null,
+        carrier,
+        carrierName,
+        flightNumbers,
+        cabin: f.cabin,
+      };
+      const backLeg: TripLeg = {
+        origin: f.destination,
+        destination: f.origin,
+        date: f.returnDate,
+        departAt: null,
+        arriveAt: null,
+        durationMin: null,
+        stops: null,
+        carrier,
+        carrierName,
+        flightNumbers: null,
+        cabin: f.cabin,
+      };
+      addedDirectTrips.push({
+        id: key,
+        kind: "cash",
+        ticket: "ida_e_volta",
+        out: outLeg,
+        back: backLeg,
+        totalBrl: brlAmount,
+        totalMiles: null,
+        taxesBrl: null,
+        totalDurationMin: f.durationMin ?? null,
+        program: null,
+        programName: null,
+        availability,
+        observedAt: f.observedAt,
+        recent,
+        opportunity,
+        offers: [
+          {
+            key,
+            sourceId: f.providerId,
+            seller: null,
+            url: f.deepLink ?? null,
+            brl: brlAmount,
+            fx: null,
+            cashAmount: f.price.amount,
+            cashCurrency: f.price.currency,
+            miles: null,
+            taxesBrl: null,
+            observedAt: f.observedAt,
+          },
+        ],
+        alsoFrom: [],
+      });
+    } else {
+      addedOneWayResults.push(resultRow);
+    }
   }
 
-  const cheapestCash = [...ida.results, ...addedResults]
-    .filter((r) => r.kind === "cash" && r.brl !== null)
-    .map((r) => r.brl!.amount)
-    .sort((a, b) => a - b)[0] ?? null;
+  const cheapestCash =
+    [...leg.results, ...addedOneWayResults]
+      .filter((r) => r.kind === "cash" && r.brl !== null)
+      .map((r) => r.brl!.amount)
+      .sort((a, b) => a - b)[0] ?? null;
 
   for (const snap of matchingAwards) {
     const f = snap.fare as NormalizedAwardFare;
@@ -269,82 +274,178 @@ export function mergeMonitoringAwardsIntoSearch(
       observedAt: f.observedAt,
       recent,
       opportunity: snap.scoring.dealScore.total >= 70,
-      leg: "ida",
+      leg: leg.leg,
       carrierName,
       programName: pName,
       brl: null,
       taxesBrl,
       valuePerThousand,
     };
-    addedResults.push(resultRow);
-
-    const outLeg: TripLeg = {
-      origin: f.origin,
-      destination: f.destination,
-      date: f.departDate,
-      departAt: null,
-      arriveAt: null,
-      durationMin: f.durationMin ?? null,
-      stops: f.stops ?? null,
-      carrier,
-      carrierName,
-      flightNumbers: resultRow.flightNumbers,
-      cabin: f.cabin,
-    };
-
-    if (!response.query.returnDate) {
-      addedTrips.push({
-        id: key,
-        kind: "award",
-        ticket: "so_ida",
-        out: outLeg,
-        back: null,
-        totalBrl: null,
-        totalMiles: f.miles,
-        taxesBrl,
-        totalDurationMin: f.durationMin ?? null,
-        program: f.program,
-        programName: pName,
-        availability,
-        observedAt: f.observedAt,
-        recent,
-        opportunity: resultRow.opportunity,
-        offers: [
-          {
-            key,
-            sourceId: f.providerId,
-            seller: null,
-            url: deepLink,
-            brl: null,
-            fx: null,
-            cashAmount: null,
-            cashCurrency: null,
-            miles: f.miles,
-            taxesBrl,
-            observedAt: f.observedAt,
-          },
-        ],
-        alsoFrom: [],
-      });
-    }
+    addedOneWayResults.push(resultRow);
 
     const modId = PROGRAM_ALIAS_TO_MODALITY[f.program] ?? f.program;
-    programCounts.set(modId, (programCounts.get(modId) ?? 0) + 1);
     const prevTs = programUpdatedAt.get(modId);
     if (!prevTs || f.observedAt > prevTs) programUpdatedAt.set(modId, f.observedAt);
   }
 
+  return { addedOneWayResults, addedDirectTrips, latestCashObservedAt, programUpdatedAt };
+}
+
+function oneWayTripFromResult(f: FlightResult): Trip {
+  return {
+    id: f.key,
+    kind: f.kind,
+    ticket: "so_ida",
+    out: {
+      origin: f.origin,
+      destination: f.destination,
+      date: f.departDate,
+      departAt: f.departAt,
+      arriveAt: f.arriveAt,
+      durationMin: f.durationMin,
+      stops: f.stops,
+      carrier: f.carrier,
+      carrierName: f.carrierName,
+      flightNumbers: f.flightNumbers,
+      cabin: f.cabin,
+    },
+    back: null,
+    totalBrl: f.kind === "cash" ? (f.brl?.amount ?? null) : null,
+    totalMiles: f.miles,
+    taxesBrl: f.taxesBrl,
+    totalDurationMin: f.durationMin,
+    program: f.program,
+    programName: f.programName,
+    availability: f.availability,
+    observedAt: f.observedAt,
+    recent: f.recent,
+    opportunity: f.opportunity,
+    offers: [
+      {
+        key: f.key,
+        sourceId: f.sourceId,
+        seller: f.seller,
+        url: f.deepLink,
+        brl: f.brl?.amount ?? null,
+        fx: f.brl?.fx ?? null,
+        cashAmount: f.cashAmount,
+        cashCurrency: f.cashCurrency,
+        miles: f.miles,
+        taxesBrl: f.taxesBrl,
+        observedAt: f.observedAt,
+      },
+    ],
+    alsoFrom: [],
+  };
+}
+
+/**
+ * Integra snapshots reais (milhas e dinheiro) do MonitoringRuntime (PostgreSQL)
+ * à resposta da busca consolidada (`/api/voos`), mantendo 100% de fidelidade: nunca mistura mocks,
+ * nunca chuta câmbio sem PTAX e combina ida + volta em dois bilhetes quando ambos os trechos existem.
+ */
+export function mergeMonitoringAwardsIntoSearch(
+  response: SearchResponse,
+  snapshots: SnapshotRecord[],
+  fx: FxRates,
+  capabilities: ProviderCapabilities,
+  now = new Date(),
+): SearchResponse {
+  const cashLive = capabilities.economyCashLive || capabilities.premiumCashLive;
+  if ((!capabilities.awardLive && !cashLive) || !snapshots.length || !response.legs.length) return response;
+
+  const ida = response.legs[0];
+  const volta = response.query.returnDate ? response.legs[1] ?? null : null;
+  const validOrigins = new Set(airportsFor(response.query.origin));
+  const validDestinations = new Set(airportsFor(response.query.destination));
+
+  const idaMerged = convertSnapshotsForLeg(
+    ida,
+    snapshots,
+    validOrigins,
+    validDestinations,
+    response.query.departDate,
+    response.query.returnDate,
+    response.query.cabin,
+    fx,
+    capabilities,
+    now,
+  );
+
+  const voltaMerged =
+    volta && response.query.returnDate
+      ? convertSnapshotsForLeg(
+          volta,
+          snapshots,
+          validDestinations,
+          validOrigins,
+          response.query.returnDate,
+          null,
+          response.query.cabin,
+          fx,
+          capabilities,
+          now,
+        )
+      : null;
+
+  const hasAnyAdded =
+    idaMerged.addedOneWayResults.length > 0 ||
+    idaMerged.addedDirectTrips.length > 0 ||
+    (voltaMerged?.addedOneWayResults.length ?? 0) > 0;
+  if (!hasAnyAdded) return response;
+
+  const nextIda: LegResult = { ...ida, results: [...ida.results, ...idaMerged.addedOneWayResults] };
+  const nextVolta: LegResult | null = volta
+    ? { ...volta, results: [...volta.results, ...(voltaMerged?.addedOneWayResults ?? [])] }
+    : null;
+  const nextLegs = response.legs.map((leg, idx) => (idx === 0 ? nextIda : idx === 1 && nextVolta ? nextVolta : leg));
+
+  let addedTrips: Trip[];
+  if (response.query.returnDate && nextVolta) {
+    addedTrips = [
+      ...idaMerged.addedDirectTrips,
+      ...buildTwoTicketTrips(nextIda.results, nextVolta.results),
+    ];
+  } else {
+    addedTrips = idaMerged.addedOneWayResults.map(oneWayTripFromResult);
+  }
+
+  const existingTripIds = new Set(response.trips.map((t) => t.id));
+  const nextTrips = mergeSameTrips([
+    ...response.trips,
+    ...addedTrips.filter((t) => !existingTripIds.has(t.id)),
+  ]);
+
+  const cashTripCount = nextTrips.filter((t) => t.kind === "cash").length;
+  const latestCashObservedAt = [idaMerged.latestCashObservedAt, voltaMerged?.latestCashObservedAt ?? null]
+    .filter((v): v is string => Boolean(v))
+    .sort()
+    .at(-1) ?? null;
+
+  const awardProgramTripCounts = new Map<string, number>();
+  for (const trip of nextTrips) {
+    if (trip.kind !== "award" || !trip.program) continue;
+    const modId = PROGRAM_ALIAS_TO_MODALITY[trip.program] ?? trip.program;
+    awardProgramTripCounts.set(modId, (awardProgramTripCounts.get(modId) ?? 0) + 1);
+  }
+
+  const programUpdatedAt = new Map<string, string>(idaMerged.programUpdatedAt);
+  for (const [modId, ts] of voltaMerged?.programUpdatedAt ?? []) {
+    const prev = programUpdatedAt.get(modId);
+    if (!prev || ts > prev) programUpdatedAt.set(modId, ts);
+  }
+
   const modalities = response.modalities.map((m) => {
-    if (m.kind === "cash" && addedCashCount > 0 && m.status !== "com_resultados") {
+    if (m.kind === "cash" && cashTripCount > 0 && m.status !== "com_resultados") {
       return {
         ...m,
         status: "com_resultados" as const,
-        detail: `${addedCashCount} ${addedCashCount === 1 ? "tarifa encontrada" : "tarifas encontradas"}`,
+        detail: `${cashTripCount} ${cashTripCount === 1 ? "tarifa encontrada" : "tarifas encontradas"}`,
         updatedAt: latestCashObservedAt ?? m.updatedAt,
       };
     }
     if (m.kind !== "award") return m;
-    const count = programCounts.get(m.id);
+    const count = awardProgramTripCounts.get(m.id);
     if (!count) return m;
     return {
       ...m,
@@ -354,14 +455,10 @@ export function mergeMonitoringAwardsIntoSearch(
     };
   });
 
-  const nextLegs = response.legs.map((leg, idx) =>
-    idx === 0 ? { ...leg, results: [...leg.results, ...addedResults] } : leg,
-  );
-
   return {
     ...response,
     legs: nextLegs,
-    trips: mergeSameTrips([...response.trips, ...addedTrips]),
+    trips: nextTrips,
     modalities,
   };
 }

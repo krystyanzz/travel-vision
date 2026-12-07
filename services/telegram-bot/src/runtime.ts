@@ -11,7 +11,7 @@ import { httpsUrl } from "./messages";
 
 async function initialize() {
   const env = process.env;
-  const { repo, synthetic, wake, subscribeSnapshots } = await monitoringRuntime();
+  const { repo, synthetic, wake, subscribeSnapshots, capabilities } = await monitoringRuntime();
   const memoryRepo = isMemoryBotRepository(repo) ? repo : null;
   const store = env.DATABASE_URL ? new PostgresBotStore(env)
     : memoryRepo ? new MemoryBotStore(memoryRepo) : null;
@@ -29,8 +29,8 @@ async function initialize() {
       retries.unref();
     }
   }
-  const handle = client && token ? createBot({ client, repo, store, secret: env.TELEGRAM_CALLBACK_SECRET?.trim() || createHmac("sha256", token).update("travel-vision:telegram-callback").digest("hex"), wake, appBase: explorePage(env),
-    explore: origin => exploreCached(repo, synthetic, { origins: [origin], mode: "both", limit: 5 }),
+  const handle = client && token ? createBot({ client, repo, store, secret: env.TELEGRAM_CALLBACK_SECRET?.trim() || createHmac("sha256", token).update("travel-vision:telegram-callback").digest("hex"), wake, appBase: explorePage(env), capabilities,
+    explore: origin => exploreCached(repo, synthetic, { origins: [origin], mode: "both", limit: 5 }, new Date(), false, capabilities),
   }) : null;
   return { client, handle, store, async close() {
     clearInterval(retries);

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { offerFingerprint } from "../db/fingerprint";
 import type { FareKind, FxRates, NormalizedCashFare, NormalizedFare, ProviderFetchResult, ProviderQuery } from "../contracts";
 import { DAY_MS, DealScoringEngine, convertToBrl, equivalentCash, round2 } from "../cpm/engine";
 import type { ChannelUpdate, HistorySample, MonitoringRepository, RefreshCommit, RouteClaim, SnapshotRecord, SnapshotWrite } from "../db/repository";
@@ -59,10 +60,7 @@ function monthBounds(month: string, from: string, to: string): { departFrom: str
 }
 
 const civil = (time: number) => new Date(time).toISOString().slice(0, 10);
-const offerKey = (fare: NormalizedFare) => createHash("sha256").update(JSON.stringify([
-  fare.providerId, fare.kind, fare.isSynthetic, fare.origin, fare.destination, fare.cabin, fare.departDate, fare.returnDate ?? "",
-  fare.kind === "award" ? fare.program : "", fare.sourceKey,
-])).digest("hex");
+const offerKey = offerFingerprint;
 
 function valueOrThrow<T>(result: PromiseSettledResult<T>): T {
   if (result.status === "rejected") throw result.reason;
@@ -307,22 +305,25 @@ export class MonitoringWorker {
       );
       const fares: NormalizedFare[] = [];
       const replaceRanges: { departFrom: string; departTo: string }[] = [];
+      let succeededMonths = 0;
       let error: Extract<ProviderFetchResult<NormalizedFare>, { status: "PROVIDER_ERROR" }> | undefined;
       for (const { month, res: item } of results) {
         if (item.status === "OK") {
+          succeededMonths++;
           for (const fare of item.fares) {
             if (fare.departDate >= from && fare.departDate <= to) fares.push(fare);
           }
-          replaceRanges.push(monthBounds(month, from, to));
+          if (!item.partial) replaceRanges.push(monthBounds(month, from, to));
         } else if (item.status === "NO_RESULTS") {
-          replaceRanges.push(monthBounds(month, from, to));
+          succeededMonths++;
+          if (item.complete) replaceRanges.push(monthBounds(month, from, to));
         } else if (item.status === "PROVIDER_ERROR" && !error) {
           error = item;
         }
       }
       const scheduledFrom = this.now();
       const baseDelay = claim.activeAlerts > 0 ? 3600 : (this.options.monthlyCashTtlSeconds ?? 14400);
-      if (error && !replaceRanges.length) {
+      if (error && !succeededMonths) {
         const failures = ["NOT_CONFIGURED", "QUOTA_EXCEEDED", "RATE_LIMITED"].includes(error.errorCode)
           ? channel.failures
           : Math.min(32767, channel.failures + 1);

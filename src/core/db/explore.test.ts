@@ -56,6 +56,77 @@ describe("exploreCached & curated LIVE_CASH_ROUTES (Sprint B1)", () => {
     expect(response.cache.nextRefreshAt).toBe(new Date(now.getTime() + 4 * 3600_000).toISOString());
   });
 
+  it("does not poison global /api/explore status when 1 isolated route fails while others are OK (A1)", async () => {
+    const now = new Date("2026-12-07T12:00:00Z");
+    const repo = new MemoryMonitoringRepository();
+    const routes = await repo.ensureRoutes(
+      [
+        { origin: "GRU", destination: "REC", cabin: "economy" },
+        { origin: "GRU", destination: "SSA", cabin: "economy" },
+        { origin: "GRU", destination: "MIA", cabin: "economy" },
+      ],
+      now,
+    );
+    const claims = await repo.claimRoutes(routes.map(r => r.id), "test-worker", now);
+    const nextAt = new Date(now.getTime() + 4 * 3600_000).toISOString();
+
+    for (const [idx, claim] of claims.entries()) {
+      await repo.finish(claim, {
+        snapshots: [],
+        invalidate: [],
+        updates: {
+          cash: idx < 2
+            ? {
+                providerId: "travelpayouts",
+                status: "OK",
+                fetchedAt: now.toISOString(),
+                nextRefreshAt: nextAt,
+                nextDate: null,
+                consecutiveFailures: 0,
+              }
+            : {
+                providerId: "travelpayouts",
+                status: "PROVIDER_ERROR",
+                errorCode: "UPSTREAM_5XX",
+                fetchedAt: now.toISOString(),
+                nextRefreshAt: nextAt,
+                nextDate: null,
+                consecutiveFailures: 1,
+              },
+        },
+      }, now);
+    }
+
+    const globalRes = await exploreCached(repo, false, { mode: "cash", limit: 20 }, now, false, LIVE_CASH_ONLY_CAPS);
+    expect(globalRes.cache.providerStatus).toBe("OK");
+    expect(globalRes.cache.status).toBe("fresh");
+    expect(globalRes.cache.errorMessage).toBeUndefined();
+
+    // Scoped directly to the failing route still surfaces PROVIDER_ERROR honestly
+    const scopedRes = await exploreCached(
+      repo,
+      false,
+      { mode: "cash", origins: ["GRU"], destinations: ["MIA"], limit: 20 },
+      now,
+      false,
+      LIVE_CASH_ONLY_CAPS,
+    );
+    expect(scopedRes.cache.providerStatus).toBe("PROVIDER_ERROR");
+    expect(scopedRes.cache.status).toBe("miss");
+    expect(scopedRes.cache.errorMessage).toBe("Fonte temporariamente indisponível.");
+
+    // When >=50% of queried routes fail (1 OK + 1 PROVIDER_ERROR), surface PROVIDER_ERROR
+    const halfFailing = await exploreCached(
+      repo,
+      false,
+      { mode: "cash", origins: ["GRU"], destinations: ["REC", "MIA"], limit: 20 },
+      now,
+      false,
+      LIVE_CASH_ONLY_CAPS,
+    );
+    expect(halfFailing.cache.providerStatus).toBe("PROVIDER_ERROR");
+  });
+
   it("curates ~30 Brazilian strategic corridors across GRU, GIG, BSB, CNF and REC without duplicates", () => {
     expect(LIVE_CASH_ROUTES.length).toBeGreaterThanOrEqual(28);
     expect(LIVE_CASH_ROUTES.length).toBeLessThanOrEqual(35);

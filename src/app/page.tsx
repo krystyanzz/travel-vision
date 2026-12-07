@@ -2,11 +2,22 @@ import Link from "next/link";
 import { HomeMotion } from "@/components/HomeMotion";
 import { HeroAircraft } from "@/components/HeroAircraft";
 import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
+import { homeCopy } from "@/components/homeCopy";
 import { HomeSearchSwitcher } from "@/components/HomeSearchSwitcher";
 import { MobileHomeShowcase } from "@/components/MobileHomeShowcase";
 import { TodayDeals } from "@/components/TodayDeals";
 import { metroOriginsFrom } from "@/components/exploreState";
 import { METRO_AREAS } from "@/core/airportsDb";
+import { createProviders, describeProviderCapabilities, providerMode } from "@/core/providers/registry";
+
+function resolveHomeAwardLive(): boolean {
+  try {
+    const mode = providerMode(process.env);
+    return describeProviderCapabilities(createProviders(process.env), mode).awardLive;
+  } catch {
+    return false;
+  }
+}
 
 // Montado no servidor: o navegador recebe só "SAO → GRU" etc., não a base de aeroportos.
 const METRO_ORIGINS = metroOriginsFrom(METRO_AREAS);
@@ -72,9 +83,11 @@ function ToolIcon({ id }: { id: (typeof DESKTOP_TOOLS)[number]["id"] }) {
 }
 
 export default function Home() {
+  const awardLive = resolveHomeAwardLive();
+  const copy = homeCopy(awardLive);
   return (
     <>
-      <MobileHomeShowcase />
+      <MobileHomeShowcase awardLive={awardLive} />
 
       <div className="d-home-page">
       <section className="hero" aria-labelledby="hero-title">
@@ -85,7 +98,7 @@ export default function Home() {
             <h1 id="hero-title">
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>
-            <p className="lead">Compare tarifas reais e saiba exatamente quando vale usar milhas ou dinheiro.</p>
+            <p className="lead">{copy.desktopLead}</p>
             <HomeSearchSwitcher />
           </div>
         </div>

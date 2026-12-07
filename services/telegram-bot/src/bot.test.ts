@@ -175,3 +175,66 @@ it("aceita o exemplo principal do pop-up com origem, regiao, executiva e teto de
   expect(draft?.maxMiles).toBe(90_000);
   expect(draft?.mode).toBe("award");
 });
+
+it("avisa cobertura real em modo live sem fonte de milhas/premium e não sugere teto em milhas (E3)", async () => {
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ ok: true, result: {} }));
+  const client = new TelegramClient("test", fetcher);
+  const send = vi.spyOn(client, "sendMessage");
+  const edit = vi.spyOn(client, "editMessageText");
+  await store.accept(owner, String(chat.id), now);
+
+  const liveCashOnly = {
+    mode: "live" as const,
+    awardLive: false,
+    premiumCashLive: false,
+    economyCashLive: true,
+    activeAwardProvider: null,
+    activeCashProviders: ["travelpayouts"],
+  };
+  const { parseAlert } = await import("./parser");
+  const parse: typeof parseAlert = (text, date) => parseAlert(text, date, { PROVIDER_MODE: "mock" });
+  const handle = createBot({
+    client,
+    repo,
+    store,
+    explore: vi.fn(),
+    parse,
+    secret: "test",
+    now: () => now,
+    wake: () => {},
+    capabilities: liveCashOnly,
+  });
+
+  // 1. /start já vinculado não sugere exemplo enganoso de milhas
+  await handle(message("/start"));
+  const startText = send.mock.lastCall?.[0].text ?? "";
+  expect(startText).not.toContain("milhas");
+  expect(startText).toContain("R$");
+
+  // 2. Pedido de milhas/executiva mostra aviso honesto na revisão, na confirmação e em /alertas
+  await handle(message("GRU pra LIS em executiva até 90k milhas em março de 2027"));
+  const reviewText = send.mock.lastCall?.[0].text ?? "";
+  expect(reviewText).toContain("Aviso:");
+  expect(reviewText).toContain("Econômica");
+  const activateBtn = send.mock.lastCall?.[0].reply_markup?.inline_keyboard[0]?.[0];
+  if (!activateBtn || !("callback_data" in activateBtn)) throw new Error("Botão ativar ausente");
+
+  await handle(callback(activateBtn.callback_data));
+  const activatedText = edit.mock.lastCall?.[0].text ?? "";
+  expect(activatedText).toContain("Aviso:");
+  expect(activatedText).not.toMatch(/^Alerta ativado\./);
+
+  await handle(message("/alertas"));
+  expect(send.mock.lastCall?.[0].text).toContain("sem fonte ativa");
+
+  // 3. Pedido em dinheiro econômica (coberto pelo monitoramento programado) ativa sem aviso
+  await handle(message("de GRU para LIS em março de 2027 até 2800 reais"));
+  const cashReview = send.mock.lastCall?.[0].text ?? "";
+  expect(cashReview).not.toContain("Aviso:");
+  const cashActivate = send.mock.lastCall?.[0].reply_markup?.inline_keyboard[0]?.[0];
+  if (!cashActivate || !("callback_data" in cashActivate)) throw new Error("Botão ativar ausente");
+  await handle(callback(cashActivate.callback_data));
+  expect(edit.mock.lastCall?.[0].text).toBe("Alerta ativado. Use /alertas para gerenciar suas regras.");
+});

@@ -1,6 +1,7 @@
 import { exploreQuerySchema, type ErrorResponse, type ExploreQuery, type ExploreResponse,
   type ProviderCapabilities } from "../../../core/contracts";
 import { exploreCached } from "../../../core/db/explore";
+import type { MonitoringRepository } from "../../../core/db/repository";
 import { monitoringRuntime, MonitoringUnavailable } from "../../../core/db/runtime";
 import { checkRateLimitAsync, clientIpFromRequest } from "../../../core/http/rateLimit";
 
@@ -32,9 +33,35 @@ export function needsLiveSearch(query: ExploreQuery, response: ExploreResponse, 
   return wantsAward || wantsPremiumCash || wantsEconomy;
 }
 
+/**
+ * Quando `/api/deals` aplica o corte padrão (`minDealScore=70`) sem histórico P50 acumulado
+ * (fase bootstrap em dinheiro), evita devolver lista vazia fazendo fallback transparente para
+ * as melhores ofertas disponíveis no ranking — preservando filtros explícitos do chamador.
+ */
+export async function exploreWithDefaultDealFallback(
+  repo: MonitoringRepository,
+  synthetic: boolean,
+  filters: ExploreQuery,
+  now: Date,
+  trackDemand: boolean,
+  capabilities: ProviderCapabilities,
+  usedDefaultMinimum: boolean,
+): Promise<ExploreResponse> {
+  const response = await exploreCached(repo, synthetic, filters, now, trackDemand, capabilities);
+  if (usedDefaultMinimum && !filters.cursor && filters.minDealScore !== undefined && response.items.length === 0) {
+    const fallback = await exploreCached(repo, synthetic, { ...filters, minDealScore: undefined }, now, false, capabilities);
+    return {
+      ...fallback,
+      pagination: { ...fallback.pagination, hasMore: false, nextCursor: null },
+    };
+  }
+  return response;
+}
+
 export async function respondExplore(request: Request, defaultMinimum?: number) {
   const raw = Object.fromEntries(new URL(request.url).searchParams);
-  if (raw.minDealScore === undefined && defaultMinimum !== undefined) raw.minDealScore = String(defaultMinimum);
+  const usedDefaultMinimum = raw.minDealScore === undefined && defaultMinimum !== undefined;
+  if (usedDefaultMinimum) raw.minDealScore = String(defaultMinimum);
   const query = exploreQuerySchema.safeParse(raw);
   if (!query.success) return failure("VALIDATION_ERROR", "Confira os filtros da busca.", 400);
   try {
@@ -42,12 +69,16 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
     const now = new Date();
     const filters = query.data;
     const trackDemand = filters.cursor ? false : await canTrackDemand(request, now);
-    let response = await exploreCached(repo, synthetic, filters, now, trackDemand, capabilities);
+    let response = await exploreWithDefaultDealFallback(
+      repo, synthetic, filters, now, trackDemand, capabilities, usedDefaultMinimum,
+    );
     if (!synthetic && !filters.cursor && trackDemand && needsLiveSearch(filters, response, capabilities)) {
       await ensureLiveSearch(filters.origins, filters.destinations, {
         cabin: filters.cabin, mode: filters.mode, departFrom: filters.departFrom, departTo: filters.departTo,
       });
-      response = await exploreCached(repo, synthetic, filters, new Date(), false, capabilities);
+      response = await exploreWithDefaultDealFallback(
+        repo, synthetic, filters, new Date(), false, capabilities, usedDefaultMinimum,
+      );
     }
     if (response.cache.refreshQueued) wake();
     return Response.json(response, { headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=120" } });

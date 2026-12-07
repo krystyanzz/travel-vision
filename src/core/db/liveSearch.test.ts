@@ -160,4 +160,49 @@ describe("LiveSearchCoordinator (miles-first hybrid on-demand)", () => {
     expect(report).toEqual({ awardCalls: 0, premiumCashCalls: 0, economyCashCalls: 0, snapshots: 0 });
     expect(await repo.routeStates({})).toEqual([]);
   });
+
+  it("generates the exact same offer_fingerprint as MonitoringWorker so identical fares never duplicate (E6)", async () => {
+    const { BaseCashProvider } = await import("../providers/base");
+    const { MockFlightProvider } = await import("../providers/mock/mockFlightProvider");
+    const { MonitoringWorker } = await import("../scheduler/worker");
+
+    let t = Date.parse("2027-01-10T12:00:00Z");
+    const clock = () => new Date(t);
+    const repo = new MemoryMonitoringRepository();
+    const fare = cashFare({
+      providerId: "travelpayouts",
+      cabin: "economy",
+      origin: "GRU",
+      destination: "LIS",
+      departDate: "2027-01-15",
+      price: { amount: 2100, currency: "BRL" },
+      sourceKey: "tp-shared-1",
+      observedAt: clock().toISOString(),
+    });
+
+    const live = new LiveSearchCoordinator({
+      repo,
+      economyCash: {
+        id: "travelpayouts",
+        fetchExploreFares: async () => providerSuccess("travelpayouts", clock(), [fare], 1),
+      },
+      now: clock,
+    });
+    await live.search(["GRU"], ["LIS"], { cabin: "economy", mode: "cash" });
+
+    // Advance past cash refresh cooldown so MonitoringWorker actually collects the exact same fare
+    t += 7 * 3_600_000;
+    const mock = new MockFlightProvider({}, clock);
+    const workerCash = new class extends BaseCashProvider {
+      readonly id = "travelpayouts";
+      readonly compliance = mock.cash.compliance;
+      async fetchFares() { return providerSuccess(this.id, clock(), [fare], 1); }
+    }();
+    const [route] = await repo.routeStates({ origins: ["GRU"], destinations: ["LIS"], cabin: "economy" });
+    const count = await new MonitoringWorker(repo, { cash: workerCash, award: mock.award }, { now: clock, horizonDays: 1 }).runOnce();
+    expect(count).toBeGreaterThan(0);
+
+    const cashSnapshots = (await repo.routeSnapshots(route.id)).filter(s => s.fare.kind === "cash");
+    expect(cashSnapshots).toHaveLength(1);
+  });
 });

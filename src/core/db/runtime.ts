@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { NormalizedCashFare, ProviderCapabilities } from "../contracts";
 import { DealScoringEngine } from "../cpm/engine";
 import { fetchPtax } from "../providers/fx/bcbPtax";
@@ -10,6 +9,7 @@ import { createProviders, describeProviderCapabilities, isUsableAwardProvider, p
 import { MonitoringWorker } from "../scheduler/worker";
 import { historyStats } from "../scheduler/history";
 import { LiveSearchCoordinator, type AwardExplorer, type LiveSearchOptions } from "./liveSearch";
+import { offerFingerprint } from "./fingerprint";
 import { MemoryMonitoringRepository } from "./memoryRepo";
 import { createPostgresRepository } from "./postgresRepo";
 import type { HistorySample, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
@@ -73,10 +73,7 @@ function nextMonths(now: Date, count: number): string[] {
   return months;
 }
 
-const cashFingerprint = (fare: NormalizedCashFare) =>
-  createHash("sha256")
-    .update(JSON.stringify([fare.providerId, fare.kind, fare.origin, fare.destination, fare.cabin, fare.departDate, fare.sourceKey]))
-    .digest("hex");
+const cashFingerprint = offerFingerprint;
 
 async function syncTravelpayoutsLiveCache(
   repo: MonitoringRepository,

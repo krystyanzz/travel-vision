@@ -260,7 +260,7 @@ function roundTripFare(f: FlightResult): Trip {
 
 /** Quantas opções de cada trecho entram nas combinações de dois bilhetes. */
 const COMBINE_TOP = 12;
-const MAX_TRIPS = 80;
+export const MAX_TRIPS = 80;
 
 /** Impede combinar dois bilhetes quando a volta sai antes da chegada da ida (ou sem margem de troca). */
 function canPairTwoTickets(out: FlightResult, back: FlightResult): boolean {
@@ -273,22 +273,32 @@ function canPairTwoTickets(out: FlightResult, back: FlightResult): boolean {
   return departMs - arriveMs >= minGapMin * 60_000;
 }
 
-function buildTrips(ida: ReturnType<typeof searchLeg>, volta: ReturnType<typeof searchLeg> | null, returnDate: string | null): Trip[] {
-  if (!volta || !returnDate) return mergeSameTrips(ida.results.map(single)).slice(0, MAX_TRIPS);
-  const trips: Trip[] = ida.roundTrips.filter((f) => f.departDate === ida.date && f.returnDate === returnDate).map(roundTripFare);
-  const best = (list: FlightResult[]) =>
-    [...list].sort((x, y) => (x.brl?.amount ?? x.miles ?? Infinity) - (y.brl?.amount ?? y.miles ?? Infinity)).slice(0, COMBINE_TOP);
-  const outs = best(ida.results);
-  const backs = best(volta.results);
-  for (const a of outs) {
-    for (const b of backs) {
-      // dinheiro com dinheiro; milhas só com o mesmo programa
-      if (a.kind !== b.kind || (a.kind === "award" && a.program !== b.program)) continue;
-      if (!canPairTwoTickets(a, b)) continue;
-      trips.push(pair(a, b));
+/** Combina resultados só de ida de cada trecho em viagens de dois bilhetes respeitando janela mínima de troca. */
+export function buildTwoTicketTrips(outResults: FlightResult[], backResults: FlightResult[]): Trip[] {
+  const bestByKind = (list: FlightResult[], kind: FlightResult["kind"]) =>
+    list
+      .filter((r) => r.kind === kind)
+      .sort((x, y) => (x.brl?.amount ?? x.miles ?? Infinity) - (y.brl?.amount ?? y.miles ?? Infinity))
+      .slice(0, COMBINE_TOP);
+  const trips: Trip[] = [];
+  for (const kind of ["cash", "award"] as const) {
+    const outs = bestByKind(outResults, kind);
+    const backs = bestByKind(backResults, kind);
+    for (const a of outs) {
+      for (const b of backs) {
+        if (kind === "award" && a.program !== b.program) continue;
+        if (!canPairTwoTickets(a, b)) continue;
+        trips.push(pair(a, b));
+      }
     }
   }
-  return mergeSameTrips(trips).slice(0, MAX_TRIPS);
+  return trips;
+}
+
+function buildTrips(ida: ReturnType<typeof searchLeg>, volta: ReturnType<typeof searchLeg> | null, returnDate: string | null): Trip[] {
+  if (!volta || !returnDate) return mergeSameTrips(ida.results.map(single)).slice(0, MAX_TRIPS);
+  const direct = ida.roundTrips.filter((f) => f.departDate === ida.date && f.returnDate === returnDate).map(roundTripFare);
+  return mergeSameTrips([...direct, ...buildTwoTicketTrips(ida.results, volta.results)]).slice(0, MAX_TRIPS);
 }
 
 const price = (t: Trip) => t.totalBrl ?? t.totalMiles ?? Infinity;

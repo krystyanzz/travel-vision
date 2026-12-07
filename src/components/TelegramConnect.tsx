@@ -118,11 +118,11 @@ function TelegramConnectBody({ watchDraft }: { watchDraft?: AssistantWatchDraft 
         <>
           <p className="tv-tg-lead">Receba alertas direto no Telegram</p>
           <p className="tv-tg-sub muted">
-            Nosso bot vigia milhas e dinheiro em segundo plano e avisa no chat assim que surgir um bom preço.
+            Nosso bot vigia tarifas reais em segundo plano e avisa no chat assim que surgir um bom preço.
           </p>
           <div className="tv-tg-chat-hint" aria-label="Exemplo de mensagem para o bot">
             <span className="tv-tg-chat-label">Peça no chat em português</span>
-            <p className="tv-tg-chat-bubble">“GRU pra Europa em executiva até 90k milhas”</p>
+            <p className="tv-tg-chat-bubble">“GRU pra Lisboa em março até R$ 3.000”</p>
           </div>
         </>
       )}

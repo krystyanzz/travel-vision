@@ -99,7 +99,7 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       },
       query.tier,
     );
-    return this.handleResponse(query, response, true);
+    return this.handleResponse(query, response, true, 30);
   }
 
   /**
@@ -138,6 +138,7 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       { origin, destination, departDate: `${month}-01`, cabin: "economy", tier },
       response,
       false,
+      30,
     );
   }
 
@@ -151,12 +152,13 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
     limit = 25,
     tier = 2,
   ): Promise<ProviderFetchResult<NormalizedCashFare>> {
+    const effectiveLimit = Math.min(Math.max(limit, 1), 30);
     const params = new URLSearchParams({
       origin,
       one_way: "true",
       sorting: "price",
       unique: "false",
-      limit: String(Math.min(Math.max(limit, 1), 30)),
+      limit: String(effectiveLimit),
       currency: "brl",
     });
     if (destination) params.set("destination", destination);
@@ -178,6 +180,7 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       { origin, destination: destination ?? "*", departDate: "", cabin: "economy", tier },
       response,
       false,
+      effectiveLimit,
     );
   }
 
@@ -185,6 +188,7 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
     query: ProviderQuery,
     response: Awaited<ReturnType<ProviderHttp["get"]>>,
     exactDateOnly: boolean,
+    requestedLimit: number,
   ): ProviderFetchResult<NormalizedCashFare> {
     if ("status" in response) return response;
 
@@ -262,6 +266,7 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       fares.push(candidate.data);
     }
 
-    return providerSuccess(this.id, this.http.now(), fares, 1, true);
+    const complete = rows.length < requestedLimit;
+    return providerSuccess(this.id, this.http.now(), fares, 1, complete);
   }
 }

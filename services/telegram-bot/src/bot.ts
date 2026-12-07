@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { iataSchema, sqlIdSchema, type ExploreResponse } from "../../../src/core/contracts";
+import { iataSchema, sqlIdSchema, type ExploreResponse, type ParsedAlertDraft, type ProviderCapabilities } from "../../../src/core/contracts";
 import { AlertLimitExceeded, InactiveTelegramLink, type MonitoringRepository } from "../../../src/core/db/repository";
 import { type TelegramClient, type Button, type Keyboard, TelegramApiError } from "./client";
 import { draftSummary, formatOffers, httpsUrl, offerRow } from "./messages";
@@ -28,6 +28,41 @@ interface Dependencies {
   now?: () => Date;
   parse?: typeof parseAlert;
   appBase?: string;
+  capabilities?: ProviderCapabilities;
+}
+
+function scheduledCoverageNotice(
+  rule: Pick<ParsedAlertDraft, "mode" | "cabins" | "maxMiles" | "programs">,
+  capabilities?: ProviderCapabilities,
+): string | null {
+  if (!capabilities || capabilities.mode !== "live") return null;
+  const awardOnly = rule.mode === "award";
+  const wantsAward = awardOnly || (rule.mode === "both" && (rule.maxMiles != null || rule.programs.length > 0));
+  const missingAward = wantsAward && !capabilities.awardLive;
+  const premiumOnly = rule.cabins.length > 0 && rule.cabins.every((cabin) => cabin !== "economy");
+  const missingPremium = premiumOnly && !capabilities.premiumCashLive;
+  if (missingAward && missingPremium) {
+    return "Aviso: o monitoramento programado hoje vigia tarifas reais em dinheiro (Econômica). Resgates em milhas e cabines premium ainda não têm monitoramento automático ativo.";
+  }
+  if (missingAward) {
+    return awardOnly
+      ? "Aviso: o monitoramento programado hoje acompanha tarifas reais em dinheiro (Econômica). Assentos em milhas ainda não têm fonte ativa — este alerta só disparará quando uma fonte de milhas for conectada."
+      : "Aviso: hoje o monitoramento programado acompanha tarifas reais em dinheiro (Econômica); assentos em milhas ainda não têm fonte ao vivo.";
+  }
+  if (missingPremium) {
+    return "Aviso: cabines Executiva/Primeira/Premium ainda não têm monitoramento automático contínuo; hoje o robô vigia tarifas reais em Econômica.";
+  }
+  return null;
+}
+
+function isRuleUncovered(
+  rule: Pick<ParsedAlertDraft, "mode" | "cabins">,
+  capabilities?: ProviderCapabilities,
+): boolean {
+  if (!capabilities || capabilities.mode !== "live") return false;
+  if (rule.mode === "award" && !capabilities.awardLive) return true;
+  if (rule.cabins.length > 0 && rule.cabins.every((cabin) => cabin !== "economy") && !capabilities.premiumCashLive) return true;
+  return false;
 }
 
 const buttonRow = (accept: string, cancel: string, text: string): Keyboard => ({
@@ -35,7 +70,8 @@ const buttonRow = (accept: string, cancel: string, text: string): Keyboard => ({
     { text: "Cancelar", callback_data: cancel, style: "danger" }]],
 });
 
-export function createBot({ client, repo, store, explore, secret, wake, now = () => new Date(), parse = parseAlert, appBase }: Dependencies) {
+export function createBot({ client, repo, store, explore, secret, wake, now = () => new Date(), parse = parseAlert, appBase, capabilities }: Dependencies) {
+  const cashOnlyLive = capabilities?.mode === "live" && !capabilities.awardLive;
   const send = (chat: number, text: string, reply_markup?: Keyboard) => client.sendMessage({ chat_id: chat, text, reply_markup });
   const sign = (chat: number, payload: string) => createHmac("sha256", secret).update(chat + ":" + payload).digest().subarray(0, 12);
   const signed = (chat: number, payload: string) => payload + ":" + sign(chat, payload).toString("base64url");
@@ -58,7 +94,12 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       return;
     }
     if (!token && link?.status === "linked") {
-      await send(chat, "Seu chat já está vinculado. Envie um pedido como “Me avise de GRU para LIS em março, até 60 mil milhas” ou use /alertas.");
+      await send(
+        chat,
+        cashOnlyLive
+          ? "Seu chat já está vinculado. Envie um pedido como “Me avise de GRU para LIS em março até R$ 3.000” ou use /alertas."
+          : "Seu chat já está vinculado. Envie um pedido como “Me avise de GRU para LIS em março, até 60 mil milhas” ou use /alertas.",
+      );
       return;
     }
     const challenge = token ? "p:" + token : "s:" + Math.floor(now().getTime() / 1000).toString(36);
@@ -84,7 +125,8 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
     ]);
     if (nextCursor) rows.push([{ text: "Próxima página", callback_data: "list:" + nextCursor, style: "success" }]);
     await send(chat, rules.length ? "Seus alertas\n\n" + rules.map((rule, index) =>
-      (index + 1) + ". " + rule.name + " · até " + rule.departTo + (rule.isActive ? "" : " · pausado")).join("\n")
+      (index + 1) + ". " + rule.name + " · até " + rule.departTo
+      + (rule.isActive ? (isRuleUncovered(rule, capabilities) ? " · sem fonte ativa" : "") : " · pausado")).join("\n")
       : nextCursor ? "Nenhum alerta nesta página." : "Você não tem alertas cadastrados.",
     rows.length ? { inline_keyboard: rows } : undefined);
   }
@@ -132,11 +174,23 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
     });
     if (draft === undefined) return;
     if (!draft) {
-      await send(chat, "Informe a origem e o destino, com datas e limites se desejar. Exemplo: “GRU pra Europa em executiva até 90k milhas”.");
+      await send(
+        chat,
+        cashOnlyLive
+          ? "Informe a origem e o destino, com datas e teto de preço se desejar. Exemplo: “GRU para Lisboa em março até R$ 3.000”."
+          : "Informe a origem e o destino, com datas e limites se desejar. Exemplo: “GRU pra Europa em executiva até 90k milhas”.",
+      );
       return;
     }
     const id = await store.saveDraft(link, draft, now());
-    if (id) await send(chat, "Revise seu alerta\n\n" + draftSummary(draft), buttonRow("activate:" + id, "discard:" + id, "Ativar alerta"));
+    const coverage = scheduledCoverageNotice(draft, capabilities);
+    if (id) {
+      await send(
+        chat,
+        "Revise seu alerta\n\n" + draftSummary(draft) + (coverage ? "\n\n" + coverage : ""),
+        buttonRow("activate:" + id, "discard:" + id, "Ativar alerta"),
+      );
+    }
   }
 
   async function acknowledge(chat: number, messageId: number, text: string) {
@@ -209,7 +263,14 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
         return;
       }
       wake();
-      await acknowledge(chat, messageId, "Alerta ativado. Use /alertas para gerenciar suas regras.");
+      const coverage = scheduledCoverageNotice(draft, capabilities);
+      await acknowledge(
+        chat,
+        messageId,
+        coverage
+          ? "Alerta salvo. " + coverage + " Use /alertas para gerenciar suas regras."
+          : "Alerta ativado. Use /alertas para gerenciar suas regras.",
+      );
     } else if (action === "discard") {
       const cancelled = await store.cancelDraft(link, id);
       await acknowledge(chat, messageId, cancelled ? "Rascunho descartado." : expired);

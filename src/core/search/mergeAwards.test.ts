@@ -187,4 +187,153 @@ describe("mergeMonitoringAwardsIntoSearch", () => {
     expect(merged.trips[0]).toMatchObject({ kind: "cash", totalBrl: 2150, ticket: "so_ida" });
     expect(merged.modalities.find(m => m.id === "cash")?.status).toBe("com_resultados");
   });
+
+  it("pairs outbound and return one-way Neon cash snapshots into two-ticket round trips (E1)", () => {
+    const base: SearchResponse = {
+      query: { origin: "GRU", destination: "REC", departDate: "2027-01-01", returnDate: "2027-01-03", cabin: "economy" },
+      legs: [
+        {
+          leg: "ida",
+          origin: "GRU",
+          destination: "REC",
+          date: "2027-01-01",
+          results: [],
+          nearby: [],
+          calendar: { month: "2027-01", days: [] },
+        },
+        {
+          leg: "volta",
+          origin: "REC",
+          destination: "GRU",
+          date: "2027-01-03",
+          results: [],
+          nearby: [],
+          calendar: { month: "2027-01", days: [] },
+        },
+      ],
+      trips: [],
+      modalities: [
+        { id: "cash", kind: "cash", label: "Dinheiro", status: "sem_resultados", detail: "Sem ofertas", updatedAt: null },
+      ],
+      onDemand: true,
+      generatedAt: NOW.toISOString(),
+    };
+
+    const engine = new DealScoringEngine(() => NOW);
+    const outFare: NormalizedCashFare = {
+      kind: "cash",
+      providerId: "travelpayouts",
+      sourceKey: "tp:gru-rec-1",
+      origin: "GRU",
+      destination: "REC",
+      departDate: "2027-01-01",
+      cabin: "economy",
+      price: { amount: 1035, currency: "BRL" },
+      operatingCarriers: ["G3"],
+      flightNumbers: ["G31520"],
+      stops: 0,
+      durationMin: 190,
+      deepLink: "https://www.aviasales.com/out",
+      availability: "unconfirmed",
+      isSynthetic: false,
+      observedAt: NOW.toISOString(),
+    };
+    const backFare: NormalizedCashFare = {
+      kind: "cash",
+      providerId: "travelpayouts",
+      sourceKey: "tp:rec-gru-1",
+      origin: "REC",
+      destination: "GRU",
+      departDate: "2027-01-03",
+      cabin: "economy",
+      price: { amount: 2359, currency: "BRL" },
+      operatingCarriers: ["LA"],
+      flightNumbers: ["LA3401"],
+      stops: 0,
+      durationMin: 200,
+      deepLink: "https://www.aviasales.com/back",
+      availability: "unconfirmed",
+      isSynthetic: false,
+      observedAt: NOW.toISOString(),
+    };
+    const snaps: SnapshotRecord[] = [
+      { id: "101", routeId: "r-out", fingerprint: "fp-out", fare: outFare, scoring: engine.evaluate({ fare: outFare }), expiresAt: "2026-12-02T12:00:00Z" },
+      { id: "102", routeId: "r-back", fingerprint: "fp-back", fare: backFare, scoring: engine.evaluate({ fare: backFare }), expiresAt: "2026-12-02T12:00:00Z" },
+    ];
+    const cashOnlyCaps: ProviderCapabilities = { ...liveCaps, awardLive: false };
+    const merged = mergeMonitoringAwardsIntoSearch(base, snaps, {}, cashOnlyCaps, NOW);
+
+    expect(merged.legs[0].results).toHaveLength(1);
+    expect(merged.legs[1].results).toHaveLength(1);
+    expect(merged.trips).toHaveLength(1);
+    expect(merged.trips[0]).toMatchObject({
+      kind: "cash",
+      ticket: "dois_bilhetes",
+      totalBrl: 3394,
+      availability: "nao_confirmada",
+    });
+    expect(merged.trips[0].offers).toHaveLength(2);
+    expect(merged.trips[0].offers.map(o => o.url)).toEqual([
+      "https://www.aviasales.com/out",
+      "https://www.aviasales.com/back",
+    ]);
+    expect(merged.modalities.find(m => m.id === "cash")?.status).toBe("com_resultados");
+  });
+
+  it("never truncates award trips behind 80+ lower-numbered cash trips in round-trip or one-way merge", () => {
+    const base = baseSearchResponse();
+    base.trips = Array.from({ length: 85 }, (_, i) => ({
+      id: `cash-base-${i}`,
+      kind: "cash" as const,
+      ticket: "so_ida" as const,
+      out: {
+        origin: "GRU",
+        destination: "LIS",
+        date: "2027-03-12",
+        departAt: null,
+        arriveAt: null,
+        durationMin: 600,
+        stops: 0,
+        carrier: "TP",
+        carrierName: "TAP Air Portugal",
+        flightNumbers: null,
+        cabin: "economy" as const,
+      },
+      back: null,
+      totalBrl: 1500 + i,
+      totalMiles: null,
+      taxesBrl: null,
+      totalDurationMin: 600,
+      program: null,
+      programName: null,
+      availability: "nao_confirmada" as const,
+      observedAt: NOW.toISOString(),
+      recent: true,
+      opportunity: false,
+      offers: [],
+      alsoFrom: [],
+    }));
+    const awardFare: NormalizedAwardFare = {
+      kind: "award",
+      providerId: "seats_aero",
+      sourceKey: "sa:keep-me",
+      origin: "GRU",
+      destination: "LIS",
+      departDate: "2027-03-12",
+      cabin: "economy",
+      program: "smiles",
+      miles: 55000,
+      taxes: { amount: 250, currency: "BRL" },
+      operatingCarriers: ["TP"],
+      flightNumbers: ["TP88"],
+      stops: 0,
+      durationMin: 575,
+      seatsAvailable: 2,
+      availability: "cached",
+      isSynthetic: false,
+      observedAt: NOW.toISOString(),
+    };
+    const merged = mergeMonitoringAwardsIntoSearch(base, [makeAwardSnapshot(awardFare)], {}, liveCaps, NOW);
+    expect(merged.trips.some(t => t.kind === "award" && t.totalMiles === 55000)).toBe(true);
+  });
 });

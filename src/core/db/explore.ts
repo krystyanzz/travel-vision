@@ -46,11 +46,20 @@ function channelState(kind: FareKind, routes: RouteState[]) {
     nextRefreshAt: route.nextCashRefreshAt,
   } : { providerId: route.awardProviderId, lastStatus: route.lastAwardStatus, fetchedAt: route.lastAwardFetchedAt,
     nextRefreshAt: route.nextAwardRefreshAt });
-  const lastStatus = aggregateStatus(values.map(value => value.lastStatus));
+  const lastStatus = aggregateRouteStatuses(values.map(value => value.lastStatus));
   const relevant = values.filter(value => value.lastStatus === lastStatus);
   const providerId = relevant.sort((a, b) => (b.fetchedAt ?? "").localeCompare(a.fetchedAt ?? ""))[0]?.providerId ?? null;
   return { providerId, lastStatus, updatedAt: maxDate(values.map(value => value.fetchedAt)),
     nextRefreshAt: minDate(values.map(value => value.nextRefreshAt)) };
+}
+/** Agrega status entre rotas do mesmo canal usando maioria: 1 rota isolada não derruba o catálogo, mas falha >=50% aparece. */
+function aggregateRouteStatuses(statuses: (ProviderStatus | null)[]): ProviderStatus | null {
+  const nonNull = statuses.filter((status): status is ProviderStatus => status !== null);
+  if (!nonNull.length) return null;
+  const errorCount = nonNull.filter(status => status === "PROVIDER_ERROR").length;
+  if (errorCount * 2 >= nonNull.length) return "PROVIDER_ERROR";
+  if (nonNull.includes("OK")) return "OK";
+  return "NO_RESULTS";
 }
 function aggregateStatus(statuses: (ProviderStatus | null)[]): ProviderStatus | null {
   if (statuses.includes("PROVIDER_ERROR")) return "PROVIDER_ERROR";
