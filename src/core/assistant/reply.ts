@@ -1,6 +1,8 @@
 import { benchmarkForProgram } from "../cpm/benchmarks";
 import { breakEvenMiles } from "../cpm/breakEven";
-import { computeWindows } from "../flex/engine";
+import type { MonitoringRepository } from "../db/repository";
+import { monitoringRuntime } from "../db/runtime";
+import { addDays as flexAddDays, computeWindows } from "../flex/engine";
 import { loadFlexData } from "../flex/load";
 import { findSweetSpots, type SweetSpot, type SweetSpotMatch } from "../miles/sweetSpots";
 import { airlineName, partnersOf, programsForAirlines } from "../partners/partners";
@@ -8,7 +10,8 @@ import { malha, partnersForRoute, weeklyByAirline } from "../partners/lookup";
 import { toBrl, type FxRate } from "../robots/compare";
 import { exploreAnywhere, exploreDuration } from "../robots/robots/serpapiExplore";
 import type { Store } from "../robots/store";
-import { airportsFor, searchFlights, type Trip } from "../search/flights";
+import { airportsFor, type Trip } from "../search/flights";
+import { searchWithMonitoringAwards } from "../search/withMonitoringAwards";
 import { assumptions, nextQuestion, summary } from "./describe";
 import type { Parsed } from "./parse";
 
@@ -203,7 +206,29 @@ function tripCard(t: Trip, origin: string, destination: string): ReplyCard {
   };
 }
 
-export async function buildReply(store: Store, p: Parsed, opts: { rawText?: string; canRefresh?: boolean; now?: () => Date } = {}): Promise<AssistantReply> {
+export interface AssistantMonitoringSource {
+  repo: MonitoringRepository;
+  synthetic?: boolean;
+}
+
+async function resolveMonitoring(injected?: AssistantMonitoringSource): Promise<{ repo: MonitoringRepository; synthetic: boolean } | null> {
+  if (injected) return { repo: injected.repo, synthetic: Boolean(injected.synthetic) };
+  try {
+    const runtime = await monitoringRuntime();
+    if (!runtime.capabilities.economyCashLive && !runtime.capabilities.premiumCashLive && !runtime.capabilities.awardLive) {
+      return null;
+    }
+    return { repo: runtime.repo, synthetic: runtime.synthetic };
+  } catch {
+    return null;
+  }
+}
+
+export async function buildReply(
+  store: Store,
+  p: Parsed,
+  opts: { rawText?: string; canRefresh?: boolean; now?: () => Date; monitoring?: AssistantMonitoringSource } = {},
+): Promise<AssistantReply> {
   const r = base(p);
   const today = (opts.now?.() ?? new Date()).toISOString().slice(0, 10);
   // o menor preço do dia (calendário, férias flexíveis) não diz a cabine: vale como econômica se o cliente não pediu outra
@@ -304,6 +329,56 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
     const win = p.period ? null : p.dateWindow;
     const inWin = (day: string) => !win || (day >= win.from && day <= win.to);
     const data = loadFlexData(store, q);
+    const mon = await resolveMonitoring(opts.monitoring);
+    if (mon?.repo.dailyLowestCash && (!p.cabin || p.cabin === "economy")) {
+      const fromDate = `${q.fromMonth}-01`;
+      const toDate = `${q.toMonth}-${String(daysInMonth(q.toMonth)).padStart(2, "0")}`;
+      const revToDate = flexAddDays(toDate, q.maxDays);
+      const [fwdRows, revRows] = await Promise.all([
+        mon.repo.dailyLowestCash({
+          origins: airportsFor(o),
+          destinations: airportsFor(d),
+          cabin: "economy",
+          departFrom: fromDate,
+          departTo: toDate,
+          today,
+          synthetic: mon.synthetic,
+          directOnly: q.directOnly,
+        }),
+        mon.repo.dailyLowestCash({
+          origins: airportsFor(d),
+          destinations: airportsFor(o),
+          cabin: "economy",
+          departFrom: fromDate,
+          departTo: revToDate,
+          today,
+          synthetic: mon.synthetic,
+          directOnly: q.directOnly,
+        }),
+      ]).catch(() => [[], []] as const);
+      for (const row of fwdRows) {
+        data.outbound.push({
+          date: row.departDate,
+          brl: row.cashBrl,
+          stops: row.stops,
+          carrier: row.carrier,
+          sourceId: row.providerId,
+          observedAt: row.observedAt,
+          key: row.fingerprint,
+        });
+      }
+      for (const row of revRows) {
+        data.inbound.push({
+          date: row.departDate,
+          brl: row.cashBrl,
+          stops: row.stops,
+          carrier: row.carrier,
+          sourceId: row.providerId,
+          observedAt: row.observedAt,
+          key: row.fingerprint,
+        });
+      }
+    }
     const res = computeWindows(q, { ...data, outbound: data.outbound.filter((f) => inWin(f.date)), roundTrips: data.roundTrips.filter((t) => inWin(t.departDate)) }, today);
     const qs = new URLSearchParams({ de: o, para: d, de_mes: q.fromMonth, ate_mes: q.toMonth, min: String(q.minDays), max: String(q.maxDays) });
     if (q.directOnly) qs.set("direto", "1");
@@ -333,7 +408,28 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
     // o dia mais barato da janela, só com as tarifas que atendem ao que o resumo diz (voo direto, cabine, teto)
     const from = p.dateWindow.from < today ? today : p.dateWindow.from;
     const to = p.dateWindow.to;
-    const all = Object.entries(dayPricesFor(store, o, d, from, to, p)).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    const mergedDays = dayPricesFor(store, o, d, from, to, p);
+    const mon = await resolveMonitoring(opts.monitoring);
+    if (mon?.repo.dailyLowestCash) {
+      const monRows = await mon.repo
+        .dailyLowestCash({
+          origins: airportsFor(o),
+          destinations: airportsFor(d),
+          cabin: p.cabin ?? "economy",
+          departFrom: from,
+          departTo: to,
+          today,
+          synthetic: mon.synthetic,
+          directOnly: p.directOnly,
+        })
+        .catch(() => []);
+      for (const row of monRows) {
+        if (mergedDays[row.departDate] === undefined || row.cashBrl < mergedDays[row.departDate]) {
+          mergedDays[row.departDate] = row.cashBrl;
+        }
+      }
+    }
+    const all = Object.entries(mergedDays).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
     const withinCap = p.maxPrice ? all.filter(([, price]) => price <= p.maxPrice!) : all;
     const qsCal = new URLSearchParams({ de: o, para: d, meses: refreshMonths(from, to).join(",") });
     if (opts.canRefresh) r.refresh = { url: `/api/calendario?${qsCal}&atualizar=1`, method: "GET" };
@@ -363,7 +459,11 @@ export async function buildReply(store: Store, p: Parsed, opts: { rawText?: stri
     return r;
   }
 
-  const res = searchFlights(store, { origin: o, destination: d, departDate: p.departDate!, returnDate: p.returnDate, cabin: p.cabin ?? "any" });
+  const res = await searchWithMonitoringAwards(
+    store,
+    { origin: o, destination: d, departDate: p.departDate!, returnDate: p.returnDate, cabin: p.cabin ?? "any" },
+    opts.monitoring ? { repo: opts.monitoring.repo, now: opts.now?.() } : undefined,
+  );
   let trips = res.trips.filter((t) => !p.program || t.program === p.program);
   if (p.directOnly) trips = trips.filter((t) => (t.out.stops ?? 1) === 0 && (!t.back || (t.back.stops ?? 1) === 0));
   if (p.maxPrice) trips = trips.filter((t) => t.totalBrl == null || t.totalBrl <= p.maxPrice!);
