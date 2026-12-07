@@ -1,31 +1,86 @@
 import { NextResponse } from "next/server";
+import { calendarioCacheKey, getSharedSearchCache } from "@/core/db/searchCache";
 import { refreshRoute } from "@/core/robots/engine";
 import { ROBOTS } from "@/core/robots/registry";
 import { defaultStore } from "@/core/robots/store";
-import { dayPrices } from "@/core/search/flights";
+import { dayPricesWithMonitoring } from "@/core/search/monitoringCalendar";
 
-// Menor preço real por dia (só ida), nos dois sentidos, para o calendário de escolha de datas.
-//   ?de=GRU&para=SCL&meses=2026-12,2027-01
-//   &atualizar=1 → antes, pede às fontes conectadas os meses que ainda não têm preço
-//                  (limite de 1 vez a cada 15 min por rota e meses, no motor)
+// Menor preço real por dia (só ida), nos dois sentidos, combinando cache compartilhado Neon + monitoramento + robôs.
 const IATA = /^[A-Z]{3}$/;
 const MONTH = /^\d{4}-\d{2}$/;
+
+interface CalendarPayload {
+  ida: Record<string, number>;
+  volta: Record<string, number>;
+}
 
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
   const de = (p.get("de") ?? "").toUpperCase();
   const para = (p.get("para") ?? "").toUpperCase();
   const meses = (p.get("meses") ?? "").split(",").filter((m) => MONTH.test(m)).slice(0, 3);
-  if (!IATA.test(de) || !IATA.test(para) || de === para || !meses.length) return NextResponse.json({ error: "Parâmetros inválidos" }, { status: 400 });
+  if (!IATA.test(de) || !IATA.test(para) || de === para || !meses.length) {
+    return NextResponse.json({ error: "Parâmetros inválidos" }, { status: 400 });
+  }
+
   const store = defaultStore();
+  const cache = getSharedSearchCache();
+  const key = calendarioCacheKey(de, para, meses);
+  const wantRefresh = p.get("atualizar") === "1";
+
+  const cached = await cache.get<CalendarPayload>(key);
+  if (cached && !wantRefresh && (Object.keys(cached.payload.ida).length || Object.keys(cached.payload.volta).length)) {
+    return NextResponse.json({ ...cached.payload, refreshed: false }, { headers: { "X-TV-Cache": "HIT" } });
+  }
+
+  let [ida, volta] = await Promise.all([
+    dayPricesWithMonitoring(store, de, para, meses),
+    dayPricesWithMonitoring(store, para, de, meses),
+  ]);
 
   let refreshed = false;
-  if (p.get("atualizar") === "1") {
-    const pending = (from: string, to: string) => meses.filter((m) => !Object.keys(dayPrices(store, from, to, [m])).length);
-    const ida = pending(de, para);
-    const volta = pending(para, de);
-    if (ida.length) refreshed = (await refreshRoute(ROBOTS, store, { origin: de, destination: para, months: ida })).refreshed || refreshed;
-    if (volta.length) refreshed = (await refreshRoute(ROBOTS, store, { origin: para, destination: de, months: volta })).refreshed || refreshed;
+  if (wantRefresh) {
+    const missingMonths = (prices: Record<string, number>) =>
+      meses.filter((m) => !Object.keys(prices).some((d) => d.startsWith(`${m}-`)));
+    const pendingIda = missingMonths(ida);
+    const pendingVolta = missingMonths(volta);
+    if (pendingIda.length || pendingVolta.length) {
+      const lockKey = `refresh:${key}`;
+      const acquired = await cache.tryAcquireRefreshLock(lockKey, 60);
+      if (acquired) {
+        try {
+          if (pendingIda.length) {
+            refreshed = (await refreshRoute(ROBOTS, store, { origin: de, destination: para, months: pendingIda })).refreshed || refreshed;
+          }
+          if (pendingVolta.length) {
+            refreshed = (await refreshRoute(ROBOTS, store, { origin: para, destination: de, months: pendingVolta })).refreshed || refreshed;
+          }
+          await cache.finishRefreshLock(lockKey, refreshed ? "ok" : "error", 15 * 60);
+        } catch (error) {
+          await cache.finishRefreshLock(lockKey, "error", 60);
+          throw error;
+        }
+        [ida, volta] = await Promise.all([
+          dayPricesWithMonitoring(store, de, para, meses),
+          dayPricesWithMonitoring(store, para, de, meses),
+        ]);
+      } else if (cached) {
+        ida = { ...cached.payload.ida, ...ida };
+        volta = { ...cached.payload.volta, ...volta };
+      }
+    }
   }
-  return NextResponse.json({ ida: dayPrices(store, de, para, meses), volta: dayPrices(store, para, de, meses), refreshed });
+
+  if (Object.keys(ida).length || Object.keys(volta).length) {
+    await cache.set({
+      cacheKey: key,
+      namespace: "calendario",
+      originIata: de,
+      destinationIata: para,
+      payload: { ida, volta },
+      sourceId: refreshed ? "calendar-refresh" : "calendar-consolidated",
+      ttlSeconds: 6 * 3600,
+    });
+  }
+  return NextResponse.json({ ida, volta, refreshed }, { headers: { "X-TV-Cache": "MISS" } });
 }

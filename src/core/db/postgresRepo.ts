@@ -698,6 +698,14 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
         `DELETE FROM fare_snapshot_history WHERE observed_at < $1::timestamptz`,
         [historyCutoff],
       );
+      const [{ exists: hasSharedCache }] = (await db.query<{ exists: boolean }>(
+        `SELECT to_regclass('public.shared_search_cache') IS NOT NULL AS exists`,
+      )).rows;
+      if (hasSharedCache) {
+        await db.query(`DELETE FROM shared_search_cache WHERE expires_at <= $1::timestamptz`, [expiredCutoff]);
+        await db.query(`DELETE FROM shared_refresh_locks WHERE locked_until <= $1::timestamptz`, [expiredCutoff]);
+        await db.query(`DELETE FROM api_rate_limits WHERE expires_at <= $1::timestamptz`, [new Date(now.getTime() - 3600_000)]);
+      }
       return {
         deactivatedSnapshots: deactivated.rowCount ?? 0,
         deletedInactiveSnapshots: deletedInactive.rowCount ?? 0,
