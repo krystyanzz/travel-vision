@@ -87,7 +87,7 @@ export default function Home() {
   const copy = homeCopy(awardLive);
   return (
     <>
-      <MobileHomeShowcase awardLive={awardLive} />
+      <MobileHomeShowcase awardLive={awardLive} metroOrigins={METRO_ORIGINS} />
 
       <div className="d-home-page">
       <section className="hero" aria-labelledby="hero-title">
