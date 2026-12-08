@@ -132,38 +132,28 @@ html {
     border-bottom: 1px solid var(--border);
   }
 
-  /* Na Home mobile, o header flutua translúcido sobre o céu cinematográfico do Dreamliner */
+  /* Na Home mobile, o header acompanha o tema (Escuro ou Claro) com suavidade */
   .site-header.at-home-top,
   :root[data-theme="light"] .site-header.at-home-top {
     background: transparent;
-    color: #f8fafc;
+    color: var(--text);
   }
 
   .site-header.at-home-top::before {
-    opacity: 0;
+    opacity: 0.92;
   }
 
   .site-header.at-home-top :is(.brand, .theme-toggle) {
-    color: #f8fafc;
-  }
-
-  .site-header.at-home-top .brand {
-    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+    color: var(--text);
   }
 
   .site-header.at-home-top .m-header-alerts {
-    color: #e0f2fe;
-    background: rgba(15, 23, 42, 0.42);
-    border-color: rgba(255, 255, 255, 0.22);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    color: var(--accent);
   }
 
   .site-header.at-home-top .theme-toggle {
-    background: rgba(15, 23, 42, 0.42);
-    border-color: rgba(255, 255, 255, 0.22);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    background: var(--surface);
+    border-color: var(--border);
   }
 
   .site-header .brand {
@@ -1302,43 +1292,27 @@ html {
     padding-bottom: 24px;
   }
 
-  /* ---------- D · Hero Cinema Full-Bleed + Liquid Glass ---------- */
+  /* ---------- Hero Atmosférico Limpo (sem foto no fundo; nativo em Dark e Light) ---------- */
   .m-df-hero {
     position: relative;
-    margin-top: calc((var(--header-h) + env(safe-area-inset-top, 0px)) * -1);
-    padding: calc(var(--header-h) + env(safe-area-inset-top, 0px) + 10px) 0 22px;
-    background: #03050a;
-    color: #f8fafc;
+    padding: 14px 0 18px;
+    background: var(--bg);
+    color: var(--text);
     overflow: hidden;
   }
 
-  .m-df-hero-bg {
+  .m-df-hero-aura {
     position: absolute;
     inset: 0;
     z-index: 0;
     pointer-events: none;
-  }
-
-  .m-df-hero-img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 54% 22%;
-    transform: scale(1.1);
-    display: block;
-  }
-
-  .m-df-hero-veil {
-    position: absolute;
-    inset: 0;
     background:
-      linear-gradient(180deg,
-        rgba(3, 6, 12, 0.56) 0%,
-        rgba(3, 6, 12, 0.12) 26%,
-        rgba(3, 6, 12, 0.34) 48%,
-        rgba(3, 6, 12, 0.9) 74%,
-        #05070c 92%,
-        var(--bg) 100%);
+      radial-gradient(ellipse 92% 62% at 50% -6%, rgba(14, 165, 233, 0.22), rgba(14, 165, 233, 0.05) 56%, transparent 82%);
+  }
+
+  :root[data-theme="light"] .m-df-hero-aura {
+    background:
+      radial-gradient(ellipse 92% 58% at 50% -6%, rgba(2, 132, 199, 0.13), rgba(2, 132, 199, 0.03) 54%, transparent 82%);
   }
 
   .m-df-hero-inner {
@@ -1353,6 +1327,7 @@ html {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+    margin-bottom: 16px;
   }
 
   .m-df-origin-pill {
@@ -1362,12 +1337,11 @@ html {
     min-height: 44px;
     padding: 0 13px;
     border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: rgba(12, 18, 30, 0.54);
-    -webkit-backdrop-filter: blur(16px) saturate(1.4);
-    backdrop-filter: blur(16px) saturate(1.4);
-    color: #f8fafc;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
     font: 600 0.8125rem/1 var(--font-display);
+    box-shadow: var(--m-card-shadow);
     cursor: pointer;
   }
 
@@ -1375,66 +1349,57 @@ html {
     width: 7px;
     height: 7px;
     border-radius: 999px;
-    background: #38bdf8;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+    background: var(--accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 65%, transparent);
   }
 
   .m-df-kicker-tag {
     padding: 6px 11px;
     border-radius: 999px;
-    background: rgba(12, 18, 30, 0.46);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    font: 600 0.8125rem/1 var(--font-display);
-    color: #bae6fd;
-  }
-
-  .m-df-hero-spacer {
-    height: clamp(118px, 26vw, 176px);
+    background: var(--m-accent-tint);
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+    font: 650 0.8125rem/1 var(--font-display);
+    color: var(--accent);
   }
 
   .m-df-h1 {
     margin: 0 0 8px;
     font-family: var(--font-display);
-    font-size: clamp(1.85rem, 8.2vw, 2.35rem);
+    font-size: clamp(1.85rem, 8vw, 2.3rem);
     font-weight: 800;
-    line-height: 1.05;
+    line-height: 1.06;
     letter-spacing: -0.035em;
-    color: #ffffff;
-    text-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+    color: var(--text);
   }
 
   .m-df-accent {
-    color: #7dd3fc;
+    color: var(--accent);
   }
 
   .m-df-lead {
     margin: 0 0 16px;
     font-size: 0.9375rem;
-    line-height: 1.42;
-    color: rgba(241, 245, 249, 0.86);
-    max-width: 34ch;
+    line-height: 1.44;
+    color: var(--text-muted);
+    max-width: 35ch;
   }
 
-  /* Barra de busca Liquid Glass */
+  /* Barra de busca em pílula elevada (Liquid Glass no Dark / Airbnb elevado no Light) */
   .m-df-search {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px;
-    padding: 5px 5px 5px 14px;
+    padding: 5px 5px 5px 15px;
     border-radius: 999px;
-    background: rgba(15, 22, 36, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    -webkit-backdrop-filter: blur(22px) saturate(1.5);
-    backdrop-filter: blur(22px) saturate(1.5);
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--m-pill-shadow);
   }
 
   .m-df-search:focus-within {
-    border-color: rgba(125, 211, 252, 0.72);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(56, 189, 248, 0.24);
+    border-color: var(--accent);
+    box-shadow: var(--m-pill-shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   .m-df-input {
@@ -1443,13 +1408,13 @@ html {
     min-height: 44px;
     border: 0;
     background: transparent;
-    color: #ffffff;
+    color: var(--text);
     font-size: 16px;
     outline: none;
   }
 
   .m-df-input::placeholder {
-    color: rgba(226, 232, 240, 0.72);
+    color: var(--text-muted);
   }
 
   .m-df-search-go {
@@ -1458,11 +1423,11 @@ html {
     border: 0;
     border-radius: 999px;
     background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%);
-    color: #03141f;
+    color: #ffffff;
     display: grid;
     place-items: center;
     cursor: pointer;
-    box-shadow: 0 6px 18px rgba(14, 165, 233, 0.45);
+    box-shadow: 0 6px 16px rgba(2, 132, 199, 0.36);
   }
 
   .m-df-chips {
@@ -1484,20 +1449,18 @@ html {
     min-height: 44px;
     padding: 0 14px;
     border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(15, 22, 36, 0.68);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    color: rgba(248, 250, 252, 0.92);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
     font: 600 0.8125rem/1 var(--font-display);
     white-space: nowrap;
     cursor: pointer;
   }
 
   .m-df-chip.is-accent {
-    border-color: rgba(56, 189, 248, 0.42);
-    background: rgba(14, 165, 233, 0.18);
-    color: #bae6fd;
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    background: var(--m-accent-tint);
+    color: var(--accent);
   }
 
   /* Destaque real da menor tarifa logo no rodapé do Hero */
@@ -1508,10 +1471,10 @@ html {
     gap: 12px;
     padding: 13px 15px;
     border-radius: 18px;
-    background: linear-gradient(135deg, rgba(16, 24, 38, 0.94), rgba(10, 15, 24, 0.94));
-    border: 1px solid rgba(56, 189, 248, 0.28);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
-    color: #f8fafc;
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+    box-shadow: var(--m-card-shadow);
+    color: var(--text);
     text-decoration: none;
   }
 
@@ -1524,12 +1487,12 @@ html {
 
   .m-df-peek-k {
     font: 700 0.8125rem/1.1 var(--font-display);
-    color: #38bdf8;
+    color: var(--accent);
   }
 
   .m-df-peek-route {
     font: 750 1.0625rem/1.2 var(--font-display);
-    color: #ffffff;
+    color: var(--text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1538,12 +1501,12 @@ html {
   .m-df-peek-iata {
     font-size: 0.8125rem;
     font-weight: 600;
-    color: #94a3b8;
+    color: var(--text-muted);
   }
 
   .m-df-peek-meta {
     font-size: 0.8125rem;
-    color: #94a3b8;
+    color: var(--text-muted);
   }
 
   .m-df-peek-right {
@@ -1559,25 +1522,25 @@ html {
     font-size: 1.1875rem;
     font-weight: 800;
     line-height: 1.1;
-    color: #ffffff;
+    color: var(--text);
   }
 
   .m-df-peek-eq {
     font-size: 0.8125rem;
     font-weight: 650;
-    color: #34d399;
+    color: var(--success);
   }
 
   .m-df-peek-arrow {
     font-size: 1.25rem;
-    color: #38bdf8;
+    color: var(--accent);
     font-weight: 700;
   }
 
   .m-df-skel-line {
     display: block;
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--surface-subtle);
   }
   .m-df-skel-line.is-xs { width: 92px; height: 11px; }
   .m-df-skel-line.is-sm { width: 132px; height: 12px; }

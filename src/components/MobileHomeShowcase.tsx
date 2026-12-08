@@ -121,20 +121,9 @@ export function MobileHomeShowcase({
 
   return (
     <div className="m-home-showcase m-df-home" data-testid="mobile-home-showcase">
-      {/* 1. D · CINEMA DE AVIAÇÃO: Dreamliner full-bleed + Liquid Glass search + menor tarifa real */}
+      {/* 1. HERO ATMOSFÉRICO LIMPO: busca rápida + menor tarifa real (sem avião no fundo) */}
       <section className="m-df-hero" aria-labelledby="m-df-title">
-        <div className="m-df-hero-bg" aria-hidden="true">
-          <img
-            src="/hero-aircraft-poster.png"
-            alt=""
-            className="m-df-hero-img"
-            width={1920}
-            height={1080}
-            fetchPriority="high"
-            decoding="async"
-          />
-          <div className="m-df-hero-veil" />
-        </div>
+        <div className="m-df-hero-aura" aria-hidden="true" />
 
         <div className="container m-df-hero-inner">
           <div className="m-df-origin-row">
@@ -155,8 +144,6 @@ export function MobileHomeShowcase({
               {awardLive ? "Dinheiro + milhas" : "Preços reais"}
             </span>
           </div>
-
-          <div className="m-df-hero-spacer" aria-hidden="true" />
 
           <h1 id="m-df-title" className="m-df-h1">
             Para onde o seu <span className="m-df-accent">próximo voo</span> leva?
