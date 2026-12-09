@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { FareItem, ParsedAlertDraft } from "@/core/contracts";
+import { awardSearchResponseSchema, type AwardEvidence, type AwardOfferV2 } from "@/core/contracts/awards";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import { airlineName } from "@/core/partners/partners";
 import {
@@ -31,6 +32,9 @@ import {
   simulateCpmForItem,
 } from "./exploreHelpers";
 import { MAX_MILHEIRO_BRL, MIN_MILHEIRO_BRL, useSavedMilheiro } from "./userMilheiro";
+import { CommunityReportMiniForm } from "./CommunityReportMiniForm";
+import { useWallet } from "./useWallet";
+import { computeTypicalCashSavings, computeWalletCoverageForOffer } from "./walletCoverage";
 
 interface Props {
   item: FareItem | null;
@@ -117,6 +121,103 @@ function BreakEvenPanel({ view }: { view: BreakEvenView }) {
         )
       ) : null}
     </div>
+  );
+}
+
+const observedTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+
+function evidenceLabel(evidence: AwardEvidence) {
+  switch (evidence.level) {
+    case "confirmed":
+    case "cached": {
+      const status = evidence.level === "confirmed" ? "Resgate disponível na consulta" : "Observação em cache";
+      return `${status} · Fonte licenciada (${evidence.providerId}) · ${observedTime.format(new Date(evidence.observedAt))}`;
+    }
+    case "community_report":
+      return `Relatado pela comunidade · sem assento garantido · ${evidence.reportCount} ${evidence.reportCount === 1 ? "relato" : "relatos"}${evidence.corroborated ? " · corroborado" : ""}`;
+    case "chart_estimate":
+      return "Faixa estimada por tabela · sem assento garantido";
+    case "inventory_signal":
+      return "Sinal de inventário · sem assento garantido";
+  }
+}
+
+function coverageLabel(offer: AwardOfferV2, coverage: NonNullable<ReturnType<typeof computeWalletCoverageForOffer>>) {
+  const { sourceName, balance, directMiles, isTransfer, missing } = coverage;
+  const unit = isTransfer ? "pts" : "milhas";
+  const sources = `${sourceName} (${balance.toLocaleString("pt-BR")} ${unit})`;
+  const balanceLabel = isTransfer && directMiles > 0
+    ? `${sources} + ${formatMiles(directMiles)} em ${offer.programName}` : sources;
+  if (missing > 0) {
+    return `${balanceLabel} · faltam ${missing.toLocaleString("pt-BR")} ${unit} em ${sourceName}${offer.milesRange ? " para o teto da faixa" : ""}.`;
+  }
+  const target = offer.evidence.level === "chart_estimate" ? "da faixa estimada" : "das milhas indicadas";
+  return `Seu saldo cobre 100% ${target}${isTransfer ? " com transferência" : ""} · ${balanceLabel}.`;
+}
+
+function AwardRedemptions({ item }: { item: FareItem }) {
+  const { origin, destination, cabin, departDate } = item;
+  const { loaded, entries } = useWallet();
+  const [revision, setRevision] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const [offers, setOffers] = useState<AwardOfferV2[] | null>(null);
+  const [error, setError] = useState("");
+  const headingId = useId();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      setError("");
+      setOffers(null);
+      const params = new URLSearchParams({ origin, destination, cabin, departDate });
+      try {
+        const response = await fetch(`/api/v2/awards/search?${params}`, { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const result = awardSearchResponseSchema.parse(await response.json());
+        if (!controller.signal.aborted) setOffers(result.items);
+      } catch {
+        if (!controller.signal.aborted) setError("Não foi possível consultar os resgates agora.");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [origin, destination, cabin, departDate, revision]);
+
+  const refresh = () => setRevision(value => value + 1);
+  const today = new Date();
+  return (
+    <section className="tv-drawer-card" aria-labelledby={headingId}
+      style={{ minWidth: 0, overflowWrap: "anywhere", background: "var(--surface)", color: "var(--text)", fontSize: 14 }}>
+      <h3 id={headingId}>Resgate com milhas e seus pontos</h3>
+      {error ? (
+        <div role="status">{error} <button className="btn btn-ghost" type="button" style={{ minHeight: 44 }} onClick={refresh}>Tentar novamente</button></div>
+      ) : offers === null ? <span role="status">Consultando resgates…</span>
+        : offers.length === 0 ? <span role="status">Nenhum resgate encontrado para esta data e cabine.</span> : null}
+      {(showAll ? offers : offers?.slice(0, 3))?.map(offer => {
+        const coverage = computeWalletCoverageForOffer(offer, entries, today);
+        return (
+          <div key={offer.id} style={{ display: "grid", gap: 4, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+            <strong>{offer.programName}</strong>
+            <span>{offer.milesRange ? `${offer.milesRange.min.toLocaleString("pt-BR")}–${formatMiles(offer.milesRange.max)}` : formatMiles(offer.miles)}
+              {offer.taxesBrl === null ? " · taxas não informadas" : ` + ${formatBrl(offer.taxesBrl)} em taxas`}</span>
+            <span className={offer.evidence.level === "confirmed" || offer.evidence.level === "cached" ? "xp-award-status" : "tv-ref-estimate-tag"}
+              style={{ justifySelf: "start", fontSize: 13 }}>{evidenceLabel(offer.evidence)}</span>
+            {coverage && <span>{coverageLabel(offer, coverage)}</span>}
+          </div>
+        );
+      })}
+      {offers && offers.length > 3 && (
+        <button className="btn btn-secondary" type="button" style={{ minHeight: 44 }} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Mostrar menos" : `Ver todos os resgates (${offers.length})`}
+        </button>
+      )}
+      {loaded && entries.length === 0 && (
+        <Link href="/carteira" style={{ display: "flex", alignItems: "center", minHeight: 44, color: "var(--accent)" }}>
+          Adicionar saldo à minha carteira
+        </Link>
+      )}
+      <CommunityReportMiniForm route={item} onChange={refresh} />
+    </section>
   );
 }
 
@@ -226,7 +327,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
     const min = Math.min(...values);
     const max = Math.max(...values);
     const sorted = [...values].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)];
+    const median = (sorted[Math.floor(sorted.length / 2)] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2;
     const span = Math.max(1, max - min);
     const width = 360;
     const height = 96;
@@ -249,6 +350,8 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
   const programBenchmark = item.program ? benchmarkForProgram(item.program) : null;
   const liveScore = simulation.dealScore;
   const isAward = item.kind === "award";
+  const typicalSavings = isAward || item.isSynthetic || item.availability === "mock"
+    ? null : computeTypicalCashSavings(item.priceHistory, item.pricing.cashBrl);
   // Tarifa em dinheiro não tem milhas reais: no lugar de campos vazios, o teto em milhas que faria o resgate valer.
   const breakEven = isAward ? null : buildBreakEvenView(item, pointCost);
   const carrierNames = [...new Set(item.operatingCarriers.map((c) => airlineName(c)).filter(Boolean))];
@@ -344,6 +447,16 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
 
   return (
     <div className="tv-drawer-backdrop" onClick={onClose}>
+      <style>{`
+        .tv-drawer :is(button, summary, .btn, .tv-ref-link, .tv-range) { min-height: 44px; }
+        .tv-drawer .tv-drawer-close { width: 44px; }
+        .tv-drawer .tv-breakeven-ref-link { display: inline-flex; min-height: 44px; align-items: center; }
+        .tv-drawer :is(.tv-drawer-sub, .btn-sm, .tv-breakeven-note, .tv-breakeven-ref p,
+          .tv-breakeven-ref-title, .tv-breakeven-ref-meta, .tv-drawer-history-note, .tv-history-stats,
+          .tv-slider-label, .tv-pop-chip, .tv-sim-label, .tv-sim-explain, .tv-milheiro-save, .tv-ref-link,
+          .tv-code-pill, .tv-alert-preview-lead, .tv-alert-preview-note, .tv-alert-preview-row,
+          .tv-alert-preview-hint, .tv-alert-preview-warn) { font-size: max(13px, .8125rem); }
+      `}</style>
       <aside
         ref={drawerRef}
         className="tv-drawer"
@@ -544,6 +657,8 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
             </details>
           </section>
 
+          <AwardRedemptions key={`${item.id}/${item.origin}/${item.destination}/${item.cabin}/${item.departDate}`} item={item} />
+
           {/* Detalhes da Oferta */}
           {isAward ? (
             <section className="tv-drawer-card" aria-label="Detalhes da emissão">
@@ -603,6 +718,7 @@ export function ExploreDealDrawer({ item, initialPointCost, onClose }: Props) {
                 <h3>Histórico recente ({item.kind === "award" ? "Milhas" : "Dinheiro"})</h3>
                 <span className="muted mono">{historyChart.points.length} obs.</span>
               </div>
+              {typicalSavings && <span style={{ fontSize: 13, color: "var(--accent)" }}>{typicalSavings.labelPtBr}</span>}
               {historyChart.min === historyChart.max ? (
                 <p className="tv-drawer-history-note muted">
                   Preço estável em{" "}

@@ -39,6 +39,8 @@ export const BOT_COMMANDS: BotCommand[] = [
   { command: "start", description: "Vincular chat e ver exemplos" },
   { command: "explorar", description: "Ver melhores ofertas por aeroporto (ex.: /explorar GRU)" },
   { command: "alertas", description: "Listar, pausar ou excluir seus alertas" },
+  { command: "vi", description: "Relatar resgate visto (ex.: /vi GRU LIS 20/03/2027 smiles 55k)" },
+  { command: "promos", description: "Bônus de transferência ativos (ex.: /promos livelo)" },
   { command: "ajuda", description: "Como tirar dúvidas e criar alertas" },
   { command: "esquecer", description: "Excluir vínculo, alertas e histórico (LGPD)" },
 ];

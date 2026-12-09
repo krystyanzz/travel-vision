@@ -292,3 +292,46 @@ it("responde dúvidas abertas via assistente conversacional mantendo contexto e 
   await handle(message("vale transferir Esfera?"));
   expect(send.mock.lastCall?.[0].text).toBe("Resposta para: vale transferir Esfera?");
 });
+
+it("conecta /vi (exige vínculo), /apagar_relato e /promos (público) ao chat", async () => {
+  const { MemoryCommunityReportsStore } = await import("../../../src/core/awards/community");
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const client = new TelegramClient("test", async () => Response.json({ ok: true, result: {} }));
+  const send = vi.spyOn(client, "sendMessage");
+  const community = new MemoryCommunityReportsStore();
+  const handle = createBot({
+    client, repo, store, explore: vi.fn(), secret: "test", now: () => now, wake: () => {},
+    appBase: "https://travel-vision.vercel.app/explorar",
+    community: { store: () => community, secret: () => "community-test-secret-0123456789" },
+  });
+  const lastText = () => send.mock.lastCall?.[0].text ?? "";
+
+  await handle(message("/vi GRU LIS 20/03/2027 smiles 55k 290 executiva"));
+  expect(lastText()).toContain("/start");
+  expect(community.size).toBe(0);
+
+  await handle(message("/promos"));
+  expect(lastText()).toContain("Não há campanha bonificada ativa verificada no momento");
+  expect(send.mock.lastCall?.[0].reply_markup?.inline_keyboard[0]?.[0]).toMatchObject({
+    url: "https://travel-vision.vercel.app/promocoes",
+  });
+
+  await store.accept(owner, String(chat.id), now);
+  await handle(message("/vi GRU MIA"));
+  expect(lastText()).toContain("Faltou: data, programa, milhas.");
+  await handle(message("/vi@TravelVisionBot GRU para LIS 20/03/2027 Smiles 55k 290 executiva"));
+  expect(lastText()).toContain("Relato registrado");
+  expect(community.size).toBe(1);
+  const command = /\/apagar_relato \S+ \S+/.exec(lastText())?.[0];
+  expect(command).toBeDefined();
+  await handle(message(command!));
+  expect(lastText()).toContain("Relato apagado");
+  expect(community.size).toBe(0);
+
+  await handle(message("/ajuda"));
+  expect(lastText()).toContain("/vi GRU LIS");
+  expect(lastText()).toContain("/promos");
+  await handle(message("/desconhecido"));
+  expect(lastText()).toContain("/vi");
+});

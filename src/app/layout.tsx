@@ -75,7 +75,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               © {new Date().getFullYear()} <span translate="no">Travel Vision</span> · Inteligência para viajar
             </span>
             <span>
-              Dados apenas de fontes licenciadas · <a href="/privacidade">Privacidade e LGPD</a>
+              Dados apenas de fontes licenciadas · <a href="/sobre">Sobre</a> · <a href="/termos">Termos</a> ·{" "}
+              <a href="/privacidade">Privacidade e LGPD</a>
             </span>
           </div>
         </footer>

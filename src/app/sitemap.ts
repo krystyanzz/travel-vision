@@ -11,6 +11,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/simulador", changeFrequency: "weekly", priority: 0.75 },
     { path: "/carteira", changeFrequency: "weekly", priority: 0.7 },
     { path: "/radar", changeFrequency: "daily", priority: 0.7 },
+    { path: "/promocoes", changeFrequency: "daily", priority: 0.75 },
+    { path: "/sobre", changeFrequency: "monthly", priority: 0.5 },
+    { path: "/termos", changeFrequency: "monthly", priority: 0.3 },
     { path: "/privacidade", changeFrequency: "monthly", priority: 0.3 },
   ];
 

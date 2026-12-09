@@ -8,6 +8,7 @@ import { parseAlert } from "./parser";
 import { answerQuestion, classifyMessageIntent, type ChatHistoryEntry } from "./assistant";
 import { consentWindow, startTokenPattern, tokenHash, type BotStore, type ChatLink } from "./store";
 import { streamAlert } from "./stream";
+import { createCommunityCommands, type CommunityDeps } from "./vi";
 
 const privateChat = z.object({ id: z.number().int().positive(), type: z.literal("private") });
 const privateMessage = z.object({ chat: privateChat, message_id: z.number().int().positive() });
@@ -31,6 +32,8 @@ interface Dependencies {
   answer?: typeof answerQuestion;
   appBase?: string;
   capabilities?: ProviderCapabilities;
+  /** Store/segredo do Protocolo Comunitário (`/vi`); padrão: runtime de `src/core/awards/community`. */
+  community?: CommunityDeps;
 }
 
 function scheduledCoverageNotice(
@@ -72,7 +75,7 @@ const buttonRow = (accept: string, cancel: string, text: string): Keyboard => ({
     { text: "Cancelar", callback_data: cancel, style: "danger" }]],
 });
 
-export function createBot({ client, repo, store, explore, secret, wake, now = () => new Date(), parse = parseAlert, answer = answerQuestion, appBase, capabilities }: Dependencies) {
+export function createBot({ client, repo, store, explore, secret, wake, now = () => new Date(), parse = parseAlert, answer = answerQuestion, appBase, capabilities, community }: Dependencies) {
   const cashOnlyLive = capabilities?.mode === "live" && !capabilities.awardLive;
   const send = (chat: number, text: string, reply_markup?: Keyboard) => client.sendMessage({ chat_id: chat, text, reply_markup });
   const sign = (chat: number, payload: string) => createHmac("sha256", secret).update(chat + ":" + payload).digest().subarray(0, 12);
@@ -89,6 +92,7 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
     + "por um serviço de IA. Envie apenas detalhes da viagem. Use /esquecer para excluir o vínculo, os alertas e o histórico de envios.";
   const onboarding = "Use /start para aceitar os termos e criar alertas.";
   const expired = "Esta confirmação expirou ou já foi usada. Envie um novo pedido.";
+  const communityCommands = createCommunityCommands({ send, now, appBase, community });
 
   async function start(chat: number, token: string | undefined, link: ChatLink | null) {
     if (token && (!startTokenPattern.test(token) || !await store.pairingOwner(tokenHash(token), now()))) {
@@ -377,6 +381,7 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       const text = message?.text.trim();
       if (!text) return;
       const [command, argument] = text.split(/\s+/, 2);
+      const rest = text.slice(command.length).trim();
       switch (command.toLowerCase().split("@")[0]) {
         case "/start": await start(chat, argument, link); return;
         case "/ajuda":
@@ -392,6 +397,9 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
                 : "• Crie alertas: “Me avise de GRU para LIS em março até R$ 3.000 ou 60k milhas”",
               "• /explorar GRU — melhores ofertas em cache saindo do seu aeroporto",
               "• /alertas — listar, pausar ou excluir seus alertas",
+              "• /vi GRU LIS 20/03/2027 smiles 55k 290 — relatar um resgate que você viu (anônimo)",
+              "• /apagar_relato <id> <recibo> — apagar seu relato na hora (LGPD)",
+              "• /promos livelo — bônus de transferência ativos e faixas históricas",
               "• /esquecer — apagar vínculo, alertas e histórico (LGPD)",
             ].join("\n"),
           );
@@ -406,8 +414,14 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
           if (link?.status === "linked") await showAlerts(chat, link);
           else await send(chat, onboarding);
           return;
+        case "/vi":
+          if (link?.status === "linked") await communityCommands.report(chat, rest);
+          else await send(chat, "Para relatar resgates, aceite os termos primeiro com /start.");
+          return;
+        case "/apagar_relato": await communityCommands.erase(chat, rest); return;
+        case "/promos": await communityCommands.promos(chat, rest); return;
       }
-      if (command.startsWith("/")) await send(chat, "Comandos: /start, /ajuda, /alertas, /explorar GRU e /esquecer.");
+      if (command.startsWith("/")) await send(chat, "Comandos: /start, /ajuda, /alertas, /explorar GRU, /vi, /promos e /esquecer.");
       else if (link?.status === "linked") await parseMessage(chat, text, link);
       else await send(chat, onboarding);
     } catch (error) {
