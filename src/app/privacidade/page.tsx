@@ -56,9 +56,10 @@ export default function PrivacyPage() {
 
         <h2>Sua localização</h2>
         <p>
-          Se você permitir no navegador, usamos sua localização aproximada (arredondada a cerca de 10 km) apenas para
-          sugerir o aeroporto mais próximo como origem. Ela não é enviada nem guardada no servidor. Sem permissão,
-          sugerimos a última origem que você buscou, salva localmente no navegador.
+          Na página inicial, podemos identificar automaticamente a cidade ou região aproximada pelos cabeçalhos da
+          infraestrutura de hospedagem apenas em memória (sem gravar IP e sem pedir permissão de GPS) para priorizar
+          ofertas saindo do aeroporto mais próximo. Se você escolher outro aeroporto ou permitir GPS na busca, a sua
+          escolha manual sempre prevalece e fica salva apenas no navegador.
         </p>
 
         <h2>O que nunca pedimos</h2>

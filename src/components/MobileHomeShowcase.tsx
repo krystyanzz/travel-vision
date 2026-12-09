@@ -53,15 +53,32 @@ export function MobileHomeShowcase({
   const [selectedDest, setSelectedDest] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Lê aeroporto lembrado pelo usuário somente no cliente
+  // Lê aeroporto lembrado pelo usuário; se não houver, detecta silenciosamente pela borda (sem pedir permissão).
   useEffect(() => {
     const resolved = defaultMonitorOrigin({
       urlOrigins: null,
       remembered: readRememberedOrigin(),
       metros: metroOrigins,
     })?.airport;
-    if (resolved) setOrigin(resolved);
-  }, [metroOrigins]);
+    if (resolved) {
+      setOrigin(resolved);
+      return;
+    }
+    if (!isMobile) return;
+    const controller = new AbortController();
+    fetch("/api/geo/origin", { signal: controller.signal, cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((geo: { airport?: string | null; fallbackHub?: string | null } | null) => {
+        if (controller.signal.aborted || !geo) return;
+        const known = new Set<string>(MOBILE_HOME_HUBS.map((h) => h.code));
+        const pick =
+          (geo.airport && known.has(geo.airport) ? geo.airport : null) ??
+          (geo.fallbackHub && known.has(geo.fallbackHub) ? geo.fallbackHub : null);
+        if (pick) setOrigin(pick);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isMobile, metroOrigins]);
 
   // Busca tarifas reais no Neon SOMENTE no mobile (<= 768px) — zero fetch desperdiçado no Desktop
   useEffect(() => {

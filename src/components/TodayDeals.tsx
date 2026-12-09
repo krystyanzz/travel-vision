@@ -9,6 +9,7 @@ import { defaultMonitorOrigin, readRememberedOrigin, type MetroOrigins } from ".
 import { localCivilDate } from "./format";
 import {
   pickTodayDeals,
+  TODAY_DEALS_MAX,
   todayDealsEmptyMessage,
   todayDealsExploreHref,
   todayDealsSummary,
@@ -17,10 +18,32 @@ import {
 
 const SKELETON_CARDS = 6;
 
+type GeoOriginPayload = {
+  airport: string | null;
+  fallbackHub: string | null;
+  city: string | null;
+};
+
 type State =
-  | { status: "loading"; origin: string | null }
-  | { status: "ready"; origin: string | null; cards: TodayDealCard[] }
-  | { status: "error"; origin: string | null };
+  | { status: "loading"; origin: string | null; originCity: string | null }
+  | { status: "ready"; origin: string | null; originCity: string | null; cards: TodayDealCard[] }
+  | { status: "error"; origin: string | null; originCity: string | null };
+
+async function fetchSilentGeoOrigin(signal: AbortSignal): Promise<GeoOriginPayload | null> {
+  try {
+    const res = await fetch("/api/geo/origin", { signal, cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as Partial<GeoOriginPayload> | null;
+    if (!data || typeof data !== "object") return null;
+    return {
+      airport: typeof data.airport === "string" ? data.airport : null,
+      fallbackHub: typeof data.fallbackHub === "string" ? data.fallbackHub : null,
+      city: typeof data.city === "string" ? data.city : null,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Origem lembrada pela busca (mesma chave de useHomeAirport), só lida no navegador, dentro de efeito.
@@ -34,42 +57,81 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
   const isDesktop = useMedia("(min-width: 769px)");
   const { savedMilheiro } = useSavedMilheiro();
   const cpmRef = savedMilheiro ?? 25;
-  const [state, setState] = useState<State>({ status: "loading", origin: null });
+  const [state, setState] = useState<State>({ status: "loading", origin: null, originCity: null });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     // `.d-home-page` fica oculta no mobile (<= 768px): evita fetch desperdiçado de 100 linhas no Neon.
     if (!isDesktop) return;
     const controller = new AbortController();
-    const origin = rememberedOrigin(metroOrigins);
-    setState({ status: "loading", origin });
-    fetchExplore(
-      {
-        origins: origin ? [origin] : [],
-        destinations: [],
-        cabin: "",
-        mode: "both",
-        programs: [],
-        minDealScore: null,
-        verdict: "",
-        directOnly: false,
-        userCpmCostBrl: null,
-        limit: 100,
-      },
-      controller.signal,
-    )
-      .then(outcome => {
-        if (controller.signal.aborted) return;
-        if (!outcome.ok) return setState({ status: "error", origin });
-        const now = new Date();
-        const cards = pickTodayDeals(outcome.data.items, { today: localCivilDate(now), now, origin });
-        setState({ status: "ready", origin, cards });
-      })
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") return;
-        setState({ status: "error", origin });
-      });
-    return () => controller.abort();
+    let active = true;
+
+    async function load() {
+      const remembered = rememberedOrigin(metroOrigins);
+      let origin = remembered;
+      let fallbackHub: string | null = null;
+      let originCity: string | null = null;
+
+      if (!origin) {
+        const geo = await fetchSilentGeoOrigin(controller.signal);
+        if (!active || controller.signal.aborted) return;
+        origin = geo?.airport ?? null;
+        fallbackHub = geo?.fallbackHub ?? null;
+        originCity = geo?.city ?? null;
+      }
+
+      setState({ status: "loading", origin, originCity });
+      const queryOrigins = [...new Set([origin, fallbackHub].filter((code): code is string => Boolean(code)))];
+
+      const outcome = await fetchExplore(
+        {
+          origins: queryOrigins,
+          destinations: [],
+          cabin: "",
+          mode: "both",
+          programs: [],
+          minDealScore: null,
+          verdict: "",
+          directOnly: false,
+          userCpmCostBrl: null,
+          limit: 100,
+        },
+        controller.signal,
+      );
+
+      if (!active || controller.signal.aborted) return;
+      if (!outcome.ok) return setState({ status: "error", origin, originCity });
+
+      const now = new Date();
+      const today = localCivilDate(now);
+      let cards = pickTodayDeals(outcome.data.items, { today, now, origin });
+      let displayOrigin = origin;
+      let displayCity = originCity;
+
+      // Se a cidade detectada tiver poucas rotas em cache, complementa com o hub monitorado mais próximo.
+      if (origin && fallbackHub && fallbackHub !== origin && cards.length < TODAY_DEALS_MAX) {
+        const seenDest = new Set(cards.map((c) => c.destination));
+        const fallbackCards = pickTodayDeals(outcome.data.items, { today, now, origin: fallbackHub })
+          .filter((c) => !seenDest.has(c.destination));
+        if (cards.length === 0 && fallbackCards.length > 0) {
+          displayOrigin = fallbackHub;
+          displayCity = null;
+        }
+        cards = [...cards, ...fallbackCards].slice(0, TODAY_DEALS_MAX);
+      }
+
+      setState({ status: "ready", origin: displayOrigin, originCity: displayCity, cards });
+    }
+
+    load().catch((error: unknown) => {
+      if (error instanceof Error && error.name === "AbortError") return;
+      if (active) setState((prev) => ({ status: "error", origin: prev.origin, originCity: prev.originCity }));
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [attempt, isDesktop, metroOrigins]);
 
   const retry = useCallback(() => setAttempt(n => n + 1), []);
@@ -81,7 +143,13 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
       <div className="container">
         <div className="today-deals-head">
           <div>
-            <span className="eyebrow">Dinheiro e milhas</span>
+            <span className="eyebrow">
+              {state.origin
+                ? state.originCity
+                  ? `Saindo de ${state.originCity} (${state.origin})`
+                  : `Saindo de ${state.origin}`
+                : "Dinheiro e milhas"}
+            </span>
             <h2 id="today-deals-title">Ofertas de hoje</h2>
           </div>
           <Link href={exploreHref} className="today-deals-all">
