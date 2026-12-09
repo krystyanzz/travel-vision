@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { shortDate } from "@/components/format";
 import { PROGRAMS, programName } from "@/core/miles/programs";
 import { activePromotions, CURATED_PROMOTIONS, PROMOTION_TYPE_LABEL } from "@/core/promotions";
@@ -29,6 +30,9 @@ export default function RadarPage() {
             <h1>Radar de promoções</h1>
             <p className="page-bar-sub">Só promoções reais, cada uma com o link da fonte oficial.</p>
           </div>
+          <Link href="/promocoes" className="btn btn-secondary" style={{ minHeight: 44 }}>
+            Bônus de transferência →
+          </Link>
         </div>
 
         {active.length > 0 ? (

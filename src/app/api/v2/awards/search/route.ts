@@ -1,5 +1,5 @@
 import { awardSearchQuerySchema, type ErrorResponse } from "@/core/contracts";
-import { searchAwardsV2 } from "@/core/awards";
+import { getCommunityReportsStore, searchAwardsV2, type CommunityReportsStore } from "@/core/awards";
 import { monitoringRuntime, MonitoringUnavailable } from "@/core/db/runtime";
 import { checkRateLimitAsync, clientIpFromRequest } from "@/core/http/rateLimit";
 
@@ -32,7 +32,13 @@ export async function GET(request: Request) {
 
   try {
     const { repo, capabilities } = await monitoringRuntime();
-    const payload = await searchAwardsV2(parsed.data, { repo, capabilities, now });
+    let communityStore: CommunityReportsStore | undefined;
+    try {
+      communityStore = getCommunityReportsStore();
+    } catch {
+      communityStore = undefined;
+    }
+    const payload = await searchAwardsV2(parsed.data, { repo, communityStore, capabilities, now });
     return Response.json(payload, {
       headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
     });

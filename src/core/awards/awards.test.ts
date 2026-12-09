@@ -16,7 +16,9 @@ import {
   getProgramPartnersGraph,
   greatCircleMiles,
   listAwardPrograms,
+  MemoryCommunityReportsStore,
   searchAwardsV2,
+  submitCommunityReport,
 } from "./index";
 import { GET as getPrograms } from "../../app/api/v2/awards/programs/route";
 import { GET as getProgramPartners } from "../../app/api/v2/awards/programs/[id]/partners/route";
@@ -282,6 +284,41 @@ describe("Travel Vision Award API — searchAwardsV2 & 5-tier evidence", () => {
     expect(response.items[1].evidence.level).toBe("cached");
     expect(response.items[1].program).toBe("tap");
     expect(response.items[2].evidence.level).toBe("chart_estimate");
+  });
+
+  it("integra relatos comunitários (community_report) acima de chart_estimate em searchAwardsV2", async () => {
+    const communityStore = new MemoryCommunityReportsStore();
+    await submitCommunityReport(
+      {
+        origin: "GRU",
+        destination: "LIS",
+        departDate: "2027-03-20",
+        cabin: "economy",
+        program: "smiles",
+        miles: 55_000,
+        taxesBrl: 290,
+      },
+      { store: communityStore, clientFingerprint: "198.51.100.10", secret: "test-secret", now: NOW },
+    );
+
+    const query = awardSearchQuerySchema.parse({
+      origin: "GRU",
+      destination: "LIS",
+      departDate: "2027-03-20",
+      cabin: "economy",
+    });
+
+    const response = await searchAwardsV2(query, {
+      communityStore,
+      capabilities: LIVE_CASH_ONLY,
+      now: NOW,
+    });
+
+    expect(awardSearchResponseSchema.safeParse(response).success).toBe(true);
+    expect(response.items[0].evidence.level).toBe("community_report");
+    expect(response.items[0].program).toBe("smiles");
+    expect(response.items[0].miles).toBe(55_000);
+    expect(response.items[1].evidence.level).toBe("chart_estimate");
   });
 });
 

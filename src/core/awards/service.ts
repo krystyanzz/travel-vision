@@ -11,6 +11,7 @@ import { benchmarkForProgram } from "../cpm/benchmarks";
 import { round2 } from "../cpm/engine";
 import type { MonitoringRepository, SnapshotRecord } from "../db/repository";
 import { estimateAwardCharts } from "./charts";
+import { listCommunityAggregates, type CommunityReportsStore } from "./community";
 import { awardRegionForIata, greatCircleMiles, primaryAirportForPlace, resolvePlaceAirports } from "./geo";
 import {
   canonicalProgramId,
@@ -103,13 +104,14 @@ function snapshotToAwardOfferV2(
 
 export interface SearchAwardsV2Options {
   repo?: Pick<MonitoringRepository, "listSnapshots">;
+  communityStore?: CommunityReportsStore;
   capabilities: ProviderCapabilities;
   now?: Date;
 }
 
 export async function searchAwardsV2(
   query: AwardSearchQuery,
-  { repo, capabilities, now = new Date() }: SearchAwardsV2Options,
+  { repo, communityStore, capabilities, now = new Date() }: SearchAwardsV2Options,
 ): Promise<AwardSearchResponse> {
   const today = now.toISOString().slice(0, 10);
   const resolvedOrigins = resolvePlaceAirports(query.origin);
@@ -229,7 +231,31 @@ export async function searchAwardsV2(
     }
   }
 
-  const items = [...liveItems, ...estimateItems].sort((a, b) => {
+  const communityItems: AwardOfferV2[] = [];
+  if (communityStore) {
+    const pairs: Array<[string, string]> = [];
+    for (const o of resolvedOrigins) {
+      for (const d of resolvedDestinations) {
+        if (o !== d) pairs.push([o, d]);
+      }
+    }
+    const results = await Promise.all(
+      pairs.slice(0, 12).map(([origin, destination]) =>
+        listCommunityAggregates(
+          { origin, destination, cabin: query.cabin, departDate: query.departDate },
+          { store: communityStore, now, options: { bankFilter: query.bank, cashBaselineBrl } },
+        ).catch(() => ({ activeReportCount: 0, items: [] })),
+      ),
+    );
+    for (const res of results) {
+      for (const item of res.items) {
+        if (normalizedPrograms?.length && !normalizedPrograms.includes(item.program)) continue;
+        communityItems.push(item);
+      }
+    }
+  }
+
+  const items = [...liveItems, ...communityItems, ...estimateItems].sort((a, b) => {
     const rankDiff = AWARD_EVIDENCE_RANK[b.evidence.level] - AWARD_EVIDENCE_RANK[a.evidence.level];
     if (rankDiff !== 0) return rankDiff;
     return a.miles - b.miles || a.program.localeCompare(b.program);
@@ -241,8 +267,10 @@ export async function searchAwardsV2(
 
   const disclaimerPtBr =
     liveItems.length > 0
-      ? "Ofertas marcadas como 'confirmed' ou 'cached' vieram de fonte licenciada com horário de observação. Estimativas 'chart_estimate' refletem tabelas publicadas e não garantem assento."
-      : "Nenhuma fonte ao vivo de milhas conectada para esta rota agora. Exibindo apenas estimativas auditadas por tabela oficial (sem assento garantido). Programas dinâmicos brasileiros (Smiles, LATAM Pass, Azul) não recebem estimativa pontual sem observação real.";
+      ? "Ofertas marcadas como 'confirmed' ou 'cached' vieram de fonte licenciada com horário de observação. Relatos 'community_report' e estimativas 'chart_estimate' não garantem assento."
+      : communityItems.length > 0
+        ? "Exibindo relatos voluntários da comunidade ('community_report') e estimativas por tabela oficial ('chart_estimate'). Nenhum assento é garantido: confirme sempre no programa antes de transferir pontos."
+        : "Nenhuma fonte ao vivo de milhas conectada para esta rota agora. Exibindo apenas estimativas auditadas por tabela oficial (sem assento garantido). Programas dinâmicos brasileiros (Smiles, LATAM Pass, Azul) não recebem estimativa pontual sem observação real.";
 
   return {
     version: "v2",

@@ -4,6 +4,7 @@ import { norm } from "../../../src/core/assistant/lexicon";
 import { parse } from "../../../src/core/assistant/parse";
 import type { ExploreResponse, ProviderCapabilities } from "../../../src/core/contracts";
 import { PROGRAM_CPM_BENCHMARKS } from "../../../src/core/cpm/benchmarks";
+import { listTransferPromos } from "../../../src/core/awards/promos";
 import { PROGRAMS, TRANSFER_ROUTES, programName, routesFrom } from "../../../src/core/miles/programs";
 import { sensitiveInput } from "./parser";
 
@@ -129,13 +130,25 @@ export function buildSystemPrompt(
     ? "Hoje o Travel Vision monitora preços reais em DINHEIRO (Econômica) e calcula ponto de equilíbrio/faixa estimada em milhas — ainda NÃO consulta disponibilidade real de assentos em milhas ao vivo. Seja 100% honesto sobre isso e nunca invente que há assento confirmado em milhas."
     : "Nunca invente preços ou assentos confirmados que não estejam no contexto fornecido. Diferencie sempre estimativa/referência de preço real verificado.";
 
+  const promos = listTransferPromos({}, now);
+  const promoRule =
+    promos.activePromos.length > 0
+      ? "Campanhas bonificadas verificadas ativas agora no radar do Travel Vision:\n" +
+        promos.activePromos
+          .map(
+            (p) =>
+              `- ${p.bankName} → ${p.programName}: +${p.bonusPct}%${p.clubBonusPct ? ` (clube +${p.clubBonusPct}%)` : ""} até ${p.endsAt.slice(0, 10)} (${p.sourceUrl})`,
+          )
+          .join("\n")
+      : "Nenhuma campanha de transferência bonificada verificada está cadastrada como ativa hoje no radar do Travel Vision — oriente o viajante a confirmar no app do banco e só transferir após conferir o assento disponível.";
+
   const lines = [
     "Você é o assistente de viagens, passagens aéreas e milhas do Travel Vision no Telegram, voltado ao viajante brasileiro.",
     `Data atual: ${today}.`,
     "Responda em português do Brasil natural, direto, útil e conciso (idealmente entre 3 e 10 linhas, no máximo 1100 caracteres), pronto para leitura no celular.",
     "Use texto limpo (parágrafos curtos e marcadores com '•'). NÃO use tabelas Markdown, NÃO use cabeçalhos '###' e evite asteriscos excessivos.",
     coverageRule,
-    "Nunca afirme que uma promoção de transferência bonificada está ativa hoje sem fonte — oriente o viajante a confirmar no app do banco e só transferir após conferir o assento disponível.",
+    promoRule,
     `Referências internas de milheiro (CPM): ${buildBenchmarksSummary()}.`,
     "Paridades padrão verificadas de transferência (sem bônus):",
     buildTransfersSummary(),

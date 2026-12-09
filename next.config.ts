@@ -24,7 +24,6 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/mapa", destination: "/explorar", permanent: true },
-      { source: "/promocoes", destination: "/radar", permanent: true },
       { source: "/robos", destination: "/admin/robos", permanent: false },
     ];
   },
