@@ -10,7 +10,7 @@ Status possíveis: `a investigar` · `em contato` · `testado` · `aguardando co
 
 | Fornecedor | Motivo |
 |---|---|
-| Seats.aero | Regra 2 da diretriz: proibido como fonte de dados. |
+| Seats.aero (plano pessoal/sem acordo) | Proibido em produção sem aprovação comercial escrita e verificação de cobertura/licitude (`SEATS_AERO_PRODUCTION_APPROVED=true`). |
 | Qualquer fonte com licença só para uso pessoal | Regra 3. |
 | Scraping de sites de companhias, programas ou concorrentes | Regras 4 e 5. |
 
@@ -85,7 +85,7 @@ Caminhos legítimos propostos:
 | Fornecedor | O que foi confirmado em PoC (2026-11-30) | Status técnico no repositório |
 |---|---|---|
 | **EconoMilha API** | Página oficial `/integracao-api` (`HTTP 200`); cobre Smiles, LATAM Pass, Azul, TAP, AA, Delta, Turkish, Copa, Livelo e Esfera. Sem OpenAPI público; requer contrato comercial B2B. | Adaptador `src/core/providers/award/economilha.ts` **implementado**, aguardando credenciais (`ECONOMILHA_API_KEY` + `ECONOMILHA_BASE_URL`). |
-| **Seats.aero Partner API** | `GET /partnerapi/search` (`HTTP 401 missing_partner_key`); cobre Smiles, Azul, LATAM, Aeroplan, Avios, TAP, Flying Blue, AA, United e LifeMiles. Pro `US$ 9,99/mês` (dev/pessoal); uso comercial exige aprovação escrita. | Adaptador `src/core/providers/award/seatsAero.ts` **implementado**, bloqueado em produção sem `SEATS_AERO_PRODUCTION_APPROVED=true`. |
+| **Seats.aero Partner API** | `GET /partnerapi/search` (`HTTP 401 missing_partner_key`); **não oferece suporte direto ao LATAM Pass** (apenas voos LATAM via programas parceiros); cobertura comercial de Smiles e Azul exige confirmação escrita. Pro `US$ 9,99/mês` (dev/pessoal); uso comercial exige aprovação escrita. | Adaptador `src/core/providers/award/seatsAero.ts` **implementado**, bloqueado em produção sem `SEATS_AERO_PRODUCTION_APPROVED=true`. |
 | **AwardClaw API** | OpenAPI 3.1.0 verificado ao vivo (`HTTP 200` em `/api/v1/openapi.json`; `HTTP 401` em `/api/v1/drops`). Foco em Business/First saver (`US$ 15/mês` Pro+, 1.000 req/dia). | Adaptador `src/core/providers/award/awardClaw.ts` **implementado**, bloqueado em produção sem `AWARDCLAW_PRODUCTION_APPROVED=true`. |
 | **Award Travel Finder MCP/API** | `POST /mcp` (`HTTP 401`, OAuth 2.1 Bearer); cobre 27+ companhias (inclui Smiles, TAP, Iberia, Aeroplan; não cobre LATAM/Azul). Builder API `US$ 49/mês`. | Candidato comercial futuro (não implementado por exigir OAuth interativo/plano pago). |
 | **AwardTool / AwardWallet / PointsYeah** | APIs Enterprise/B2B sob contrato comercial; cobertura BR e termos exigem negociação direta. | Candidatos para escala comercial futura. |
