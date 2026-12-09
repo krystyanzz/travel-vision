@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fetchExplore } from "@/lib/exploreApi";
 import { useMedia } from "./ui/Sheet";
+import { useSavedMilheiro } from "./userMilheiro";
 import { defaultMonitorOrigin, readRememberedOrigin, type MetroOrigins } from "./exploreState";
 import { localCivilDate } from "./format";
 import {
@@ -31,6 +32,8 @@ function rememberedOrigin(metros: MetroOrigins): string | null {
 
 export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
   const isDesktop = useMedia("(min-width: 769px)");
+  const { savedMilheiro } = useSavedMilheiro();
+  const cpmRef = savedMilheiro ?? 25;
   const [state, setState] = useState<State>({ status: "loading", origin: null });
   const [attempt, setAttempt] = useState(0);
 
@@ -78,7 +81,7 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
       <div className="container">
         <div className="today-deals-head">
           <div>
-            <span className="eyebrow">Preços em dinheiro</span>
+            <span className="eyebrow">Dinheiro e milhas</span>
             <h2 id="today-deals-title">Ofertas de hoje</h2>
           </div>
           <Link href={exploreHref} className="today-deals-all">
@@ -166,7 +169,13 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
                         <span className="visually-hidden">Data: </span>
                         {card.dateLabel}
                       </span>
-                      {card.milesLabel && <span className="today-deals-miles">{card.milesLabel}</span>}
+                      {card.milesLabel ? (
+                        <span className="today-deals-miles">{card.milesLabel}</span>
+                      ) : (
+                        <span className="today-deals-miles">
+                          Equilíbrio: até {Math.max(1, Math.round(card.cashBrl / cpmRef))}k milhas
+                        </span>
+                      )}
                       {card.upgradeLabel && <span className="today-deals-upgrade">{card.upgradeLabel}</span>}
                     </Link>
                   </li>

@@ -44,8 +44,8 @@ const DESKTOP_TOOLS = [
   {
     id: "radar",
     title: "Radar de bônus",
-    text: "Campanhas oficiais dos programas com link da fonte.",
-    href: "/radar",
+    text: "Campanhas verificadas e histórico de bônus por banco.",
+    href: "/promocoes",
   },
 ] as const;
 

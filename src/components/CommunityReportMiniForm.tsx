@@ -13,6 +13,19 @@ type Receipt = { id: string; token: string };
 const reportPrograms = new Set(["smiles", "latam_pass", "azul_fidelidade", "tap", "avios", "aeroplan", "aadvantage", "flyingblue"]);
 const fieldStyle = { width: "100%", minWidth: 0, minHeight: 44, fontSize: 16 };
 const buttonStyle = { minHeight: 44, whiteSpace: "normal" } as const;
+const quietToggleStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  minHeight: 34,
+  padding: "4px 10px",
+  fontSize: "0.8125rem",
+  color: "var(--text-muted)",
+  background: "transparent",
+  border: "1px solid var(--border)",
+  borderRadius: "var(--radius-pill)",
+  cursor: "pointer",
+} as const;
 
 // Keep the deletion receipt available when the traveller closes and reopens the drawer in this tab.
 const tabReceipts = new Map<string, Receipt>();
@@ -32,6 +45,7 @@ export function CommunityReportMiniForm({ route, onChange }: { route: ReportRout
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
+  const [copied, setCopied] = useState(false);
   const retry = useRef<{ body: string; key: string } | null>(null);
 
   useEffect(() => {
@@ -64,6 +78,7 @@ export function CommunityReportMiniForm({ route, onChange }: { route: ReportRout
       if (!result.success) throw new Error("Não foi possível confirmar o recibo. Tente o envio novamente.");
       tabReceipts.set(routeKey, { id: result.data.report.id, token: result.data.receiptToken });
       receiptsChanged.dispatchEvent(new Event(routeKey));
+      setOpen(false);
       onChange();
     } catch (cause) {
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "Falha na conexão. Tente novamente.");
@@ -85,6 +100,7 @@ export function CommunityReportMiniForm({ route, onChange }: { route: ReportRout
       receiptsChanged.dispatchEvent(new Event(routeKey));
       retry.current = null;
       setDeleted(true);
+      setOpen(false);
       onChange();
     } catch (cause) {
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "Falha na conexão. Tente novamente.");
@@ -93,28 +109,62 @@ export function CommunityReportMiniForm({ route, onChange }: { route: ReportRout
     }
   }
 
+  async function copyReceipt() {
+    if (!receipt) return;
+    try {
+      await navigator.clipboard.writeText(`ID: ${receipt.id}\nRecibo: ${receipt.token}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  }
+
   return (
-    <div style={{ minWidth: 0, borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-      <button type="button" className="btn btn-ghost" style={buttonStyle} aria-expanded={open} aria-controls={panelId}
-        onClick={() => setOpen(!open)}>
-        {receipt ? "Seu relato e recibo" : "Viu um resgate nessa rota? Relatar"}
-      </button>
-      <div id={panelId} hidden={!open}>
+    <div style={{ minWidth: 0, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         {receipt ? (
-          <div style={{ display: "grid", gap: 8, overflowWrap: "anywhere" }}>
-            <strong role="status">Relato enviado</strong>
-            <span>Guarde o identificador e o recibo de exclusão (LGPD) antes de sair desta página. Com eles você pode excluir o relato.</span>
-            <span>Identificador <code>{receipt.id}</code></span>
+          <span role="status" style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+            Relato enviado
+          </span>
+        ) : deleted ? (
+          <span role="status" style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+            Relato excluído
+          </span>
+        ) : (
+          <span style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+            Viu um resgate nessa rota?
+          </span>
+        )}
+        <button
+          type="button"
+          style={quietToggleStyle}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen(!open)}
+        >
+          {receipt ? (open ? "Fechar recibo" : "Recibo") : (open ? "Fechar" : "Relatar")}
+        </button>
+      </div>
+
+      <div id={panelId} hidden={!open} style={{ marginTop: 10 }}>
+        {receipt ? (
+          <div style={{ display: "grid", gap: 8, overflowWrap: "anywhere", fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+            <span>Guarde o recibo LGPD se quiser excluir este relato depois de sair da página.</span>
+            <span>ID <code>{receipt.id}</code></span>
             <span>Recibo <code>{receipt.token}</code></span>
-            <button type="button" className="btn btn-secondary" style={buttonStyle} disabled={busy} onClick={undo}>
-              {busy ? "Excluindo…" : "Desfazer relato"}
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
+              <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: 38 }} onClick={copyReceipt}>
+                {copied ? "Copiado" : "Copiar recibo"}
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 38 }} disabled={busy} onClick={undo}>
+                {busy ? "Excluindo…" : "Desfazer relato"}
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={submit} style={{ display: "grid", gap: 10 }}>
-            {deleted && <span role="status">Relato excluído.</span>}
-            <strong>Vi esse resgate</strong>
-            <span>{origin} → {destination} · {formatShortDate(departDate)} · {CABIN_LABELS[cabin]}</span>
+            <span style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+              {origin} → {destination} · {formatShortDate(departDate)} · {CABIN_LABELS[cabin]}
+            </span>
             <label>Programa
               <select name="program" className="select" style={fieldStyle} required defaultValue="">
                 <option value="" disabled>Selecione o programa</option>
@@ -134,7 +184,7 @@ export function CommunityReportMiniForm({ route, onChange }: { route: ReportRout
             </button>
           </form>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" style={{ marginTop: 8, fontSize: "0.8125rem" }}>{error}</p>}
       </div>
     </div>
   );

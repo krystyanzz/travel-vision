@@ -463,24 +463,228 @@
   }
 
   /* ========================================================================
-     4. Ponto de Equilíbrio + Faixa de 4 Ferramentas na Home Desktop
+     4. Radar de Milhas (Award API v2) + Faixa de 4 Ferramentas na Home Desktop
      ======================================================================== */
   .home-breakeven-section {
     padding: 40px 0;
   }
 
-  .home-breakeven-card {
+  .home-awards-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    gap: clamp(28px, 4vw, 56px);
+    align-items: center;
+  }
+
+  .home-awards-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .home-awards-copy h2 {
+    margin: 0;
+    font-size: clamp(1.65rem, 2.5vw, 2.15rem);
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+    max-width: 18ch;
+  }
+
+  .home-awards-copy p {
+    margin: 0;
+    max-width: 46ch;
+    line-height: 1.6;
+    font-size: 0.95rem;
+  }
+
+  .home-awards-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin-top: 4px;
+  }
+
+  .home-awards-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+  }
+
+  .home-awards-pill {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .home-awards-pill:hover {
+    color: var(--text);
+  }
+
+  .home-awards-pill.is-active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  }
+
+  .home-awards-board {
     border-radius: 22px;
     border: 1px solid var(--border);
     background: var(--surface);
     box-shadow: var(--d-card-shadow);
-    padding: 24px;
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
 
-  .home-breakeven-result {
-    border-radius: 16px;
+  .home-awards-board-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .home-awards-board-route {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.25rem;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .home-awards-board-route span {
+    color: var(--accent);
+    font-size: 1rem;
+  }
+
+  .home-awards-board-sub {
+    margin: 4px 0 0;
+    font-size: 0.8125rem;
+  }
+
+  .home-awards-cash-ref {
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .home-awards-cash-ref span {
+    font-size: 0.75rem;
+  }
+
+  .home-awards-cash-ref strong {
+    font-size: 1.05rem;
+    color: var(--text);
+  }
+
+  .home-awards-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .home-awards-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .home-awards-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 4px;
+  }
+
+  .home-awards-row-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .home-awards-row-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.92rem;
+  }
+
+  .home-awards-tag {
+    font-size: 0.75rem;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
     background: var(--surface-subtle);
-    padding: 16px 18px;
+  }
+
+  .home-awards-tag.is-live {
+    color: var(--ok, #10b981);
+    border-color: color-mix(in srgb, var(--ok, #10b981) 35%, transparent);
+    background: color-mix(in srgb, var(--ok, #10b981) 10%, transparent);
+  }
+
+  .home-awards-tag.is-community {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+
+  .home-awards-bank,
+  .home-awards-wallet {
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+
+  .home-awards-wallet {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .home-awards-row-miles {
+    text-align: right;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .home-awards-row-miles strong {
+    font-size: 0.98rem;
+    color: var(--text);
+  }
+
+  .home-awards-row-miles small {
+    font-size: 0.75rem;
+  }
+
+  .home-awards-footnote {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
   }
 
   .d-home-tools {
