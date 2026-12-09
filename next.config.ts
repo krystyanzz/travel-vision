@@ -40,7 +40,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/:file(hero-aircraft\\.mp4|hero-aircraft-poster\\.png|telegram-bot-avatar\\.png)",
+        source: "/:file(hero-aircraft\\.mp4|hero-aircraft-poster\\.png|telegram-bot-avatar\\.png|og-image\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|favicon\\.svg)",
         headers: [
           { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" },
         ],

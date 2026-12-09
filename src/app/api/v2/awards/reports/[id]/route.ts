@@ -3,6 +3,7 @@ import {
   CommunityReportsUnavailable,
   deleteCommunityReport,
   getCommunityReportsStore,
+  hashRateLimitClient,
   RECEIPT_TOKEN_PATTERN,
 } from "@/core/awards/community";
 import type { ErrorResponse } from "@/core/contracts";
@@ -20,7 +21,7 @@ function failure(code: ErrorResponse["error"]["code"], message: string, status: 
 /** Exclusão LGPD imediata de um relato comunitário mediante o comprovante (`X-Report-Receipt`). */
 export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   const now = new Date();
-  const rl = await checkRateLimitAsync(`awards-v2-reports-delete:${clientIpFromRequest(request)}`, {
+  const rl = await checkRateLimitAsync(`awards-v2-reports-delete:${hashRateLimitClient(clientIpFromRequest(request))}`, {
     maxRequests: 20,
     windowMs: 60_000,
     nowMs: now.getTime(),

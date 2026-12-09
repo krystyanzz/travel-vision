@@ -50,22 +50,27 @@ export default function SobrePage() {
         </p>
         <ul>
           <li>
-            <strong>Resgate confirmado / em cache licenciado:</strong> cotação observada em fonte autorizada com
+            <strong>Resgate confirmado (<code>confirmed</code>):</strong> cotação fresca em fonte autorizada com
             horário de coleta.
           </li>
           <li>
-            <strong>Indício de inventário parceiro:</strong> sinal de classe de reserva observado em canal licenciado.
+            <strong>Cache licenciado (<code>cached</code>):</strong> observação recente de fonte autorizada dentro da
+            janela de validade contratual.
           </li>
           <li>
-            <strong>Relato da comunidade (&ldquo;Vi esse resgate&rdquo;):</strong> avistamentos voluntários enviados por
+            <strong>Indício de inventário parceiro (<code>inventory_signal</code>):</strong> sinal de classe de reserva
+            observado em canal licenciado.
+          </li>
+          <li>
+            <strong>Relato da comunidade (<code>community_report</code>):</strong> avistamentos voluntários enviados por
             viajantes, com decaimento por tempo e selo de corroboração quando confirmados por múltiplos relatos
             independentes.
           </li>
           <li>
-            <strong>Faixa estimada por tabela oficial:</strong> cálculo determinístico por distância ou zona para
-            programas com tabela publicada (Avios, Aeroplan, TAP, AAdvantage). Sempre exibido como{" "}
-            <em>sem assento garantido</em>. Programas brasileiros com tarifação 100% dinâmica (Smiles, LATAM Pass e Azul)
-            não recebem estimativa pontual inventada.
+            <strong>Faixa estimada por tabela oficial (<code>chart_estimate</code>):</strong> cálculo determinístico por
+            distância ou zona para programas com tabela publicada (Avios, Aeroplan, TAP, AAdvantage). Sempre exibido
+            como <em>sem assento garantido</em>. Programas brasileiros com tarifação 100% dinâmica (Smiles, LATAM Pass e
+            Azul) não recebem estimativa pontual inventada.
           </li>
         </ul>
 

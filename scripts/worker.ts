@@ -4,6 +4,7 @@ import { demoRoutes, LIVE_CASH_ROUTES, storeMockFx } from "../src/core/db/runtim
 import { WorkerDatabaseConfigurationError } from "../src/core/db/workerRole";
 import { createPostgresRepository } from "../src/core/db/postgresRepo";
 import { MemoryMonitoringRepository } from "../src/core/db/memoryRepo";
+import { getCommunityReportsStore } from "../src/core/awards/community";
 import { DAY_MS } from "../src/core/cpm/engine";
 import { fetchPtax } from "../src/core/providers/fx/bcbPtax";
 import { mocksAllowed } from "../src/core/providers/mock/mockFlightProvider";
@@ -87,6 +88,14 @@ async function main() {
               console.log(
                 `Purga concluída: desativados=${pruned.deactivatedSnapshots}, removidos=${pruned.deletedInactiveSnapshots}, historico_90d=${pruned.deletedHistory}`,
               );
+            }
+            try {
+              const expiredReports = await getCommunityReportsStore(env).purgeExpired(new Date());
+              if (expiredReports > 0) {
+                console.log(`Purga de relatos comunitários expirados: ${expiredReports}`);
+              }
+            } catch {
+              // Ignora se a store comunitária não estiver disponível neste ambiente.
             }
           } catch {
             console.error("Falha na purga de snapshots/histórico; coleta preservada.");

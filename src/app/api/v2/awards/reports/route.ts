@@ -3,6 +3,7 @@ import {
   CommunityReportsUnavailable,
   COMMUNITY_DISCLAIMER_PT_BR,
   getCommunityReportsStore,
+  hashRateLimitClient,
   IDEMPOTENCY_KEY_PATTERN,
   listCommunityAggregates,
   resolveCommunitySecret,
@@ -32,7 +33,7 @@ function isUniqueViolation(error: unknown): boolean {
 export async function POST(request: Request) {
   const now = new Date();
   const ip = clientIpFromRequest(request);
-  const rl = await checkRateLimitAsync(`awards-v2-reports-post:${ip}`, {
+  const rl = await checkRateLimitAsync(`awards-v2-reports-post:${hashRateLimitClient(ip)}`, {
     maxRequests: 10,
     windowMs: 10 * 60_000,
     nowMs: now.getTime(),
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   const now = new Date();
-  const rl = await checkRateLimitAsync(`awards-v2-reports-get:${clientIpFromRequest(request)}`, {
+  const rl = await checkRateLimitAsync(`awards-v2-reports-get:${hashRateLimitClient(clientIpFromRequest(request))}`, {
     maxRequests: 60,
     windowMs: 60_000,
     nowMs: now.getTime(),
@@ -144,7 +145,7 @@ export async function GET(request: Request) {
       generatedAt: now.toISOString(),
     };
     return Response.json(payload, {
-      headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=60" },
+      headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {
     if (error instanceof CommunityReportsUnavailable) {

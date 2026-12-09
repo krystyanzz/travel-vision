@@ -406,8 +406,9 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
           return;
         case "/esquecer":
           chatHistory.delete(chat);
+          await communityCommands.eraseAllForChat(chat);
           if (link) await store.unlink(link.ownerId, link);
-          await send(chat, "O vínculo, os alertas e o histórico de envios deste chat foram excluídos do Travel Vision.");
+          await send(chat, "O vínculo, os alertas, os relatos e o histórico deste chat foram excluídos do Travel Vision.");
           return;
         case "/explorar": await showExplore(chat, argument); return;
         case "/alertas":

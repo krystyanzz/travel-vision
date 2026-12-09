@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { shortDate } from "@/components/format";
+import { TransferPromosSection } from "@/components/TransferPromosSection";
 import { PROGRAMS, programName } from "@/core/miles/programs";
 import { activePromotions, CURATED_PROMOTIONS, PROMOTION_TYPE_LABEL } from "@/core/promotions";
 
@@ -80,6 +81,9 @@ export default function RadarPage() {
               </article>
             );
           })}
+        </div>
+        <div style={{ marginTop: "var(--space-6)" }}>
+          <TransferPromosSection />
         </div>
       </div>
     </div>

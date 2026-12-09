@@ -404,7 +404,7 @@ describe("rotas /api/v2/awards/reports", () => {
     expect((await post({ ...baseInput, departDate: futureDate(), program: "fake_prog" }, "192.0.2.11")).status).toBe(422);
   });
 
-  it("POST com Idempotency-Key repetida devolve 200 com replay", async () => {
+  it("POST com Idempotency-Key repetida devolve 200 com replay e 422 se payload mudar", async () => {
     const body = { ...baseInput, departDate: futureDate() };
     const a = await post(body, "192.0.2.12", { "idempotency-key": "idem-route-0001" });
     const b = await post(body, "192.0.2.12", { "idempotency-key": "idem-route-0001" });
@@ -413,6 +413,9 @@ describe("rotas /api/v2/awards/reports", () => {
     const bj = communityReportCreateResponseSchema.parse(await b.json());
     expect(bj.replayed).toBe(true);
     expect(store.size).toBe(1);
+
+    const conflict = await post({ ...body, destination: "MIA" }, "192.0.2.12", { "idempotency-key": "idem-route-0001" });
+    expect(conflict.status).toBe(422);
   });
 
   it("DELETE valida UUID", async () => {

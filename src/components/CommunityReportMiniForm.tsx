@@ -59,7 +59,8 @@ export function CommunityReportMiniForm({ route, onChange }: { route: ReportRout
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": retry.current.key }, body,
       });
       if (!response.ok) throw await reportError(response, "Não foi possível enviar seu relato.");
-      const result = communityReportCreateResponseSchema.safeParse(await response.json());
+      const rawJson = await response.json().catch(() => null);
+      const result = communityReportCreateResponseSchema.safeParse(rawJson);
       if (!result.success) throw new Error("Não foi possível confirmar o recibo. Tente o envio novamente.");
       tabReceipts.set(routeKey, { id: result.data.report.id, token: result.data.receiptToken });
       receiptsChanged.dispatchEvent(new Event(routeKey));

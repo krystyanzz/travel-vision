@@ -73,7 +73,7 @@ export function awardRegionForIata(code: string): AwardRegion {
 export function greatCircleMiles(originCode: string, destinationCode: string): number | null {
   const a = airport(primaryAirportForPlace(originCode));
   const b = airport(primaryAirportForPlace(destinationCode));
-  if (!a || !b) return null;
+  if (!a || !b || a.iata === b.iata) return null;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
   const dLon = toRad(b.lon - a.lon);

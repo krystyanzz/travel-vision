@@ -6,12 +6,14 @@ import {
   CommunityReportsUnavailable,
   communityTtlHours,
   deleteCommunityReport,
+  deleteCommunityReportsForClient,
   getCommunityReportsStore,
   RECEIPT_TOKEN_PATTERN,
   resolveCommunitySecret,
   submitCommunityReport,
   type CommunityReportsStore,
 } from "../../../src/core/awards/community";
+import { civilDateInSaoPaulo } from "../../../src/core/contracts/communityReports";
 import { getAwardProgramMeta } from "../../../src/core/awards/graph";
 import { listTransferPromos } from "../../../src/core/awards/promos";
 import type { Keyboard } from "./client";
@@ -52,6 +54,7 @@ function normalizeCompoundNames(text: string): string {
     .replace(/\bflying\s+blue\b/gi, "flyingblue")
     .replace(/\btudo\s+azul\b/gi, "tudoazul")
     .replace(/\bazul\s+fidelidade\b/gi, "azul_fidelidade")
+    .replace(/\btap\s+miles\s*&\s*go\b/gi, "tap")
     .replace(/\bmiles\s*&\s*go\b/gi, "tap")
     .replace(/\bpremium\s+economy\b/gi, "premium_economy")
     .replace(/(\d)\s+mil\b/gi, "$1mil")
@@ -84,10 +87,11 @@ export function parseViDate(token: string, now: Date): string | null {
     const year = br[3].length === 2 ? 2000 + Number(br[3]) : Number(br[3]);
     return civilDate(year, month, day);
   }
-  const today = now.toISOString().slice(0, 10);
-  const thisYear = civilDate(now.getUTCFullYear(), month, day);
+  const today = civilDateInSaoPaulo(now);
+  const currentYear = Number(today.slice(0, 4));
+  const thisYear = civilDate(currentYear, month, day);
   if (thisYear && thisYear >= today) return thisYear;
-  return civilDate(now.getUTCFullYear() + 1, month, day);
+  return civilDate(currentYear + 1, month, day);
 }
 
 interface NumberToken { value: number; kind: "miles" | "taxes" | "plain" }
@@ -105,7 +109,7 @@ function parseNumberToken(token: string): NumberToken | null {
   if (/^\d{1,3}(?:\.\d{3})+$/.test(body)) {
     return { value: Number(body.replaceAll(".", "")), kind: money ? "taxes" : "plain" };
   }
-  if (/^\d{1,3}(?:\.\d{3})*,\d{1,2}$/.test(body)) {
+  if (/^(?:\d{1,3}(?:\.\d{3})*|\d+),\d{1,2}$/.test(body)) {
     return { value: Number(body.replaceAll(".", "").replace(",", ".")), kind: "taxes" };
   }
   if (/^\d+(?:\.\d{1,2})?$/.test(body)) {
@@ -261,13 +265,34 @@ const BANK_ALIASES: Record<string, string> = {
 export function createCommunityCommands({ send, now, appBase, community = {} }: CommandContext) {
   const resolveStore = community.store ?? (() => getCommunityReportsStore());
   const resolveSecret = community.secret ?? (() => resolveCommunitySecret());
+  const reportHits = new Map<number, number[]>();
+  const REPORT_WINDOW_MS = 10 * 60_000;
+  const MAX_REPORTS_PER_WINDOW = 5;
+
+  function allowReport(chat: number, current: Date): boolean {
+    const cutoff = current.getTime() - REPORT_WINDOW_MS;
+    const recent = (reportHits.get(chat) ?? []).filter((ts) => ts > cutoff);
+    if (recent.length >= MAX_REPORTS_PER_WINDOW) {
+      reportHits.set(chat, recent);
+      return false;
+    }
+    recent.push(current.getTime());
+    if (reportHits.size >= 10_000 && !reportHits.has(chat)) reportHits.clear();
+    reportHits.set(chat, recent);
+    return true;
+  }
 
   async function report(chat: number, args: string) {
-    const parsed = parseViCommand(args, now());
+    const current = now();
+    const parsed = parseViCommand(args, current);
     if (!parsed.ok) {
       await send(chat, parsed.reason === "sensitive"
         ? "Por segurança, não envie CPF, e-mail, links, senhas ou números de documento. Use só os dados do voo.\n\n" + VI_GUIDE
         : guideFor(parsed));
+      return;
+    }
+    if (!allowReport(chat, current)) {
+      await send(chat, "Limite de relatos atingido (5 a cada 10 minutos). Aguarde um pouco antes de enviar outro.");
       return;
     }
     let result: Awaited<ReturnType<typeof submitCommunityReport>>;
@@ -277,7 +302,7 @@ export function createCommunityCommands({ send, now, appBase, community = {} }: 
         // O chat só entra no HMAC rotacionável em memória; nunca é persistido em claro.
         clientFingerprint: `telegram:${chat}`,
         secret: resolveSecret(),
-        now: now(),
+        now: current,
       });
     } catch (error) {
       if (error instanceof CommunityReportRejected) {
@@ -354,6 +379,15 @@ export function createCommunityCommands({ send, now, appBase, community = {} }: 
     await send(chat, lines.join("\n"), url ? { inline_keyboard: [[{ text: "Ver promoções no site", style: "success", url }]] } : undefined);
   }
 
-  return { report, erase, promos };
+  async function eraseAllForChat(chat: number) {
+    reportHits.delete(chat);
+    try {
+      await deleteCommunityReportsForClient(`telegram:${chat}`, resolveSecret(), resolveStore(), now());
+    } catch {
+      // Melhor esforço: não bloqueia `/esquecer` se a store comunitária estiver indisponível.
+    }
+  }
+
+  return { report, erase, eraseAllForChat, promos };
 }
 

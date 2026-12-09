@@ -74,23 +74,23 @@ const EXTRA_PARTNER_EDGES: ExtraPartnerEdge[] = [
   ...["TP", "LH", "LX", "OS", "AC", "UA", "CM", "TK", "AV", "ET", "NH", "AD"].map((airline) => ({
     program: "tap",
     airline,
-    evidence: "oficial" as const,
+    evidence: "secundaria" as const,
     sourceUrl: TAP_STAR_URL,
     checkedAt: CHART_REVIEWED,
   })),
-  // Iberia / British Airways (Avios — oneworld + parceiros diretos)
-  ...["IB", "BA", "QR", "AA", "AY", "JL", "CX", "QF", "RJ", "EI", "LA"].map((airline) => ({
+  // Iberia / British Airways (Avios — oneworld)
+  ...["IB", "BA", "QR", "AA", "AY", "JL", "CX", "QF", "RJ", "EI"].map((airline) => ({
     program: "avios",
     airline,
-    evidence: "oficial" as const,
+    evidence: "secundaria" as const,
     sourceUrl: AVIOS_URL,
     checkedAt: CHART_REVIEWED,
   })),
   // Air Canada Aeroplan (Star Alliance + bilaterais relevantes ao Brasil)
-  ...["AC", "TP", "LH", "LX", "OS", "UA", "CM", "TK", "AV", "ET", "NH", "AD", "G3", "EK", "EY"].map((airline) => ({
+  ...["AC", "TP", "LH", "LX", "OS", "UA", "CM", "TK", "AV", "ET", "NH", "AD", "EK", "EY"].map((airline) => ({
     program: "aeroplan",
     airline,
-    evidence: "oficial" as const,
+    evidence: "secundaria" as const,
     sourceUrl: AEROPLAN_URL,
     checkedAt: CHART_REVIEWED,
   })),
@@ -98,7 +98,7 @@ const EXTRA_PARTNER_EDGES: ExtraPartnerEdge[] = [
   ...["AA", "BA", "IB", "QR", "JL", "CX", "QF", "AY", "RJ", "AS", "G3", "EY"].map((airline) => ({
     program: "aadvantage",
     airline,
-    evidence: "oficial" as const,
+    evidence: "secundaria" as const,
     sourceUrl: AA_PARTNERS_URL,
     checkedAt: CHART_REVIEWED,
   })),
@@ -106,7 +106,7 @@ const EXTRA_PARTNER_EDGES: ExtraPartnerEdge[] = [
   ...["AF", "KL", "DL", "AM", "AR", "UX", "KQ", "G3"].map((airline) => ({
     program: "flyingblue",
     airline,
-    evidence: "oficial" as const,
+    evidence: "secundaria" as const,
     sourceUrl: FB_URL,
     checkedAt: CHART_REVIEWED,
   })),

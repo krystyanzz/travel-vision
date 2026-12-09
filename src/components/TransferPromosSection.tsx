@@ -3,10 +3,10 @@ import { listTransferPromos } from "@/core/awards/promos";
 import { int } from "./format";
 
 const portals = [
-  { id: "livelo", label: "Livelo", url: "https://www.livelo.com.br/ofertas" },
-  { id: "esfera", label: "Esfera", url: "https://www.esfera.com.vc/transfira-pontos-esfera" },
-  { id: "c6_atomos", label: "C6 Átomos", url: "https://www.c6bank.com.br/programa-de-pontos-atomos/" },
-  { id: "itau", label: "Itaú", url: "https://www.itau.com.br/pontos-e-cashback" },
+  { id: "livelo", label: "Livelo", url: "https://www.livelo.com.br/ganhe-pontos/promocoes" },
+  { id: "esfera", label: "Esfera", url: "https://www.esfera.com.vc/promocoes" },
+  { id: "c6_atomos", label: "C6 Átomos", url: "https://www.c6bank.com.br/atomos/" },
+  { id: "itau", label: "Itaú", url: "https://www.itau.com.br/cartoes/" },
 ];
 const touchLink = { display: "inline-flex", alignItems: "center", minHeight: 44, fontSize: "0.875rem" };
 const deadline = new Intl.DateTimeFormat("pt-BR", {

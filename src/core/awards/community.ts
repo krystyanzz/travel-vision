@@ -97,7 +97,14 @@ export interface CommunityReportsStore {
   getReceiptHash(id: string): Promise<string | null>;
   /** Apaga somente se o `receiptHash` ainda corresponder (proteção contra corrida). */
   deleteById(id: string, receiptHash: string): Promise<boolean>;
+  /** Exclusão em cascata por hashes de colaborador (ex.: `/esquecer` no Telegram). */
+  deleteByReporterHashes?(reporterHashes: string[]): Promise<number>;
   purgeExpired(now: Date): Promise<number>;
+}
+
+/** Pseudonimiza um IP antes de usá-lo como chave persistida no rate limit (`api_rate_limits.bucket_key`). */
+export function hashRateLimitClient(clientIp: string): string {
+  return createHash("sha256").update(`tv-rl:${clientIp}`).digest("hex").slice(0, 24);
 }
 
 function slotKey(r: Pick<StoredCommunityReport, "origin" | "destination" | "departDate" | "cabin" | "program">): string {
@@ -110,6 +117,17 @@ export class MemoryCommunityReportsStore implements CommunityReportsStore {
   private readonly byId = new Map<string, StoredCommunityReport>();
 
   async upsert(report: StoredCommunityReport) {
+    if (report.idempotencyKeyHash) {
+      for (const [id, r] of this.byId) {
+        if (
+          r.reporterHash === report.reporterHash &&
+          r.idempotencyKeyHash === report.idempotencyKeyHash &&
+          r.expiresAt <= report.reportedAt
+        ) {
+          this.byId.delete(id);
+        }
+      }
+    }
     const slot = slotKey(report);
     const existing = [...this.byId.values()].find(
       (r) => r.reporterHash === report.reporterHash && slotKey(r) === slot,
@@ -153,6 +171,19 @@ export class MemoryCommunityReportsStore implements CommunityReportsStore {
     const current = this.byId.get(id);
     if (!current || current.receiptHash !== receiptHash) return false;
     return this.byId.delete(id);
+  }
+
+  async deleteByReporterHashes(reporterHashes: string[]) {
+    if (!reporterHashes.length) return 0;
+    const set = new Set(reporterHashes);
+    let removed = 0;
+    for (const [id, r] of this.byId) {
+      if (set.has(r.reporterHash)) {
+        this.byId.delete(id);
+        removed++;
+      }
+    }
+    return removed;
   }
 
   async purgeExpired(now: Date) {
@@ -231,6 +262,13 @@ export class PostgresCommunityReportsStore implements CommunityReportsStore {
   constructor(private readonly pool: Pick<Pool, "query">) {}
 
   async upsert(report: StoredCommunityReport) {
+    if (report.idempotencyKeyHash) {
+      await this.pool.query(
+        `DELETE FROM community_award_reports
+         WHERE reporter_hash = $1 AND idempotency_key_hash = $2 AND expires_at <= $3::timestamptz`,
+        [report.reporterHash, report.idempotencyKeyHash, report.reportedAt],
+      );
+    }
     const { rows } = await this.pool.query<CommunityReportRow>(
       `INSERT INTO community_award_reports (
          id, origin_iata, destination_iata, depart_date, cabin, program, miles, taxes_brl,
@@ -314,6 +352,15 @@ export class PostgresCommunityReportsStore implements CommunityReportsStore {
       [id, receiptHash],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async deleteByReporterHashes(reporterHashes: string[]) {
+    if (!reporterHashes.length) return 0;
+    const result = await this.pool.query(
+      `DELETE FROM community_award_reports WHERE reporter_hash = ANY($1::text[])`,
+      [reporterHashes],
+    );
+    return result.rowCount ?? 0;
   }
 
   async purgeExpired(now: Date) {
@@ -430,7 +477,8 @@ export type CommunityRejectionCode =
   | "TAXES_OUT_OF_RANGE"
   | "DATE_IN_PAST"
   | "DATE_TOO_FAR"
-  | "SAME_ORIGIN_DESTINATION";
+  | "SAME_ORIGIN_DESTINATION"
+  | "IDEMPOTENCY_CONFLICT";
 
 export interface CommunityPlausibilityIssue {
   code: CommunityRejectionCode;
@@ -528,14 +576,40 @@ export async function submitCommunityReport(
   const idempotencyKeyHash = ctx.idempotencyKey ? hashIdempotencyKey(ctx.idempotencyKey) : null;
   const receiptToken = issueReceiptToken(ctx.secret, reporterHash, ctx.idempotencyKey);
 
+  const program = canonicalProgramId(input.program);
+  const normalizedTaxes = input.taxesBrl === undefined ? null : round2(input.taxesBrl);
+  const normalizedCarrier = input.operatingCarrier ?? null;
+  const normalizedStops = input.stops ?? null;
+  const normalizedSeats = input.seatsObserved ?? null;
+  const normalizedQualifiers = [...(input.qualifiers ?? [])].sort();
+
   if (idempotencyKeyHash) {
     const previous = await ctx.store.findByIdempotency(reporterHash, idempotencyKeyHash, ctx.now);
-    if (previous && safeEqualHex(previous.receiptHash, hashReceiptToken(receiptToken))) {
-      return { report: toPublicCommunityReport(previous), receiptToken, deduplicated: false, replayed: true };
+    if (previous) {
+      const samePayload =
+        previous.origin === input.origin &&
+        previous.destination === input.destination &&
+        previous.departDate === input.departDate &&
+        previous.cabin === input.cabin &&
+        previous.program === program &&
+        previous.miles === input.miles &&
+        previous.taxesBrl === normalizedTaxes &&
+        previous.operatingCarrier === normalizedCarrier &&
+        previous.stops === normalizedStops &&
+        previous.seatsObserved === normalizedSeats &&
+        previous.qualifiers.length === normalizedQualifiers.length &&
+        previous.qualifiers.every((q, i) => q === normalizedQualifiers[i]);
+      if (!samePayload) {
+        throw new CommunityReportRejected([
+          { code: "IDEMPOTENCY_CONFLICT", messagePtBr: "Idempotency-Key já utilizada para outro relato." },
+        ]);
+      }
+      if (safeEqualHex(previous.receiptHash, hashReceiptToken(receiptToken))) {
+        return { report: toPublicCommunityReport(previous), receiptToken, deduplicated: false, replayed: true };
+      }
     }
   }
 
-  const program = canonicalProgramId(input.program);
   const reportedAt = ctx.now.toISOString();
   const expiresAt = new Date(ctx.now.getTime() + communityTtlHours(input.cabin) * HOUR_MS).toISOString();
   const { report, deduplicated } = await ctx.store.upsert({
@@ -546,11 +620,11 @@ export async function submitCommunityReport(
     cabin: input.cabin,
     program,
     miles: input.miles,
-    taxesBrl: input.taxesBrl === undefined ? null : round2(input.taxesBrl),
-    operatingCarrier: input.operatingCarrier ?? null,
-    stops: input.stops ?? null,
-    seatsObserved: input.seatsObserved ?? null,
-    qualifiers: [...(input.qualifiers ?? [])].sort(),
+    taxesBrl: normalizedTaxes,
+    operatingCarrier: normalizedCarrier,
+    stops: normalizedStops,
+    seatsObserved: normalizedSeats,
+    qualifiers: normalizedQualifiers,
     reliability: 1,
     reporterHash,
     receiptHash: hashReceiptToken(receiptToken),
@@ -579,6 +653,26 @@ export async function deleteCommunityReport(
   if (!safeEqualHex(storedHash, candidateHash)) return "unauthorized";
   const deleted = await store.deleteById(id, storedHash);
   return deleted ? "deleted" : "not_found";
+}
+
+/** Exclusão LGPD em cascata para um colaborador (janelas atual e anterior da rotação HMAC). */
+export async function deleteCommunityReportsForClient(
+  clientFingerprint: string,
+  secret: string,
+  store: CommunityReportsStore,
+  now: Date,
+  rotationMs = COMMUNITY_REPORTER_ROTATION_MS,
+): Promise<number> {
+  if (!store.deleteByReporterHashes) return 0;
+  const currentHash = computeReporterHash(clientFingerprint, secret, now, rotationMs);
+  const previousHash = computeReporterHash(
+    clientFingerprint,
+    secret,
+    new Date(now.getTime() - rotationMs),
+    rotationMs,
+  );
+  const hashes = currentHash === previousHash ? [currentHash] : [currentHash, previousHash];
+  return store.deleteByReporterHashes(hashes);
 }
 
 // ---------------------------------------------------------------------------
@@ -700,7 +794,11 @@ export function aggregateCommunityReports(
 
     const warnings = ["COMMUNITY_REPORT_UNVERIFIED"];
     if (!corroborated) warnings.push("COMMUNITY_REPORT_NOT_CORROBORATED");
-    if (coherent.length < group.length) warnings.push("COMMUNITY_REPORT_OUTLIERS_IGNORED");
+    if (coherent.length === 0 && group.length > 1) {
+      warnings.push("COMMUNITY_REPORT_DIVERGENT_VALUES");
+    } else if (coherent.length > 0 && coherent.length < group.length) {
+      warnings.push("COMMUNITY_REPORT_OUTLIERS_IGNORED");
+    }
     if (taxesBrl === null) warnings.push("MISSING_AWARD_TAXES");
     for (const q of qualifiers) warnings.push(`COMMUNITY_QUALIFIER_${q.toUpperCase()}`);
 

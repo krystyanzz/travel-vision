@@ -24,7 +24,13 @@ export const metadata: Metadata = {
     }
   })(),
   title: { default: "Travel Vision | Milhas e dinheiro no mesmo radar", template: "%s · Travel Vision" },
-  icons: { icon: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Cpath d='M7 22Q14 10 24 11M21 8l4 3-4 4' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3C/svg%3E" },
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   description: "Compare preços reais de passagens e descubra quando vale usar milhas ou dinheiro. Feito para o viajante brasileiro que acumula pontos.",
   alternates: { canonical: "./" },
   // Sem title/description aqui de propósito: o Next preenche og:title e og:description com o title e a description
@@ -33,7 +39,11 @@ export const metadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     siteName: "Travel Vision",
-    images: [{ url: "/hero-aircraft-poster.png", width: 1066, height: 600, alt: "Avião comercial em voo de cruzeiro acima das nuvens" }],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Travel Vision — Milhas e dinheiro no mesmo radar" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: ["/og-image.png"],
   },
 };
 

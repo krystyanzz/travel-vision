@@ -147,4 +147,28 @@ describe("comandos comunitários", () => {
     await commands.promos(111, "nubank");
     expect(lastText()).toContain("Banco não reconhecido");
   });
+
+  it("usa fuso de São Paulo em DD/MM, aceita R$ 1290,50 e TAP Miles&Go, limita spam e apaga em cascata", async () => {
+    // 22h em São Paulo do dia 09/12/2026 = 01h UTC de 10/12/2026
+    const spNight = new Date("2026-12-10T01:00:00Z");
+    const parsed = parseViCommand("GRU LIS 09/12 TAP Miles&Go 55k R$ 1290,50", spNight);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.input.departDate).toBe("2026-12-09");
+      expect(parsed.input.program).toBe("tap");
+      expect(parsed.input.taxesBrl).toBe(1290.5);
+    }
+
+    const { store, commands, lastText } = setup();
+    for (let i = 0; i < 5; i++) {
+      await commands.report(111, `GRU LIS 2${i}/03/2027 smiles 55k 290`);
+    }
+    expect(store.size).toBe(5);
+    await commands.report(111, "GRU MIA 28/03/2027 smiles 60k 300");
+    expect(lastText()).toContain("Limite de relatos atingido");
+    expect(store.size).toBe(5);
+
+    await commands.eraseAllForChat(111);
+    expect(store.size).toBe(0);
+  });
 });

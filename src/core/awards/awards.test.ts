@@ -319,6 +319,19 @@ describe("Travel Vision Award API — searchAwardsV2 & 5-tier evidence", () => {
     expect(response.items[0].program).toBe("smiles");
     expect(response.items[0].miles).toBe(55_000);
     expect(response.items[1].evidence.level).toBe("chart_estimate");
+    expect(response.items[1].cpmReference.impliedCpmBrl).toBeNull();
+  });
+
+  it("não gera estimativa de 1 milha quando origem e destino resolvem para o mesmo aeroporto (SAO → GRU)", async () => {
+    expect(greatCircleMiles("SAO", "GRU")).toBeNull();
+    const query = awardSearchQuerySchema.parse({
+      origin: "SAO",
+      destination: "GRU",
+      cabin: "economy",
+    });
+    const response = await searchAwardsV2(query, { capabilities: LIVE_CASH_ONLY, now: NOW });
+    expect(response.query.distanceMiles).toBeNull();
+    expect(response.items).toHaveLength(0);
   });
 });
 

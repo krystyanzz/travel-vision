@@ -125,6 +125,7 @@ export async function searchAwardsV2(
 
   let observedRecords: SnapshotRecord[] = [];
   let cashBaselineBrl: number | null = null;
+  const cashBySlot = new Map<string, number>();
 
   if (repo) {
     const baseFilter = {
@@ -153,10 +154,16 @@ export async function searchAwardsV2(
     ]);
 
     observedRecords = awardSnapshots.filter((record) => record.fare.kind === "award" && !record.fare.isSynthetic);
-    const cashAmounts = cashSnapshots
-      .filter((record) => record.fare.kind === "cash" && !record.fare.isSynthetic && record.fare.cabin === query.cabin)
-      .map((record) => record.scoring.pricing.cashBrl)
-      .filter((value): value is number => typeof value === "number" && value > 0);
+    const cashAmounts: number[] = [];
+    for (const record of cashSnapshots) {
+      if (record.fare.kind !== "cash" || record.fare.isSynthetic || record.fare.cabin !== query.cabin) continue;
+      const amount = record.scoring.pricing.cashBrl;
+      if (typeof amount !== "number" || amount <= 0) continue;
+      cashAmounts.push(amount);
+      const slot = `${record.fare.origin}|${record.fare.destination}|${record.fare.departDate}|${record.fare.cabin}`;
+      const prev = cashBySlot.get(slot);
+      if (prev === undefined || amount < prev) cashBySlot.set(slot, round2(amount));
+    }
     if (cashAmounts.length > 0) {
       cashBaselineBrl = round2(Math.min(...cashAmounts));
     }
@@ -173,7 +180,7 @@ export async function searchAwardsV2(
   }
 
   const estimateItems: AwardOfferV2[] = [];
-  if (query.includeEstimates && distanceMiles !== null) {
+  if (query.includeEstimates && distanceMiles !== null && primaryOrigin !== primaryDestination) {
     const charts = estimateAwardCharts({
       distanceMiles,
       originRegion,
@@ -189,8 +196,6 @@ export async function searchAwardsV2(
       const meta = getAwardProgramMeta(chart.program);
       const benchmarkBrl = benchmarkForProgram(chart.program);
       const estimatedMilesCostBrl = round2((chart.miles / 1000) * benchmarkBrl);
-      const impliedCpmBrl =
-        cashBaselineBrl !== null ? round2(cashBaselineBrl / (chart.miles / 1000)) : null;
 
       estimateItems.push({
         id: `chart:${chart.program}:${primaryOrigin}:${primaryDestination}:${query.cabin}:${chart.ruleVersion}`,
@@ -221,8 +226,8 @@ export async function searchAwardsV2(
           benchmarkBrl,
           estimatedMilesCostBrl,
           cashBaselineBrl,
-          impliedCpmBrl,
-          // Nunca emitir veredito firme em estimativa sem taxas nem assento verificado.
+          // Sem taxas conhecidas na estimativa de tabela, não inflar CPM dividindo cash bruto por milhas.
+          impliedCpmBrl: null,
           verdict: null,
         },
         deepLink: chart.deepLink,
@@ -243,7 +248,15 @@ export async function searchAwardsV2(
       pairs.slice(0, 12).map(([origin, destination]) =>
         listCommunityAggregates(
           { origin, destination, cabin: query.cabin, departDate: query.departDate },
-          { store: communityStore, now, options: { bankFilter: query.bank, cashBaselineBrl } },
+          {
+            store: communityStore,
+            now,
+            options: {
+              bankFilter: query.bank,
+              cashBaselineBrl: (slot) =>
+                cashBySlot.get(`${slot.origin}|${slot.destination}|${slot.departDate}|${slot.cabin}`) ?? null,
+            },
+          },
         ).catch(() => ({ activeReportCount: 0, items: [] })),
       ),
     );
