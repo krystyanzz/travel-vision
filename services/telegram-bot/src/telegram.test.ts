@@ -53,7 +53,7 @@ describe("Telegram", () => {
     await new TelegramClient("test", fetcher).setMyCommands(BOT_COMMANDS);
     expect(String(fetcher.mock.calls[0][0])).toMatch(/\/setMyCommands$/);
     const body = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
-    expect(body.commands.map((c: { command: string }) => c.command)).toEqual(["start", "explorar", "alertas", "esquecer"]);
+    expect(body.commands.map((c: { command: string }) => c.command)).toEqual(["start", "explorar", "alertas", "ajuda", "esquecer"]);
   });
 
   it("atualiza o mesmo rascunho enquanto a interpretação está em andamento", async () => {

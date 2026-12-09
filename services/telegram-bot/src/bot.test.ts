@@ -238,3 +238,57 @@ it("avisa cobertura real em modo live sem fonte de milhas/premium e não sugere 
   await handle(callback(cashActivate.callback_data));
   expect(edit.mock.lastCall?.[0].text).toBe("Alerta ativado. Use /alertas para gerenciar suas regras.");
 });
+
+it("responde dúvidas abertas via assistente conversacional mantendo contexto e limpando em /esquecer", async () => {
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ ok: true, result: {} }));
+  const client = new TelegramClient("test", fetcher);
+  const send = vi.spyOn(client, "sendMessage");
+  await store.accept(owner, String(chat.id), now);
+
+  const parse = vi.fn(async () => null);
+  const answer = vi.fn(async ({ text, history }: { text: string; history?: Array<{ role: string; text: string }> }) => ({
+    text: history?.length ? `Seguindo sua dúvida (${history.length} msgs): ${text}` : `Resposta para: ${text}`,
+    source: "llm" as const,
+    suggestedOrigin: "GRU",
+    suggestedDestination: "FCO",
+  }));
+
+  const handle = createBot({
+    client,
+    repo,
+    store,
+    explore: vi.fn(),
+    parse,
+    answer,
+    secret: "test",
+    appBase: "https://travel-vision.vercel.app",
+    now: () => now,
+    wake: () => {},
+  });
+
+  await handle(message("qual melhor mês pra ir pra Roma?"));
+  expect(parse).not.toHaveBeenCalled();
+  expect(answer).toHaveBeenCalledTimes(1);
+  expect(send.mock.lastCall?.[0].text).toContain("Resposta para: qual melhor mês pra ir pra Roma?");
+  expect(send.mock.lastCall?.[0].reply_markup?.inline_keyboard[0]?.[0]).toMatchObject({
+    text: "Explorar GRU",
+    callback_data: "explore:GRU",
+  });
+
+  // Segunda mensagem mantém histórico da primeira
+  await handle(message("vale transferir Livelo hoje?"));
+  expect(answer).toHaveBeenCalledTimes(2);
+  expect(send.mock.lastCall?.[0].text).toContain("Seguindo sua dúvida (2 msgs)");
+
+  // /ajuda mostra exemplos de perguntas e alertas
+  await handle(message("/ajuda"));
+  expect(send.mock.lastCall?.[0].text).toContain("Qual melhor mês pra ir pra Roma?");
+
+  // /esquecer apaga vínculo e histórico conversacional
+  await handle(message("/esquecer"));
+  await store.accept(owner, String(chat.id), now);
+  await handle(message("vale transferir Esfera?"));
+  expect(send.mock.lastCall?.[0].text).toBe("Resposta para: vale transferir Esfera?");
+});

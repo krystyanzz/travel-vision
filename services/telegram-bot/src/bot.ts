@@ -5,6 +5,7 @@ import { AlertLimitExceeded, InactiveTelegramLink, type MonitoringRepository } f
 import { type TelegramClient, type Button, type Keyboard, TelegramApiError } from "./client";
 import { draftSummary, formatOffers, httpsUrl, offerRow } from "./messages";
 import { parseAlert } from "./parser";
+import { answerQuestion, classifyMessageIntent, type ChatHistoryEntry } from "./assistant";
 import { consentWindow, startTokenPattern, tokenHash, type BotStore, type ChatLink } from "./store";
 import { streamAlert } from "./stream";
 
@@ -27,6 +28,7 @@ interface Dependencies {
   wake(): void;
   now?: () => Date;
   parse?: typeof parseAlert;
+  answer?: typeof answerQuestion;
   appBase?: string;
   capabilities?: ProviderCapabilities;
 }
@@ -70,7 +72,7 @@ const buttonRow = (accept: string, cancel: string, text: string): Keyboard => ({
     { text: "Cancelar", callback_data: cancel, style: "danger" }]],
 });
 
-export function createBot({ client, repo, store, explore, secret, wake, now = () => new Date(), parse = parseAlert, appBase, capabilities }: Dependencies) {
+export function createBot({ client, repo, store, explore, secret, wake, now = () => new Date(), parse = parseAlert, answer = answerQuestion, appBase, capabilities }: Dependencies) {
   const cashOnlyLive = capabilities?.mode === "live" && !capabilities.awardLive;
   const send = (chat: number, text: string, reply_markup?: Keyboard) => client.sendMessage({ chat_id: chat, text, reply_markup });
   const sign = (chat: number, payload: string) => createHmac("sha256", secret).update(chat + ":" + payload).digest().subarray(0, 12);
@@ -97,8 +99,8 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       await send(
         chat,
         cashOnlyLive
-          ? "Seu chat já está vinculado. Envie um pedido como “Me avise de GRU para LIS em março até R$ 3.000” ou use /alertas."
-          : "Seu chat já está vinculado. Envie um pedido como “Me avise de GRU para LIS em março, até 60 mil milhas” ou use /alertas.",
+          ? "Seu chat já está vinculado. Você pode tirar dúvidas de viagem (ex.: “Qual melhor mês pra ir pra Roma?”), pedir um alerta (ex.: “Me avise de GRU para LIS em março até R$ 3.000”) ou usar /alertas."
+          : "Seu chat já está vinculado. Você pode tirar dúvidas sobre destinos e milhas (ex.: “Qual melhor mês pra ir pra Roma?”), pedir um alerta (ex.: “Me avise de GRU para LIS em março, até 60 mil milhas”) ou usar /alertas.",
       );
       return;
     }
@@ -152,6 +154,60 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
 
   const parserCalls = new Map<number, number>();
   let parserWindow = -1;
+  const chatHistory = new Map<number, { updatedAt: number; turns: ChatHistoryEntry[] }>();
+  const historyTtlMs = 15 * 60_000;
+
+  function readHistory(chat: number): ChatHistoryEntry[] {
+    const entry = chatHistory.get(chat);
+    if (!entry) return [];
+    if (now().getTime() - entry.updatedAt > historyTtlMs) {
+      chatHistory.delete(chat);
+      return [];
+    }
+    return entry.turns;
+  }
+
+  function appendHistory(chat: number, userText: string, assistantText: string) {
+    const prev = readHistory(chat);
+    const turns: ChatHistoryEntry[] = [
+      ...prev.slice(-4),
+      { role: "user", text: userText.slice(0, 600) },
+      { role: "assistant", text: assistantText.slice(0, 1000) },
+    ];
+    if (chatHistory.size >= 500 && !chatHistory.has(chat)) {
+      const oldest = chatHistory.keys().next().value;
+      if (oldest !== undefined) chatHistory.delete(oldest);
+    }
+    chatHistory.set(chat, { updatedAt: now().getTime(), turns });
+  }
+
+  async function replyWithAssistant(chat: number, text: string) {
+    const history = readHistory(chat);
+    const result = await streamAlert(
+      client,
+      chat,
+      () => answer({ text, now: now(), history, capabilities, explore }),
+      1500,
+      { initial: "Pensando na sua dúvida…", progress: "Consultando preços e regras…" },
+    );
+    if (result.source !== "guard") {
+      appendHistory(chat, text, result.text);
+    }
+    const buttons: Button[] = [];
+    if (result.suggestedOrigin && iataSchema.safeParse(result.suggestedOrigin).success) {
+      buttons.push({
+        text: "Explorar " + result.suggestedOrigin,
+        callback_data: "explore:" + result.suggestedOrigin,
+        style: "success",
+      });
+    }
+    const siteUrl = appBase ? httpsUrl(new URL("/explorar", appBase).href) : undefined;
+    if (siteUrl && (result.suggestedOrigin || result.suggestedDestination)) {
+      buttons.push({ text: "Abrir radar", style: "success", url: siteUrl });
+    }
+    await send(chat, result.text, buttons.length ? { inline_keyboard: [buttons] } : undefined);
+  }
+
   async function parseMessage(chat: number, text: string, link: ChatLink) {
     const window = Math.floor(now().getTime() / 60_000);
     if (window !== parserWindow) {
@@ -167,6 +223,10 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       return;
     }
     parserCalls.set(chat, calls + 1);
+    if (classifyMessageIntent(text) === "question") {
+      await replyWithAssistant(chat, text);
+      return;
+    }
     const draft = await streamAlert(client, chat, () => parse(text, now())).catch(async error => {
       if (!(error instanceof AlertLimitExceeded)) throw error;
       await send(chat, error.message);
@@ -174,12 +234,7 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
     });
     if (draft === undefined) return;
     if (!draft) {
-      await send(
-        chat,
-        cashOnlyLive
-          ? "Informe a origem e o destino, com datas e teto de preço se desejar. Exemplo: “GRU para Lisboa em março até R$ 3.000”."
-          : "Informe a origem e o destino, com datas e limites se desejar. Exemplo: “GRU pra Europa em executiva até 90k milhas”.",
-      );
+      await replyWithAssistant(chat, text);
       return;
     }
     const id = await store.saveDraft(link, draft, now());
@@ -222,7 +277,7 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       }
       const accepted = ownerId && await store.accept(ownerId, String(chat), date, hash);
       await acknowledge(chat, messageId, accepted
-        ? "Chat vinculado. Envie um pedido de alerta em português ou use /explorar GRU."
+        ? "Chat vinculado! Pode tirar dúvidas sobre viagens e milhas, pedir alertas em português ou usar /explorar GRU."
         : "Pareamento indisponível. Confira se o link ainda é válido e se o chat e a conta estão disponíveis para vinculação.");
       return;
     }
@@ -324,7 +379,25 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
       const [command, argument] = text.split(/\s+/, 2);
       switch (command.toLowerCase().split("@")[0]) {
         case "/start": await start(chat, argument, link); return;
+        case "/ajuda":
+        case "/help":
+          await send(
+            chat,
+            [
+              "Como usar o Travel Vision no Telegram:",
+              "",
+              "• Tire dúvidas livres: “Qual melhor mês pra ir pra Roma?” ou “Vale transferir Livelo hoje?”",
+              cashOnlyLive
+                ? "• Crie alertas: “Me avise de GRU para LIS em março até R$ 3.000”"
+                : "• Crie alertas: “Me avise de GRU para LIS em março até R$ 3.000 ou 60k milhas”",
+              "• /explorar GRU — melhores ofertas em cache saindo do seu aeroporto",
+              "• /alertas — listar, pausar ou excluir seus alertas",
+              "• /esquecer — apagar vínculo, alertas e histórico (LGPD)",
+            ].join("\n"),
+          );
+          return;
         case "/esquecer":
+          chatHistory.delete(chat);
           if (link) await store.unlink(link.ownerId, link);
           await send(chat, "O vínculo, os alertas e o histórico de envios deste chat foram excluídos do Travel Vision.");
           return;
@@ -334,7 +407,7 @@ export function createBot({ client, repo, store, explore, secret, wake, now = ()
           else await send(chat, onboarding);
           return;
       }
-      if (command.startsWith("/")) await send(chat, "Comandos: /start, /alertas, /explorar GRU e /esquecer.");
+      if (command.startsWith("/")) await send(chat, "Comandos: /start, /ajuda, /alertas, /explorar GRU e /esquecer.");
       else if (link?.status === "linked") await parseMessage(chat, text, link);
       else await send(chat, onboarding);
     } catch (error) {

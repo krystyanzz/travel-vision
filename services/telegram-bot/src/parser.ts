@@ -129,7 +129,7 @@ function modelRequest(provider: z.infer<typeof providerSchema>, model: string, k
 }
 
 // Skip external processing for common identifiers and credential-bearing input.
-const sensitiveInput = /@|\b(?:cpf|cnpj|senha|password|token|credencial|api[ _-]?key|passaporte|https?:\/\/)\b|\b\d{9,}\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{2}\s+\d{4,5}[- ]\d{4}\b/i;
+export const sensitiveInput = /@|\b(?:cpf|cnpj|senha|password|token|credencial|api[ _-]?key|passaporte|https?:\/\/)\b|\b\d{9,}\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{2}\s+\d{4,5}[- ]\d{4}\b/i;
 
 type ParserEnv = Record<string, string | undefined>;
 

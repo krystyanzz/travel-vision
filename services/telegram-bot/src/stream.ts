@@ -7,11 +7,15 @@ export async function streamAlert<T>(
   chatId: number,
   parse: () => Promise<T>,
   progressDelayMs = 1500,
+  messages: { initial: string; progress: string } = {
+    initial: "Interpretando seu alerta…",
+    progress: "Conferindo a rota, as datas e os limites…",
+  },
 ) {
   const draftId = randomInt(1, 2_147_483_647);
   const draft = (text: string) => client.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text });
   try {
-    await draft("Interpretando seu alerta…");
+    await draft(messages.initial);
   } catch (error) {
     if (!unsupportedMessage(error)) throw error;
     return parse();
@@ -20,7 +24,7 @@ export async function streamAlert<T>(
   const parseResult = Promise.resolve().then(parse);
   const progress = (async () => {
     await setTimeout(progressDelayMs, undefined, { signal: timer.signal });
-    await draft("Conferindo a rota, as datas e os limites…");
+    await draft(messages.progress);
   })().catch(error => {
     if (!timer.signal.aborted && !unsupportedMessage(error)) throw error;
   });
