@@ -53,12 +53,24 @@ export function useAnchorClamp(panel: RefObject<HTMLDivElement | null>, anchor: 
     function position() {
       if (!el || !target) return;
       const rect = target.getBoundingClientRect();
+      const header = document.querySelector(".site-header");
+      const headerBottom = header ? Math.max(0, Math.ceil(header.getBoundingClientRect().bottom)) : 0;
+      const minTop = Math.max(8, headerBottom + 8);
+      const maxH = Math.max(180, innerHeight - minTop - 8);
+      el.style.maxHeight = `${maxH}px`;
+      const panelH = Math.min(el.offsetHeight, maxH);
       const left = Math.min(rect.left, innerWidth - el.offsetWidth - 8);
       const below = rect.bottom + 6;
-      const top = below + el.offsetHeight <= innerHeight - 8 ? below : Math.min(rect.top - el.offsetHeight - 6, innerHeight - el.offsetHeight - 8);
+      const fitsBelow = below + panelH <= innerHeight - 8;
+      const above = rect.top - panelH - 6;
+      const top = fitsBelow
+        ? below
+        : above >= minTop
+          ? above
+          : Math.max(minTop, Math.min(below, innerHeight - panelH - 8));
       const parent = el.offsetParent?.getBoundingClientRect();
       el.style.left = Math.max(8, left) - (parent?.left ?? 0) + "px";
-      el.style.top = Math.max(8, top) - (parent?.top ?? 0) + "px";
+      el.style.top = Math.max(minTop, top) - (parent?.top ?? 0) + "px";
       el.style.right = "auto";
     }
     position();

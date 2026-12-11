@@ -7,6 +7,7 @@ import "./globals.css";
 import "./pages.css";
 import "./desktop-editorial.css";
 import "./mobile-app.css";
+import "./precision-dark.css";
 
 // Sora Design System: Geist (display/UI) + Inter (texto corrido) + Geist Mono (números/telemetria).
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });

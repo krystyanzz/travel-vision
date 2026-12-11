@@ -624,26 +624,32 @@ export function SearchClient() {
             if (fieldError?.field === "destination" && /^[A-Z]{3}$/.test(v.destination)) setFieldError(null);
           }}
         />
-        <DateRangeField
-          idPrefix="busca"
-          departDate={form.departDate}
-          returnDate={form.returnDate}
-          roundTrip={form.roundTrip}
-          origin={form.origin}
-          destination={form.destination}
-          departError={fieldError?.field === "departDate" ? fieldError.message : undefined}
-          returnError={fieldError?.field === "returnDate" ? fieldError.message : undefined}
-          onSwitchOneWay={() => {
-            const next = { ...form, roundTrip: false, returnDate: "" };
-            setForm(next);
-            setFieldError(null);
-          }}
-          onChange={(v) => {
-            setForm({ ...form, ...v });
-            if (fieldError?.field === "departDate" && v.departDate) setFieldError(null);
-            if (fieldError?.field === "returnDate" && v.returnDate) setFieldError(null);
-          }}
-        />
+        <div className="search-dates">
+          <div className="search-date-labels">
+            <label htmlFor="busca-ida">Ida</label>
+            {form.roundTrip && <label htmlFor="busca-volta">Volta</label>}
+          </div>
+          <DateRangeField
+            idPrefix="busca"
+            departDate={form.departDate}
+            returnDate={form.returnDate}
+            roundTrip={form.roundTrip}
+            origin={form.origin}
+            destination={form.destination}
+            departError={fieldError?.field === "departDate" ? fieldError.message : undefined}
+            returnError={fieldError?.field === "returnDate" ? fieldError.message : undefined}
+            onSwitchOneWay={() => {
+              const next = { ...form, roundTrip: false, returnDate: "" };
+              setForm(next);
+              setFieldError(null);
+            }}
+            onChange={(v) => {
+              setForm({ ...form, ...v });
+              if (fieldError?.field === "departDate" && v.departDate) setFieldError(null);
+              if (fieldError?.field === "returnDate" && v.returnDate) setFieldError(null);
+            }}
+          />
+        </div>
         <div className="field">
           <label htmlFor="cabin">Cabine</label>
           <SelectPopover

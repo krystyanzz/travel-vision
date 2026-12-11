@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { HomeMotion } from "@/components/HomeMotion";
-import { HeroAircraft } from "@/components/HeroAircraft";
+import { HeroBackgroundPaths } from "@/components/HeroBackgroundPaths";
 import { HomeBreakEvenShowcase } from "@/components/HomeBreakEvenShowcase";
 import { homeCopy } from "@/components/homeCopy";
 import { HomeSearchSwitcher } from "@/components/HomeSearchSwitcher";
@@ -90,16 +89,60 @@ export default function Home() {
       <MobileHomeShowcase awardLive={awardLive} metroOrigins={METRO_ORIGINS} />
 
       <div className="d-home-page">
-      <section className="hero" aria-labelledby="hero-title">
-        <HeroAircraft />
-        <HomeMotion />
-        <div className="container hero-inner">
-          <div className="hero-copy">
-            <h1 id="hero-title">
+      <section className="pd-hero" aria-labelledby="hero-title">
+        <HeroBackgroundPaths />
+        <div className="container pd-hero-inner">
+          <div className="pd-hero-header">
+            <span className="pd-hero-eyebrow">
+              <span className="pd-hero-dot" aria-hidden="true" />
+              <span>{awardLive ? "Dinheiro e milhas em tempo real" : "Preços reais e ponto de equilíbrio em milhas"}</span>
+            </span>
+            <h1 id="hero-title" className="pd-hero-title">
               Milhas e dinheiro, <span className="accent-text">no mesmo radar.</span>
             </h1>
-            <p className="lead">{copy.desktopLead}</p>
+            <p className="pd-hero-lead">{copy.desktopLead}</p>
+          </div>
+
+          <div className="pd-hero-search-shell pd-beam">
             <HomeSearchSwitcher />
+          </div>
+
+          <div className="pd-hero-meta" aria-label="Diferenciais do radar">
+            <div className="pd-hero-stat">
+              <span className="pd-hero-stat-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+              </span>
+              <div>
+                <strong>Cálculo exato de CPM</strong>
+                <span>Compare dinheiro vs. milhas com taxas reais e PTAX.</span>
+              </div>
+            </div>
+            <div className="pd-hero-stat">
+              <span className="pd-hero-stat-icon is-savings" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <path d="m9 11 3 3L22 4" />
+                </svg>
+              </span>
+              <div>
+                <strong>Fontes 100% transparentes</strong>
+                <span>Distinção clara entre assento confirmado, relato e tabela.</span>
+              </div>
+            </div>
+            <div className="pd-hero-stat">
+              <span className="pd-hero-stat-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m22 2-7 20-4-9-9-4Z" />
+                  <path d="M22 2 11 13" />
+                </svg>
+              </span>
+              <div>
+                <strong>Alertas no Telegram</strong>
+                <span>Avise em português e receba alertas quando o preço cair.</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>

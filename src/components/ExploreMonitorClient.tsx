@@ -798,7 +798,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
           <TelegramTrigger expanded={telegramOpen} onClick={() => setTelegramOpen(true)} />
           <button
             type="button"
-            className="btn btn-secondary btn-sm tv-refresh-btn"
+            className={`btn btn-secondary btn-sm tv-refresh-btn${loading ? " is-loading" : ""}`}
             onClick={() => void loadExplore({ ...appliedFilters, cursor: null }, false, false)}
             disabled={loading}
           >
@@ -811,12 +811,15 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
                 strokeLinejoin="round"
               />
             </svg>
-            Atualizar
+            <span className="tv-refresh-label">Atualizar</span>
           </button>
         </div>
       </div>
 
-      {/* Faixa de cabines: Executiva / Primeira a 1 clique */}
+      {/* Toolbar Precision Dark: faixa de cabines + filtros agrupados (desktop) / chips deslizáveis (mobile) */}
+      <div className="tv-toolbar">
+      {/* Faixa de cabines: Executiva / Primeira a 1 clique (no mobile ganha o chip "Só diretos" ao lado) */}
+      <div className="tv-quick-row">
       <div
         className="tv-cabin-strip"
         role="radiogroup"
@@ -844,6 +847,16 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
             </button>
           );
         })}
+      </div>
+        <button
+          type="button"
+          className={`tv-cabin-pill tv-direct-chip${filters.directOnly ? " is-active" : ""}`}
+          aria-pressed={filters.directOnly}
+          onClick={() => setFilters((prev) => ({ ...prev, directOnly: !prev.directOnly }))}
+          data-testid="quick-direct-chip"
+        >
+          Só diretos
+        </button>
       </div>
 
       {/* Barra de filtros Miles-First (popovers no desktop, <dialog> Sheet no mobile) */}
@@ -1052,6 +1065,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
           </button>
         ) : null}
       </div>
+      </div>
 
       {/* Barra compacta no mobile: Origem, Filtros com contador e Ver mapa logo acima dos resultados */}
       <div className="xp-mobile-bar" role="toolbar" aria-label="Controles rápidos">
@@ -1138,7 +1152,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
       {loading && !groups.length && <p role="status">Buscando destinos…</p>}
       {!!groups.length && view === "map" && <>
         <div className={`xp-split ${mobileMap ? "xp-mobile-map" : ""}`}>
-          <div className="xp-destinations">{groups.map(g => <DestinationCard key={g.destination} group={g} pointCost={pointCost}
+          <div className="xp-destinations">{groups.map((g, index) => <DestinationCard key={g.destination} group={g} pointCost={pointCost} featured={index === 0}
             active={g.destination === active} onHighlight={() => setActive(g.destination)} onOpen={setSelectedItem}
             onPlanPremium={spot => {
               setFilters(prev => ({
@@ -1503,9 +1517,11 @@ function OfferRow({ item, pointCost, onOpen }: { item: FareItem; pointCost: numb
 }
 
 
-function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onPlanPremium }: {
+function DestinationCard({ group: g, pointCost, featured = false, active, onHighlight, onOpen, onPlanPremium }: {
   group: DestinationGroup;
   pointCost: number | null;
+  /** Só o 1º card da lista recebe o Border Beam (ponto focal único do Precision Dark). */
+  featured?: boolean;
   active: boolean;
   onHighlight: () => void;
   onOpen: (item: FareItem) => void;
@@ -1516,12 +1532,22 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
   const premiumRef = g.premiumSweetSpot;
   const [showAllAwards, setShowAllAwards] = useState(false);
   const extraAwards = g.byProgram.length - 1;
+  // A cabine já aparece no selo do topo: o itinerário traz só paradas, data, duração e voo/cia
+  const itineraryDuration = formatDuration(item.durationMin);
+  const itinerary = [
+    stopsLabel(item.stops),
+    formatShortDate(item.departDate),
+    itineraryDuration !== "—" ? itineraryDuration : null,
+    item.flightNumbers[0] ?? null,
+  ].filter(Boolean).join(" · ");
+  // Quando a tarifa em dinheiro é o próprio item do itinerário, voo e duração não se repetem no bloco de preço
+  const cashIsItinerary = g.bestCash === item;
 
-  return <article id={"dest-" + g.destination} className="xp-card" data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
-    <div className="m-bp-top m-xp-bp-top" aria-hidden="true">
+  return <article id={"dest-" + g.destination} className={`xp-card${featured ? " pd-beam is-best" : ""}`} data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
+    <div className="m-bp-top m-xp-bp-top">
       <span className="m-bp-route mono" translate="no">
         <strong>{g.origin}</strong>
-        <span className="m-bp-line">
+        <span className="m-bp-line" aria-hidden="true">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
             <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" />
           </svg>
@@ -1530,8 +1556,8 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
       </span>
       <span className="m-bp-trip">{CABIN_LABELS[item.cabin]}</span>
     </div>
-    <header><div><small>{g.country}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
-    <p className="xp-itinerary">{CABIN_LABELS[item.cabin]} · {stopsLabel(item.stops)} · {formatShortDate(item.departDate)}</p>
+    <header><div><small>{g.country}{featured ? <span className="xp-best-tag">Melhor destaque</span> : null}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
+    <p className="xp-itinerary">{itinerary}</p>
     {g.byProgram.map((award, index) => {
       const equivalent = awardEquivalent(award, pointCost);
       const confirmed = !award.isSynthetic && award.availability === "confirmed";
@@ -1550,11 +1576,11 @@ function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onP
         </div>
         {equivalent?.totalBrl != null && <span className="xp-award-calculation">≈ {formatBrl(equivalent.totalBrl,true)}</span>}
         {award.pricing.cashReferenceBrl != null && <span className="xp-award-cash-reference">Em dinheiro {formatBrl(award.pricing.cashReferenceBrl,true)}</span>}
-        {equivalent?.savingsBrl != null && equivalent.savingsBrl > 0 && <span className="xp-award-calculation">Economiza {formatBrl(equivalent.savingsBrl,true)}</span>}
+        {equivalent?.savingsBrl != null && equivalent.savingsBrl > 0 && <span className="xp-award-calculation xp-award-savings">Economiza {formatBrl(equivalent.savingsBrl,true)}</span>}
       </button>;
     })}
     {g.bestCash && <div className="xp-fare"><small>Em dinheiro</small><strong>{formatBrl(g.bestCash.pricing.cashBrl,true)}</strong>
-      <span>{[g.bestCash.flightNumbers[0],formatDuration(g.bestCash.durationMin),...(g.bestAward ? [g.bestCash.origin,CABIN_LABELS[g.bestCash.cabin],formatShortDate(g.bestCash.departDate)] : [])].filter(t => t && t !== "—").join(" · ")}</span></div>}
+      {!cashIsItinerary || g.bestAward ? <span>{[g.bestCash.flightNumbers[0],formatDuration(g.bestCash.durationMin),...(g.bestAward ? [g.bestCash.origin,CABIN_LABELS[g.bestCash.cabin],formatShortDate(g.bestCash.departDate)] : [])].filter(t => t && t !== "—").join(" · ")}</span> : null}</div>}
     {/* Compara mesma cabine por padrão; referência de Executiva/Primeira aparece como ação própria */}
     {ref && !g.bestAward && (
       <div className="xp-ref">

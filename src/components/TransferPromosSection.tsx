@@ -18,7 +18,7 @@ export function TransferPromosSection({ bank }: { bank?: string }) {
   const { activePromos, historicalBenchmarks } = listTransferPromos();
   const benchmarks = historicalBenchmarks.filter(item => !selectedBank || selectedBank === item.bankId);
   return (
-    <div className="stack">
+    <div className="stack transfer-promos">
       <section className="card" aria-labelledby="campanhas">
         <h2 id="campanhas">Campanhas ativas verificadas</h2>
         {activePromos.length === 0 ? (

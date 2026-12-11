@@ -8,8 +8,8 @@ import { Sheet } from "./ui/Sheet";
 type HomeSearchMode = "assistant" | "dates";
 
 const DESKTOP_TABS: { mode: HomeSearchMode; label: string }[] = [
-  { mode: "assistant", label: "Assistente" },
-  { mode: "dates", label: "Buscar por datas" },
+  { mode: "dates", label: "Buscar voos por datas" },
+  { mode: "assistant", label: "Pedir em português" },
 ];
 
 const MOBILE_TABS: { mode: HomeSearchMode; label: string }[] = [
@@ -18,13 +18,13 @@ const MOBILE_TABS: { mode: HomeSearchMode; label: string }[] = [
 ];
 
 /**
- * No desktop (> 768px): alterna inline entre Assistente e Busca por datas.
+ * No desktop (> 768px): alterna inline entre Busca por datas (search-first) e Assistente.
  * No mobile (<= 768px): exibe pílula compacta estilo Airbnb ("Para onde vamos?") que abre
  * uma folha limpa em tela cheia com as abas "Voos" e "Pedir em português".
  */
 export function HomeSearchSwitcher() {
   const baseId = useId();
-  const [mode, setMode] = useState<HomeSearchMode>("assistant");
+  const [mode, setMode] = useState<HomeSearchMode>("dates");
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [mobileMode, setMobileMode] = useState<HomeSearchMode>("dates");
   const tabRefs = useRef<Record<HomeSearchMode, HTMLButtonElement | null>>({

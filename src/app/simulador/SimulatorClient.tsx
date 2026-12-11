@@ -168,7 +168,7 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
       <h2 id="t-title" style={{ fontSize: "1.3rem" }}>
         Transferência com bônus
       </h2>
-      <div className="form-grid">
+      <div className="form-grid transfer-fields">
         <div className="field">
           <label htmlFor="t-from">De</label>
           <SelectPopover

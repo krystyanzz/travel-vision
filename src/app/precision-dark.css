@@ -1,0 +1,1139 @@
+/* ==========================================================================
+   Travel Vision — Precision Dark Design System (v2 Preview)
+   Search-first professionalism (Economilha) + Aero-Tech / Linear / Raycast
+   - 3 clear surface tiers (--pd-bg / --pd-surface / --pd-elevated)
+   - Strict 4px / 8px spacing scale & single unified 1280px container
+   - Tabular financial numerals & surgical Border Beam (single focal point)
+   - Zero backend impact · Light & Dark parity · Native Mobile (390x844)
+   ========================================================================== */
+
+@property --pd-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes pd-beam-spin {
+  to {
+    --pd-beam-angle: 360deg;
+  }
+}
+
+/* ---------- 1. Unified Tokens (3 Surface Tiers + 4px/8px Scale) ---------- */
+:root {
+  /* Strict 4px / 8px spatial tokens */
+  --pd-s-1: 4px;
+  --pd-s-2: 8px;
+  --pd-s-3: 12px;
+  --pd-s-4: 16px;
+  --pd-s-5: 20px;
+  --pd-s-6: 24px;
+  --pd-s-8: 32px;
+  --pd-s-10: 40px;
+  --pd-s-12: 48px;
+
+  /* Single container across navbar, hero, pages & footer */
+  --max: 1280px;
+
+  /* Precision Dark (Default) — Neutral high-contrast obsidian */
+  --pd-bg: #09090b;
+  --pd-surface: #111216;
+  --pd-elevated: #181a20;
+  --pd-hover: #1f222a;
+  --pd-border: rgba(255, 255, 255, 0.08);
+  --pd-border-strong: rgba(255, 255, 255, 0.15);
+  --pd-text: #f4f4f5;
+  --pd-muted: #a1a1aa;
+  --pd-subtle: #71717a;
+
+  /* Brand Accent (Aviation Sky) + Semantic Savings Accent (Emerald) */
+  --pd-accent: #38bdf8;
+  --pd-accent-solid: #0284c7;
+  --pd-accent-hover: #0369a1;
+  --pd-accent-tint: rgba(56, 189, 248, 0.11);
+  --pd-accent-border: rgba(56, 189, 248, 0.28);
+
+  --pd-savings: #34d399;
+  --pd-savings-bg: rgba(16, 185, 129, 0.12);
+  --pd-savings-border: rgba(16, 185, 129, 0.28);
+
+  /* Radii */
+  --pd-radius-sm: 8px;
+  --pd-radius-md: 12px;
+  --pd-radius-lg: 16px;
+  --pd-radius-xl: 20px;
+
+  /* Map legacy semantic vars to the 3-tier Precision Dark palette */
+  --bg: var(--pd-bg);
+  --surface: var(--pd-surface);
+  --bg-elev: var(--pd-elevated);
+  --surface-strong: var(--pd-elevated);
+  --surface-subtle: #14161b;
+  --surface-hover: var(--pd-hover);
+  --card-bg: var(--pd-surface);
+  --border: var(--pd-border);
+  --border-strong: var(--pd-border-strong);
+  --text: var(--pd-text);
+  --text-muted: var(--pd-muted);
+  --text-subtle: var(--pd-subtle);
+  --accent: var(--pd-accent);
+  --accent-soft: var(--pd-accent-tint);
+  --success: var(--pd-savings);
+  --success-bg: var(--pd-savings-bg);
+  --success-border: var(--pd-savings-border);
+  --nav-glass: rgba(9, 9, 11, 0.84);
+  --search-glass: var(--pd-elevated);
+  --header-bg: rgba(9, 9, 11, 0.84);
+  --m-bar-bg: rgba(9, 9, 11, 0.9);
+  --m-pill-bg: var(--pd-surface);
+  --m-accent-tint: var(--pd-accent-tint);
+  --d-accent-tint: var(--pd-accent-tint);
+  --d-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 28px -18px rgba(0, 0, 0, 0.7);
+  --page-glow: none;
+
+  /* Crisp primary button (WCAG AA 5.93:1 with white text) */
+  --btn-primary-bg: #0369a1;
+  --btn-primary-bg-hover: #075985;
+  --btn-primary-border: #0369a1;
+  --btn-primary-border-hover: #0284c7;
+  --btn-primary-text: #ffffff;
+  --btn-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --btn-primary-shadow-hover: 0 4px 14px -4px rgba(3, 105, 161, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme="light"] {
+  --pd-bg: #f6f7f9;
+  --pd-surface: #ffffff;
+  --pd-elevated: #f1f3f6;
+  --pd-hover: #e7ebf0;
+  --pd-border: rgba(9, 9, 11, 0.09);
+  --pd-border-strong: rgba(9, 9, 11, 0.16);
+  --pd-text: #09090b;
+  --pd-muted: #52525b;
+  --pd-subtle: #71717a;
+
+  /* WCAG AA >= 5.4:1 on white and elevated light surfaces */
+  --pd-accent: #0369a1;
+  --pd-accent-solid: #0369a1;
+  --pd-accent-hover: #075985;
+  --pd-accent-tint: rgba(3, 105, 161, 0.09);
+  --pd-accent-border: rgba(3, 105, 161, 0.28);
+
+  --pd-savings: #047857;
+  --pd-savings-bg: rgba(4, 120, 87, 0.1);
+  --pd-savings-border: rgba(4, 120, 87, 0.28);
+
+  --bg: var(--pd-bg);
+  --surface: var(--pd-surface);
+  --bg-elev: #ffffff;
+  --surface-strong: var(--pd-elevated);
+  --surface-subtle: #f1f3f6;
+  --surface-hover: var(--pd-hover);
+  --card-bg: #ffffff;
+  --border: var(--pd-border);
+  --border-strong: var(--pd-border-strong);
+  --text: var(--pd-text);
+  --text-muted: var(--pd-muted);
+  --text-subtle: var(--pd-subtle);
+  --accent: var(--pd-accent);
+  --accent-soft: var(--pd-accent-tint);
+  --success: var(--pd-savings);
+  --success-bg: var(--pd-savings-bg);
+  --success-border: var(--pd-savings-border);
+  --nav-glass: rgba(246, 247, 249, 0.88);
+  --search-glass: #ffffff;
+  --header-bg: rgba(246, 247, 249, 0.88);
+  --m-bar-bg: rgba(255, 255, 255, 0.92);
+  --m-pill-bg: #ffffff;
+  --m-accent-tint: var(--pd-accent-tint);
+  --d-accent-tint: var(--pd-accent-tint);
+  --d-card-shadow: 0 1px 2px rgba(9, 9, 11, 0.05), 0 8px 24px -14px rgba(9, 9, 11, 0.12);
+
+  --btn-primary-bg: #0369a1;
+  --btn-primary-bg-hover: #075985;
+  --btn-primary-border: #0369a1;
+  --btn-primary-border-hover: #075985;
+  --btn-primary-shadow: 0 1px 2px rgba(9, 9, 11, 0.12);
+  --btn-primary-shadow-hover: 0 6px 16px -6px rgba(3, 105, 161, 0.4);
+}
+
+/* ---------- 2. Global Container Alignment & Financial Numerals ---------- */
+body {
+  background: var(--pd-bg);
+  color: var(--pd-text);
+}
+
+.container {
+  width: 100%;
+  max-width: var(--max);
+  margin-inline: auto;
+  padding-inline: var(--pd-s-4); /* 16px mobile */
+}
+
+@media (min-width: 768px) {
+  .container {
+    padding-inline: var(--pd-s-6); /* 24px tablet */
+  }
+}
+
+@media (min-width: 1024px) {
+  .container {
+    padding-inline: var(--pd-s-8); /* 32px desktop */
+  }
+}
+
+/* Financial precision: tabular numerals everywhere numbers appear */
+.mono,
+[data-tabular],
+.today-deals-price,
+.today-deals-miles,
+.today-deals-date,
+.xp-fare strong,
+.xp-award strong,
+.xp-award-calculation,
+.xp-award-cash-reference,
+.m-df-peek-price,
+.home-awards-cash-ref strong,
+.home-awards-row-miles,
+.sim-out-value,
+.wallet-card-total,
+.fare-price,
+.trip-price,
+.pd-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Standardize vertical rhythm across all subpages */
+.page {
+  padding: var(--pd-s-6) 0 var(--pd-s-12);
+}
+
+.page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pd-s-3) var(--pd-s-4);
+  margin-bottom: var(--pd-s-6);
+}
+
+.page-bar-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pd-s-1);
+}
+
+.page-bar h1 {
+  font-size: clamp(1.375rem, 2.2vw, 1.75rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.page-bar-sub {
+  font-size: 0.875rem;
+  color: var(--pd-muted);
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Standardized Cards & Surfaces */
+.card,
+.panel {
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border);
+  border-radius: var(--pd-radius-lg);
+  box-shadow: var(--d-card-shadow);
+}
+
+.card {
+  padding: var(--pd-s-4);
+}
+
+@media (min-width: 768px) {
+  .card {
+    padding: var(--pd-s-5);
+  }
+}
+
+/* Inputs & Selects — Origin UI / shadcn crisp control grammar */
+.input,
+select.input,
+textarea.input {
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border);
+  border-radius: var(--pd-radius-md);
+  color: var(--pd-text);
+  min-height: 44px;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.input:hover,
+select.input:hover {
+  border-color: var(--pd-border-strong);
+}
+
+.input:focus,
+.input:focus-visible,
+select.input:focus-visible {
+  outline: none;
+  border-color: var(--pd-accent);
+  box-shadow: 0 0 0 3px var(--pd-accent-tint);
+}
+
+/* Buttons — clean crisp controls (no blurry neon halos) */
+.btn {
+  min-height: 44px;
+  border-radius: var(--pd-radius-md);
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+
+.btn-sm {
+  min-height: 36px;
+  border-radius: var(--pd-radius-sm);
+}
+
+.btn-primary {
+  background: var(--btn-primary-bg);
+  border: 1px solid var(--btn-primary-border);
+  color: var(--btn-primary-text);
+  box-shadow: var(--btn-primary-shadow);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--btn-primary-bg-hover);
+  border-color: var(--btn-primary-border-hover);
+  box-shadow: var(--btn-primary-shadow-hover);
+}
+
+.btn-secondary {
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border-strong);
+  color: var(--pd-text);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--pd-hover);
+  border-color: var(--pd-border-strong);
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--pd-border);
+  color: var(--pd-muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--pd-elevated);
+  color: var(--pd-text);
+  border-color: var(--pd-border-strong);
+}
+
+/* ---------- 3. Global Header & Footer Alignment ---------- */
+.site-header {
+  background: var(--nav-glass);
+  border-bottom: 1px solid var(--pd-border);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+.site-header.at-home-top {
+  background: var(--nav-glass);
+}
+
+.site-header::before {
+  display: none;
+}
+
+.site-header-inner {
+  gap: var(--pd-s-4);
+}
+
+.site-header .nav {
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border);
+  padding: 4px;
+  gap: 2px;
+  box-shadow: none;
+}
+
+.site-header .nav a {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--pd-muted);
+  border-radius: 999px;
+}
+
+.site-header .nav a:hover {
+  color: var(--pd-text);
+  background: var(--pd-elevated);
+}
+
+.site-header .nav a[aria-current="page"] {
+  color: var(--pd-text);
+  background: var(--pd-elevated);
+  box-shadow: inset 0 0 0 1px var(--pd-border-strong);
+  font-weight: 600;
+}
+
+.m-header-alerts {
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border-strong);
+  color: var(--pd-text);
+  min-height: 44px;
+}
+
+.m-header-alerts:hover {
+  background: var(--pd-elevated);
+  border-color: var(--pd-accent-border);
+  color: var(--pd-accent);
+}
+
+.theme-toggle {
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border);
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.theme-toggle:hover {
+  background: var(--pd-elevated);
+  border-color: var(--pd-border-strong);
+}
+
+.site-footer {
+  border-top: 1px solid var(--pd-border);
+  background: var(--pd-bg);
+  padding: var(--pd-s-6) 0;
+  font-size: 0.8125rem;
+  color: var(--pd-muted);
+}
+
+.site-footer .container {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pd-s-2) var(--pd-s-6);
+}
+
+/* ---------- 4. Surgical Border Beam (Single Focal Point Only) ---------- */
+.pd-beam {
+  position: relative;
+  isolation: isolate;
+}
+
+@media (min-width: 769px) {
+  .pd-beam::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--pd-beam-angle),
+      transparent 0deg,
+      transparent 245deg,
+      rgba(56, 189, 248, 0.65) 295deg,
+      rgba(52, 211, 153, 0.55) 330deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 2;
+    animation: pd-beam-spin 9s linear infinite;
+  }
+
+  :root[data-theme="light"] .pd-beam::before {
+    background: conic-gradient(
+      from var(--pd-beam-angle),
+      transparent 0deg,
+      transparent 250deg,
+      rgba(2, 132, 199, 0.55) 300deg,
+      rgba(5, 150, 105, 0.45) 335deg,
+      transparent 360deg
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-beam::before {
+    animation: none;
+    background: linear-gradient(135deg, var(--pd-accent-border), transparent 55%, var(--pd-savings-border));
+  }
+}
+
+/* ---------- 5. NEW HOME HERO (Desktop >= 769px — Search-First Precision Dark) ---------- */
+.pd-hero {
+  position: relative;
+  overflow: visible;
+  padding: var(--pd-s-8) 0 var(--pd-s-6);
+  border-bottom: 1px solid var(--pd-border);
+  background: var(--pd-bg);
+}
+
+.pd-hero-bg-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pd-hero-paths {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.3;
+  -webkit-mask-image: radial-gradient(ellipse 84% 78% at 50% 42%, #000 32%, transparent 96%);
+  mask-image: radial-gradient(ellipse 84% 78% at 50% 42%, #000 32%, transparent 96%);
+}
+
+:root[data-theme="light"] .pd-hero-paths {
+  opacity: 0.24;
+}
+
+.pd-hero-paths svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pd-hero-radial {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(640px 280px at 50% -40px, rgba(56, 189, 248, 0.11), transparent 72%),
+    radial-gradient(480px 240px at 82% 20%, rgba(16, 185, 129, 0.06), transparent 72%);
+}
+
+:root[data-theme="light"] .pd-hero-radial {
+  background:
+    radial-gradient(640px 280px at 50% -40px, rgba(2, 132, 199, 0.08), transparent 72%),
+    radial-gradient(480px 240px at 82% 20%, rgba(5, 150, 105, 0.05), transparent 72%);
+}
+
+.pd-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: var(--pd-s-6);
+}
+
+.pd-hero-header {
+  display: grid;
+  gap: var(--pd-s-3);
+  max-width: 780px;
+}
+
+.pd-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pd-s-2);
+  width: fit-content;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--pd-muted);
+}
+
+.pd-hero-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--pd-savings);
+  box-shadow: 0 0 0 3px var(--pd-savings-bg);
+}
+
+.pd-hero-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: var(--pd-text);
+}
+
+.pd-hero-title .accent-text {
+  color: var(--pd-accent);
+}
+
+.pd-hero-lead {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--pd-muted);
+  max-width: 640px;
+}
+
+/* Anchored elevated search card with surgical Border Beam */
+.pd-hero-search-shell {
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border-strong);
+  border-radius: var(--pd-radius-xl);
+  padding: var(--pd-s-5);
+  box-shadow:
+    0 20px 50px -28px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="light"] .pd-hero-search-shell {
+  box-shadow:
+    0 18px 40px -24px rgba(9, 9, 11, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Override legacy home-search-switcher inside the new shell */
+.pd-hero-search-shell .home-search-switcher-inline {
+  display: grid;
+  gap: var(--pd-s-4);
+  margin: 0;
+  max-width: none;
+}
+
+.pd-hero-search-shell .home-search-tabs {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  gap: 4px;
+  padding: 4px;
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border);
+  border-radius: var(--pd-radius-md);
+  margin: 0;
+}
+
+.pd-hero-search-shell .home-search-tab {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pd-radius-sm);
+  background: transparent;
+  color: var(--pd-muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.pd-hero-search-shell .home-search-tab:hover {
+  color: var(--pd-text);
+}
+
+.pd-hero-search-shell .home-search-tab.is-active,
+:root[data-theme="light"] .pd-hero-search-shell .home-search-tab.is-active {
+  background: var(--pd-surface);
+  color: var(--pd-text);
+  box-shadow: inset 0 0 0 1px var(--pd-border-strong), 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+/* Single-row Economilha-style search bar on Desktop >= 1024px */
+@media (min-width: 1024px) {
+  .pd-hero-search-shell .quick-search.card {
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1.05fr) auto;
+    align-items: end;
+    gap: var(--pd-s-3) var(--pd-s-3);
+  }
+
+  .pd-hero-search-shell .quick-search.card .trip-type {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin: 0;
+  }
+
+  .pd-hero-search-shell .quick-search.card .route-pair {
+    grid-column: auto;
+    margin: 0;
+  }
+
+  .pd-hero-search-shell .quick-search.card .date-field {
+    grid-column: auto;
+    margin: 0;
+  }
+
+  .pd-hero-search-shell .quick-search.card > button[type="submit"] {
+    grid-column: auto;
+    min-width: 132px;
+    height: 46px;
+  }
+
+  .pd-hero-search-shell .quick-search.card .quick-error {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+
+/* Global clean pill links (no underlines on chip/button anchors) */
+a.chip,
+a.chip:hover,
+a.btn,
+a.btn:hover {
+  text-decoration: none;
+}
+
+.chip.is-on,
+a.chip.is-on {
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-border);
+  color: #ffffff;
+}
+
+/* Flatten nested card border when QuickSearch lives inside pd-hero-search-shell */
+.pd-hero-search-shell .quick-search.card {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+  display: grid;
+  gap: var(--pd-s-4);
+}
+
+.pd-hero-search-shell .trip-type {
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border);
+  border-radius: var(--pd-radius-md);
+  padding: 3px;
+}
+
+.pd-hero-search-shell .trip-type button {
+  min-height: 32px;
+  border-radius: var(--pd-radius-sm);
+  font-size: 0.8125rem;
+}
+
+.pd-hero-search-shell .trip-type button.is-on {
+  background: var(--pd-surface);
+  color: var(--pd-text);
+  box-shadow: inset 0 0 0 1px var(--pd-border-strong);
+}
+
+.pd-hero-search-shell .date-buttons button,
+.pd-hero-search-shell .place-trigger {
+  min-height: 46px;
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border);
+  border-radius: var(--pd-radius-md);
+}
+
+.pd-hero-search-shell .date-buttons button:hover,
+.pd-hero-search-shell .place-trigger:hover {
+  border-color: var(--pd-border-strong);
+}
+
+.pd-hero-search-shell .swap-btn {
+  width: 38px;
+  height: 38px;
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border-strong);
+  color: var(--pd-accent);
+}
+
+.pd-hero-search-shell .assistant {
+  max-width: none;
+}
+
+.pd-hero-search-shell .assistant-box {
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border-strong);
+  border-radius: var(--pd-radius-lg);
+  box-shadow: none;
+}
+
+.pd-hero-search-shell .assistant-box:focus-within {
+  border-color: var(--pd-accent);
+  box-shadow: 0 0 0 3px var(--pd-accent-tint);
+}
+
+/* Compact precision trust & shortcuts bar below the search shell */
+.pd-hero-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--pd-s-4);
+  padding-top: var(--pd-s-2);
+}
+
+.pd-hero-stat {
+  display: flex;
+  align-items: center;
+  gap: var(--pd-s-3);
+  padding: var(--pd-s-3) var(--pd-s-4);
+  background: var(--pd-surface);
+  border: 1px solid var(--pd-border);
+  border-radius: var(--pd-radius-md);
+}
+
+.pd-hero-stat-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--pd-radius-sm);
+  background: var(--pd-accent-tint);
+  color: var(--pd-accent);
+}
+
+.pd-hero-stat-icon.is-savings {
+  background: var(--pd-savings-bg);
+  color: var(--pd-savings);
+}
+
+.pd-hero-stat strong {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--pd-text);
+  line-height: 1.3;
+}
+
+.pd-hero-stat span {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--pd-muted);
+  line-height: 1.35;
+}
+
+/* ---------- 6. Below-the-Fold Home Sections (Desktop >= 769px) ---------- */
+@media (min-width: 769px) {
+  .d-home-page .section {
+    padding: var(--pd-s-12) 0;
+  }
+
+  .d-home-page .today-deals {
+    padding-top: var(--pd-s-10);
+    padding-bottom: var(--pd-s-10);
+    border-bottom: 1px solid var(--pd-border);
+  }
+
+  .d-home-page .today-deals-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--pd-s-4);
+    margin-bottom: var(--pd-s-6);
+  }
+
+  .d-home-page .today-deals-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--pd-s-5);
+  }
+
+  .d-home-page .today-deals-card {
+    height: 100%;
+    padding: var(--pd-s-5);
+    border-radius: var(--pd-radius-lg);
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border);
+    box-shadow: var(--d-card-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: var(--pd-s-3);
+  }
+
+  .d-home-page .today-deals-card:hover {
+    border-color: var(--pd-border-strong);
+    background: var(--pd-elevated);
+    transform: translateY(-2px);
+  }
+
+  .d-home-page .today-deals-price {
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--pd-text);
+  }
+
+  .d-home-page .today-deals-miles {
+    margin-top: auto;
+    padding-top: var(--pd-s-3);
+    border-top: 1px solid var(--pd-border);
+    font-size: 0.8125rem;
+    font-weight: 550;
+    color: var(--pd-savings);
+  }
+
+  /* HomeBreakEvenShowcase (Award Radar) */
+  .d-home-page .home-breakeven-section {
+    padding: var(--pd-s-12) 0;
+    border-bottom: 1px solid var(--pd-border);
+  }
+
+  .d-home-page .home-awards-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: var(--pd-s-8);
+    align-items: start;
+  }
+
+  .d-home-page .home-awards-board {
+    padding: var(--pd-s-5);
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border);
+    border-radius: var(--pd-radius-lg);
+  }
+
+  .d-home-page .home-awards-row {
+    border-radius: var(--pd-radius-md);
+    border: 1px solid var(--pd-border);
+    background: var(--pd-elevated);
+    padding: var(--pd-s-3) var(--pd-s-4);
+  }
+
+  /* Symmetric 4-column Bento Tools Grid */
+  .d-home-page .d-home-tools {
+    padding: var(--pd-s-12) 0;
+  }
+
+  .d-home-page .d-tools-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--pd-s-4);
+    margin-bottom: var(--pd-s-6);
+  }
+
+  .d-home-page .d-tools-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--pd-s-5);
+  }
+
+  .d-home-page .d-tool-card {
+    height: 100%;
+    padding: var(--pd-s-5);
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border);
+    border-radius: var(--pd-radius-lg);
+    display: flex;
+    flex-direction: column;
+    gap: var(--pd-s-3);
+  }
+
+  .d-home-page .d-tool-card:hover {
+    background: var(--pd-elevated);
+    border-color: var(--pd-border-strong);
+    transform: translateY(-2px);
+  }
+
+  .d-home-page .d-tool-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--pd-radius-md);
+    background: var(--pd-elevated);
+    border: 1px solid var(--pd-border);
+    color: var(--pd-accent);
+  }
+}
+
+/* ---------- 7. Native Mobile Polish (<= 768px) ---------- */
+@media (max-width: 768px) {
+  .pd-hero-paths,
+  .pd-hero-meta {
+    display: none;
+  }
+
+  /* Ensure NO route is ever clipped behind fixed MobileTabBar */
+  main#conteudo {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page {
+    padding: var(--pd-s-4) 0 var(--pd-s-8);
+  }
+
+  .page-bar {
+    margin-bottom: var(--pd-s-4);
+    gap: var(--pd-s-2);
+  }
+
+  .page-bar h1 {
+    font-size: 1.375rem;
+  }
+
+  /* Native Bottom Tab Bar refinement */
+  .m-tabbar {
+    background: var(--m-bar-bg);
+    border-top: 1px solid var(--pd-border);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Bottom Sheet refinement (thumb-friendly drag pill & surface tier 2) */
+  dialog.mobile-sheet {
+    background: var(--pd-surface);
+    border-top: 1px solid var(--pd-border-strong);
+    border-radius: var(--pd-radius-xl) var(--pd-radius-xl) 0 0;
+  }
+
+  dialog.mobile-sheet .sheet-heading {
+    position: relative;
+    padding: var(--pd-s-4) var(--pd-s-4) var(--pd-s-3);
+    border-bottom: 1px solid var(--pd-border);
+  }
+
+  dialog.mobile-sheet .sheet-heading button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Mobile Home Showcase tightening (4px/8px rhythm + Precision Dark surfaces) */
+  .m-df-hero {
+    padding-top: var(--pd-s-4);
+    padding-bottom: var(--pd-s-6);
+  }
+
+  .m-df-hero-aura {
+    background: radial-gradient(360px 200px at 50% 0%, rgba(56, 189, 248, 0.12), transparent 72%);
+  }
+
+  .m-df-origin-row {
+    justify-content: flex-start;
+    align-items: center;
+    gap: var(--pd-s-2);
+    margin-bottom: var(--pd-s-4);
+  }
+
+  .m-df-origin-pill,
+  .m-df-kicker-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border-strong);
+    min-height: 44px;
+    padding: 0 var(--pd-s-3);
+    line-height: 1;
+  }
+
+  .m-df-peek-left {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .m-df-peek-route {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.25;
+  }
+
+  .m-df-search {
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border-strong);
+    border-radius: var(--pd-radius-lg);
+    min-height: 52px;
+  }
+
+  .m-df-search:focus-within {
+    border-color: var(--pd-accent);
+    box-shadow: 0 0 0 3px var(--pd-accent-tint);
+  }
+
+  .m-df-input {
+    font-size: 16px; /* Prevents iOS auto-zoom */
+  }
+
+  .m-df-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: var(--pd-s-2);
+    padding-bottom: 2px;
+  }
+
+  .m-df-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .m-df-chip {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 var(--pd-s-4);
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border);
+    border-radius: 999px;
+  }
+
+  .m-df-peek {
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border-strong);
+    border-radius: var(--pd-radius-lg);
+    padding: var(--pd-s-4);
+    gap: var(--pd-s-3);
+  }
+
+  .m-df-map-shell,
+  .m-df-tg-card {
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border);
+    border-radius: var(--pd-radius-lg);
+  }
+
+  .m-df-sheet-dock {
+    background: var(--pd-surface);
+    border-top: 1px solid var(--pd-border);
+  }
+
+  .m-df-dest-chip {
+    min-height: 44px;
+    background: var(--pd-elevated);
+    border: 1px solid var(--pd-border);
+    border-radius: 999px;
+  }
+
+  .m-df-dest-chip.is-active {
+    border-color: var(--pd-accent-border);
+    background: var(--pd-accent-tint);
+  }
+
+  .m-df-tool {
+    background: var(--pd-surface);
+    border: 1px solid var(--pd-border);
+    border-radius: var(--pd-radius-lg);
+    padding: var(--pd-s-4);
+  }
+
+  /* Prevent iOS zoom on all inputs/selects */
+  input[type="text"],
+  input[type="number"],
+  input[type="search"],
+  input[type="date"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* ---------- 8. Subtle Floating Telegram FAB Harmonization ---------- */
+.tg-float-fab {
+  background: var(--pd-elevated);
+  border: 1px solid var(--pd-border-strong);
+  color: var(--pd-text);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.7);
+}
+
+.tg-float-fab:hover {
+  border-color: var(--pd-accent-border);
+  background: var(--pd-hover);
+}
