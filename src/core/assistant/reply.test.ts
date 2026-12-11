@@ -71,10 +71,11 @@ describe("assistente: respostas", () => {
 
   it("sem data: a atualização em segundo plano cobre os meses com mais dias da janela (até 3 por vez)", async () => {
     // 27/11 a 27/02 pega 4 meses: ficam dezembro, janeiro e fevereiro (27 dias) no lugar dos 4 dias que sobram de novembro
-    const r = await buildReply(gruLisNext3Months(), parse("passagem pra Lisboa", gru), { now, canRefresh: true });
+    const live = { PROVIDER_MODE: "live" };
+    const r = await buildReply(gruLisNext3Months(), parse("passagem pra Lisboa", gru), { now, canRefresh: true, env: live });
     expect(r.refresh?.url).toBe("/api/calendario?de=GRU&para=LIS&meses=2026-12%2C2027-01%2C2027-02&atualizar=1");
     // janela que cabe em 3 meses continua igual
-    const dec = await buildReply(gruLisNext3Months(), parse("passagem pra Lisboa em dezembro", gru), { now, canRefresh: true });
+    const dec = await buildReply(gruLisNext3Months(), parse("passagem pra Lisboa em dezembro", gru), { now, canRefresh: true, env: live });
     expect(dec.refresh?.url).toBe("/api/calendario?de=GRU&para=LIS&meses=2026-12&atualizar=1");
   });
 
@@ -188,11 +189,16 @@ describe("assistente: ponto de equilíbrio milhas × dinheiro", () => {
     expect(r.milesRef).toMatch(/Com o milheiro de referência da TAP Miles&Go \(R\$\s42\) e ~R\$\s900 de taxas, o resgate só compensa abaixo de ~34 mil milhas por trecho\.$/);
   });
 
-  it("programa citado: a faixa típica é a do programa que o cliente citou (rotulada se for de outra cabine), não a de outro", async () => {
+  it("programa citado sem faixa na econômica e sem cabine pedida: nunca abre com a executiva dele, fica na econômica", async () => {
     const r = await buildReply(gruLisNext3Months(), parse("latam pass pra lisboa", gru), { now });
+    expect(r.parsed.cabin).toBeNull();
+    expect(r.text).not.toMatch(/executiva|180\.000 a 450\.000/i);
+    expect(r.text).toMatch(/^Em milhas, a referência é de 22\.000 a 60\.000 milhas por trecho pelo programa TAP Miles&Go/);
+  });
+
+  it("programa citado com cabine pedida: a faixa é a dele, na cabine pedida", async () => {
+    const r = await buildReply(gruLisNext3Months(), parse("latam pass pra lisboa na executiva", gru), { now });
     expect(r.text).toMatch(/^Em milhas \(executiva\), a referência é de 180\.000 a 450\.000 milhas por trecho pelo programa LATAM Pass/);
-    // faixa de executiva × preço de econômica: não há ponto de equilíbrio para mostrar
-    expect(allText(r)).not.toMatch(/TAP Miles&Go|milheiro de referência/);
   });
 
   it("ida e volta: compara com as taxas dos dois trechos e dá o teto por trecho", async () => {

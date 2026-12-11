@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Parsed, PlaceRef } from "@/core/assistant/parse";
-import type { AssistantReply } from "@/core/assistant/reply";
+import type { AssistantAwardOption, AssistantReply } from "@/core/assistant/reply";
 import {
   assistantInlineChoices,
   chatTurnKey,
   DEFAULT_ASSISTANT_EXAMPLES,
   pickAssistantExamples,
 } from "./assistantHelpers";
+import { awardHubPlacement } from "./awardHubPlacement";
 import { buildAssistantAlertDraft, type AssistantWatchDraft } from "./assistantAlertDraft";
 import { OriginPicker } from "./OriginPicker";
 import { conversationOrigin, originChangePlan, previousForHome, rebuildOriginText, withOrigin } from "./originConversation";
@@ -358,6 +359,9 @@ function Reply({
           })}
         </ul>
       )}
+      {!searchingFresh && reply.awardOptions && reply.awardOptions.length > 0 && (
+        <AwardOptions options={reply.awardOptions} origin={reply.parsed.origin?.code ?? null} link={reply.awardLink ?? null} />
+      )}
       {!searchingFresh && reply.milesRef && <p className="reply-miles">{reply.milesRef}</p>}
       {updating && !searchingFresh && (
         <p className="muted reply-updating">
@@ -404,5 +408,81 @@ function Reply({
         </div>
       )}
     </div>
+  );
+}
+
+const milesFmt = new Intl.NumberFormat("pt-BR");
+const CABIN_LABEL: Record<AssistantAwardOption["cabin"], string> = {
+  economy: "Econômica",
+  premium_economy: "Premium",
+  business: "Executiva",
+  first: "Primeira",
+};
+
+const milesRange = (range: { min: number; max: number } | null, value: number) =>
+  range ? `${milesFmt.format(range.min)}–${milesFmt.format(range.max)}` : milesFmt.format(value);
+
+
+/**
+ * Programas da Award API v2 em lista escaneável: milhas da viagem inteira em destaque (só ida ou ida e volta),
+ * por trecho ao lado, selo honesto da evidência e os bancos brasileiros que transferem para o programa.
+ */
+function AwardOptions({
+  options,
+  origin,
+  link,
+}: {
+  options: AssistantAwardOption[];
+  origin: string | null;
+  link: { label: string; href: string } | null;
+}) {
+  const first = options[0];
+  const roundTrip = first.legs === 2;
+  const { headerHub: hub, perRow } = awardHubPlacement(options);
+  const taxesUnknown = options.every((o) => o.taxesBrl == null);
+  return (
+    <section className="reply-awards" aria-label="Milhas por programa">
+      <header className="reply-awards-head">
+        <strong>Milhas por programa</strong>
+        <span className="muted">
+          {CABIN_LABEL[first.cabin]} · {first.tripLabel}
+          {hub ? ` · saindo de ${hub}${origin && origin !== hub ? ` (trecho ${origin} → ${hub} à parte)` : ""}` : ""}
+        </span>
+      </header>
+      <ul className="reply-awards-list">
+        {options.map((o) => (
+          <li key={`${o.program}-${o.viaHub ?? o.origin}`} className="reply-award">
+            <span className="reply-award-main">
+              <a className="reply-award-name" href={o.deepLink} target="_blank" rel="noopener noreferrer">
+                {o.programName}
+              </a>
+              <span className={`reply-award-badge is-${o.returnEstimated ? "estimate" : o.evidenceLevel}`}>{o.evidenceLabel}</span>
+              {perRow && (
+                <span className="reply-award-origin muted">
+                  {o.viaHub ? `via ${o.viaHub}${origin && origin !== o.viaHub ? ` (trecho ${origin} → ${o.viaHub} à parte)` : ""}` : `saindo de ${o.origin}`}
+                </span>
+              )}
+              <span className="reply-award-banks muted">
+                {o.transferBanks.length
+                  ? `Via ${o.transferBanks.map((b) => `${b.bankName} ${b.ratioLabel}`).join(" / ")}`
+                  : "Sem banco brasileiro parceiro"}
+              </span>
+            </span>
+            <span className="reply-award-miles">
+              <strong>{milesRange(o.milesRangeTotal, o.milesTotal)}</strong>
+              <span className="muted">{roundTrip ? `${milesRange(o.milesRangeOneWay, o.milesOneWay)} por trecho` : "milhas"}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <footer className="reply-awards-foot muted">
+        <span>{taxesUnknown ? "Taxas não incluídas · " : ""}Confirme o assento no programa antes de transferir pontos.</span>
+        {link && (
+          <Link className="reply-awards-link" href={link.href}>
+            {link.label}
+          </Link>
+        )}
+      </footer>
+    </section>
   );
 }

@@ -1,6 +1,6 @@
 import { allAirports, METRO_AREAS, place } from "../airportsDb";
 import type { Cabin } from "../types";
-import { AMBIGUOUS_MONTH_ABBR, CARNIVAL, CITY_ALIASES, MONTHS, norm, NUMBER_WORDS, PROGRAM_NAMES, PT_LABELS, SEASONS, STOPWORDS } from "./lexicon";
+import { AMBIGUOUS_MONTH_ABBR, CARNIVAL, CITY_ALIASES, COUNTRY_GATEWAYS, MONTHS, norm, NUMBER_WORDS, PROGRAM_NAMES, PT_LABELS, SEASONS, STOPWORDS } from "./lexicon";
 
 // Entendimento de pedidos de viagem em português, feito por regras (sem IA externa).
 // Cada pedaço reconhecido (preço, datas, duração, cidades…) é retirado do texto para
@@ -113,6 +113,10 @@ function cities(): Map<string, PlaceRef[]> {
   for (const [k, code] of Object.entries(CITY_ALIASES)) {
     const r = ref(code);
     if (r) m.set(k, [r]); // apelidos e nomes em português ganham da base
+  }
+  for (const [k, gw] of Object.entries(COUNTRY_GATEWAYS)) {
+    const r = ref(gw.code);
+    if (r && !m.has(k)) m.set(k, [r]); // país citado: o principal aeroporto internacional dele
   }
   cityIndex = m;
   return m;
@@ -409,6 +413,15 @@ export function parse(text: string, ctx: ParseContext): Parsed {
       i = found.end - 1;
     }
   }
+  // país logo depois de uma cidade ("Nice na França", "Porto, Portugal") só qualifica a cidade: não vira origem
+  // nem destino (senão "para Nice na França" virava PAR → NCE e apagava a origem salva do cliente)
+  const COUNTRY_QUALIFIER = new Set(["na", "no", "nas", "nos", "em"]);
+  const qualifiesCity = (h: Hit, i: number) => {
+    if (!COUNTRY_GATEWAYS[h.text] || i === 0) return false;
+    const before = hits[i - 1];
+    return before.end === h.start || (before.end === h.start - 1 && COUNTRY_QUALIFIER.has(tokens[h.start - 1] ?? ""));
+  };
+  for (let i = hits.length - 1; i >= 0; i--) if (qualifiesCity(hits[i], i)) hits.splice(i, 1);
   const ORIGIN_MARK = new Set(["de", "do", "da", "saindo", "partindo", "desde", "origem"]);
   const DEST_MARK = new Set(["para", "pra", "pro", "p", "ate", "a", "em", "destino", "rumo", "conhecer", "visitar", "ir"]);
   const roles = hits.map((h) => {
@@ -421,8 +434,11 @@ export function parse(text: string, ctx: ParseContext): Parsed {
   const assign = (h: Hit, field: "origem" | "destino") => {
     if (h.options.length > 1) out.ambiguous.push({ field, text: h.text, options: h.options });
     const r = h.options[0];
+    const taken = field === "origem" ? !out.origin : !out.destination;
     if (field === "origem") out.origin ??= r;
     else out.destination ??= r;
+    const country = COUNTRY_GATEWAYS[h.text];
+    if (taken && country) out.assumed.push(`${country.name} pelo aeroporto de ${r.label}`);
   };
   const prev = ctx.previous ?? null;
   const awaiting: Missing | null = prev ? (prev.ambiguous.length > 0 ? prev.ambiguous[0].field : (prev.missing[0] ?? null)) : null;
@@ -438,7 +454,8 @@ export function parse(text: string, ctx: ParseContext): Parsed {
     } else if (awaiting === "destino" && !out.destination && !out.origin) {
       assign(free[0], "destino");
     } else if (!out.destination) assign(free[0], "destino");
-    else if (!out.origin) assign(free[0], "origem");
+    // país solto sem "de/da" antes, com o destino já dito, não é origem: só uma cidade ou "da França" mudam a origem
+    else if (!out.origin && !COUNTRY_GATEWAYS[free[0].text]) assign(free[0], "origem");
   }
 
   // ---- conversa: "e se for em julho?" ou resposta direta à pergunta anterior herda o pedido ----

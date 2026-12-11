@@ -55,6 +55,28 @@ export const CITY_ALIASES: Record<string, string> = {
 };
 CITY_ALIASES.pequim = "PEK";
 
+/**
+ * País citado no lugar da cidade ("quero ir pra Suíça"): vale o principal aeroporto internacional do país,
+ * sempre avisado no "Considerei…" para o cliente trocar de cidade se quiser.
+ */
+export const COUNTRY_GATEWAYS: Record<string, { code: string; name: string }> = {
+  suica: { code: "ZRH", name: "Suíça" },
+  portugal: { code: "LIS", name: "Portugal" },
+  espanha: { code: "MAD", name: "Espanha" },
+  franca: { code: "PAR", name: "França" },
+  italia: { code: "ROM", name: "Itália" },
+  alemanha: { code: "FRA", name: "Alemanha" },
+  holanda: { code: "AMS", name: "Holanda" },
+  inglaterra: { code: "LON", name: "Inglaterra" },
+  "reino unido": { code: "LON", name: "Reino Unido" },
+  irlanda: { code: "DUB", name: "Irlanda" },
+  austria: { code: "VIE", name: "Áustria" },
+  belgica: { code: "BRU", name: "Bélgica" },
+  grecia: { code: "ATH", name: "Grécia" },
+  turquia: { code: "IST", name: "Turquia" },
+  japao: { code: "TYO", name: "Japão" },
+};
+
 /** Nome em português (com acento) para cidades de fora; as brasileiras já vêm certas da base. */
 export const PT_LABELS: Record<string, string> = {
   LIS: "Lisboa", OPO: "Porto", MAD: "Madri", BCN: "Barcelona", PAR: "Paris", LON: "Londres", ROM: "Roma", MIL: "Milão",
