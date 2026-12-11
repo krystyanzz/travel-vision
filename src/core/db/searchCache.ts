@@ -170,7 +170,11 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
   private readonly fallback = new MemorySharedSearchCache();
   private warnedMissingTable = false;
 
-  constructor(private readonly pool: Pool, private readonly keyPrefix = "") {}
+  /**
+   * `strictLocks`: falhas de PostgreSQL em `tryAcquireRefreshLock`/`finishRefreshLock` são relançadas em vez de cair
+   * no lock em memória (usado por jobs `--once`, em que um lock em memória não protege nada entre execuções).
+   */
+  constructor(private readonly pool: Pool, private readonly keyPrefix = "", private readonly options: { strictLocks?: boolean } = {}) {}
 
   private scope(key: string): string {
     return this.keyPrefix ? `${this.keyPrefix}:${key}` : key;
@@ -266,6 +270,7 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
       );
       return Boolean(rowCount);
     } catch (error) {
+      if (this.options.strictLocks) throw error;
       if (this.handleMissing(error)) return this.fallback.tryAcquireRefreshLock(scopedKey, lockSeconds, now);
       return this.fallback.tryAcquireRefreshLock(scopedKey, lockSeconds, now);
     }
@@ -286,6 +291,7 @@ export class PostgresSharedSearchCache implements SharedSearchCache {
         [scopedKey, lockedUntil, now, status],
       );
     } catch (error) {
+      if (this.options.strictLocks) throw error;
       if (this.handleMissing(error)) {
         await this.fallback.finishRefreshLock(scopedKey, status, cooldownSeconds, now);
       }
@@ -343,6 +349,25 @@ export function getSharedAuxPool(env: NodeJS.ProcessEnv = process.env): Pool | n
   return cacheGlobal.travelVisionSharedCache?.pool ?? null;
 }
 
+/**
+ * Lock persistente estrito em `shared_refresh_locks` (mesmo pool e prefixo do cache compartilhado), sem fallback
+ * em memória: falha de PostgreSQL vira exceção para o chamador pular o trabalho. `null` sem `DATABASE_URL`.
+ */
+export function getStrictRefreshLock(env: NodeJS.ProcessEnv = process.env): Pick<SharedSearchCache, "tryAcquireRefreshLock" | "finishRefreshLock"> | null {
+  const pool = getSharedAuxPool(env);
+  return pool ? new PostgresSharedSearchCache(pool, sharedKeyPrefix(env), { strictLocks: true }) : null;
+}
+
+/** Encerra o pool auxiliar somente se ele já foi aberto neste processo (nunca abre um pool só para fechá-lo). */
+export async function closeSharedAuxPool(): Promise<void> {
+  const existing = cacheGlobal.travelVisionSharedCache;
+  if (!existing?.pool) return;
+  cacheGlobal.travelVisionSharedCache = undefined;
+  await existing.pool.end();
+}
+
+const sharedKeyPrefix = (env: NodeJS.ProcessEnv) => (env.PROVIDER_MODE === "live" ? "live" : "mock");
+
 export function getSharedSearchCache(env: NodeJS.ProcessEnv = process.env): SharedSearchCache {
   const dbUrl = env.DATABASE_URL?.trim() || undefined;
   const existing = cacheGlobal.travelVisionSharedCache;
@@ -363,8 +388,7 @@ export function getSharedSearchCache(env: NodeJS.ProcessEnv = process.env): Shar
     statement_timeout: 3000,
   });
   pool.on("error", () => console.error("Conexão ociosa encerrada no pool shared_search_cache."));
-  const keyPrefix = env.PROVIDER_MODE === "live" ? "live" : "mock";
-  const cache = new PostgresSharedSearchCache(pool, keyPrefix);
+  const cache = new PostgresSharedSearchCache(pool, sharedKeyPrefix(env));
   cacheGlobal.travelVisionSharedCache = { cache, pool, dbUrl };
   return cache;
 }

@@ -4,10 +4,11 @@ import { alertRuleSchema, MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPa
   type ProviderStatus, type ScoringResult } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { DAY_MS } from "../cpm/engine";
-import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, expandProgramFilter, InactiveTelegramLink, selectFx, type AlertActivation, type DailyCashQuery, type DailyCashRow, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
+import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, expandProgramFilter, InactiveTelegramLink, selectFx, type AlertActivation, type DailyCashQuery, type DailyCashRow, type EnsureRoutesOptions, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository,
   type NotificationCandidate, type NotificationDelivery, type NotificationRecord, type PruneOptions, type PruneSummary, type RefreshCommit, type RouteClaim, type RouteFilters,
   type RouteInput, type RouteState, type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink,
   type TelegramLinkInput } from "./repository";
+import { isPreferredOffer } from "./fingerprint";
 import { requireWorkerUrl, verifyWorkerRole } from "./workerRole";
 import type { ProviderBudget } from "../providers/base";
 
@@ -79,37 +80,46 @@ class SqlFilters {
   where() { return this.clauses.join(" AND "); }
 }
 
-async function ensureRoutes(db: Queryable, inputs: RouteInput[], now: Date): Promise<RouteState[]> {
+async function ensureRoutes(db: Queryable, inputs: RouteInput[], now: Date, options?: EnsureRoutesOptions): Promise<RouteState[]> {
   const byKey = new Map(inputs.map(input => [[input.origin, input.destination, input.cabin].join("|"), input]));
   if (!byKey.size) return [];
   const { rows } = await db.query<RouteRow>(`
     INSERT INTO routes AS existing (origin_iata, destination_iata, cabin, region_tag,
       next_cash_refresh_at, next_award_refresh_at)
-    SELECT origin, destination, cabin, region, $2, $2
+    SELECT origin, destination, cabin, region, $2::timestamptz, COALESCE($3::timestamptz, $2::timestamptz)
     FROM jsonb_to_recordset($1) AS data(origin text, destination text, cabin text, region text)
     ORDER BY origin, destination, cabin
     ON CONFLICT (origin_iata, destination_iata, cabin) DO UPDATE SET
       region_tag = COALESCE(existing.region_tag, excluded.region_tag),
       is_active = true
-    RETURNING ${dateColumns("existing")}`, [JSON.stringify([...byKey.values()]), now]);
+    RETURNING ${dateColumns("existing")}`, [JSON.stringify([...byKey.values()]), now, options?.deferAwardUntil ?? null]);
   return rows.map(route);
 }
 
+/**
+ * Marca a rota com o alerta novo **mesmo se ela estiver travada por um worker** (`active_alerts_count + 1` na própria
+ * linha): o `finish()` concorrente lê esse valor (ou espera o lock de linha desta transação e o relê) e deixa de
+ * estacionar o canal de milhas. Rotas travadas só têm o canal de milhas nunca coletado (`last_award_status IS NULL`)
+ * antecipado para `now`; tier, prioridade e dinheiro seguem sendo ajustados apenas em rotas livres.
+ */
 async function scheduleAlert(db: Queryable, rows: RouteState[], now: Date, mode: ExploreQuery["mode"]) {
   if (!rows.length) return;
   const ids = rows.map(row => row.id).sort(compareIds);
+  const free = "(refresh_status = 'idle' OR locked_at <= $2::timestamptz - interval '10 minutes')";
   await db.query(`
     UPDATE routes SET
-      tier = LEAST(tier, 1), priority_score = GREATEST(priority_score, 650),
-      next_cash_refresh_at = CASE WHEN $3 <> 'award' AND last_cash_status IS DISTINCT FROM 'PROVIDER_ERROR'
+      active_alerts_count = active_alerts_count + 1,
+      tier = CASE WHEN ${free} THEN LEAST(tier, 1) ELSE tier END,
+      priority_score = CASE WHEN ${free} THEN GREATEST(priority_score, 650) ELSE priority_score END,
+      next_cash_refresh_at = CASE WHEN ${free} AND $3 <> 'award' AND last_cash_status IS DISTINCT FROM 'PROVIDER_ERROR'
         AND last_cash_status IS DISTINCT FROM 'NO_RESULTS'
         AND (last_cash_fetched_at IS NULL OR last_cash_fetched_at <= $2::timestamptz - interval '15 minutes')
         THEN LEAST(next_cash_refresh_at, $2::timestamptz) ELSE next_cash_refresh_at END,
-      next_award_refresh_at = CASE WHEN $3 <> 'cash' AND last_award_status IS DISTINCT FROM 'PROVIDER_ERROR'
-        AND last_award_status IS DISTINCT FROM 'NO_RESULTS'
+      next_award_refresh_at = CASE WHEN (${free} OR last_award_status IS NULL) AND $3 <> 'cash'
+        AND last_award_status IS DISTINCT FROM 'PROVIDER_ERROR' AND last_award_status IS DISTINCT FROM 'NO_RESULTS'
         AND (last_award_fetched_at IS NULL OR last_award_fetched_at <= $2::timestamptz - interval '15 minutes')
         THEN LEAST(next_award_refresh_at, $2::timestamptz) ELSE next_award_refresh_at END
-    WHERE id = ANY($1::bigint[]) AND (refresh_status = 'idle' OR locked_at <= $2::timestamptz - interval '10 minutes')`, [ids, now, mode]);
+    WHERE id = ANY($1::bigint[])`, [ids, now, mode]);
 }
 
 interface SnapshotMeta {
@@ -150,7 +160,18 @@ function toSnapshotRow({ fare, scoring, comparison, historyStats, minRouteDurati
   };
 }
 
-async function upsertSnapshots(db: Queryable, updates: SnapshotWrite[]) {
+/** Última linha de defesa: `ON CONFLICT DO UPDATE` não pode tocar a mesma linha duas vezes no mesmo comando. */
+function uniqueByFingerprint(updates: SnapshotWrite[]): SnapshotWrite[] {
+  const byFingerprint = new Map<string, SnapshotWrite>();
+  for (const write of updates) {
+    const current = byFingerprint.get(write.fingerprint);
+    if (!current || isPreferredOffer(write.fare, current.fare)) byFingerprint.set(write.fingerprint, write);
+  }
+  return byFingerprint.size === updates.length ? updates : [...byFingerprint.values()];
+}
+
+async function upsertSnapshots(db: Queryable, incoming: SnapshotWrite[]) {
+  const updates = uniqueByFingerprint(incoming);
   if (!updates.length) return [];
   const { rows } = await db.query<SnapshotRow>(`
     WITH incoming AS (
@@ -277,8 +298,8 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
 
   verifyWorkerRole() { return verifyWorkerRole(this.worker); }
 
-  async ensureRoutes(inputs: RouteInput[], now: Date) {
-    return transaction(this.api, false, db => ensureRoutes(db, inputs, now));
+  async ensureRoutes(inputs: RouteInput[], now: Date, options?: EnsureRoutesOptions) {
+    return transaction(this.api, false, db => ensureRoutes(db, inputs, now, options));
   }
 
   async prioritizeRoutes(ids: string[], now: Date, mode: ExploreQuery["mode"]) {
@@ -363,13 +384,15 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
           last_cash_status = COALESCE($3, last_cash_status), last_award_status = COALESCE($4, last_award_status),
           cash_provider_id = COALESCE($5, cash_provider_id), award_provider_id = COALESCE($6, award_provider_id),
           last_cash_fetched_at = COALESCE($7, last_cash_fetched_at), last_award_fetched_at = COALESCE($8, last_award_fetched_at),
-          next_cash_refresh_at = COALESCE($9, next_cash_refresh_at), next_award_refresh_at = COALESCE($10, next_award_refresh_at),
+          next_cash_refresh_at = CASE WHEN active_alerts_count > $18 THEN LEAST(next_cash_refresh_at, COALESCE($9, next_cash_refresh_at)) ELSE COALESCE($9, next_cash_refresh_at) END, next_award_refresh_at = COALESCE($10, CASE WHEN $24::timestamptz IS NOT NULL AND active_alerts_count = 0
+            AND last_award_status IS NULL AND tier > 0
+            THEN GREATEST(next_award_refresh_at, $24::timestamptz) ELSE next_award_refresh_at END),
           next_cash_date = CASE WHEN $3::text IS NOT NULL THEN $11::date ELSE next_cash_date END,
           next_award_date = CASE WHEN $4::text IS NOT NULL THEN $12::date ELSE next_award_date END,
           cash_failures = COALESCE($13, cash_failures), award_failures = COALESCE($14, award_failures),
           consecutive_failures = $15::smallint, last_error_code = CASE WHEN $15::smallint = 0 THEN NULL ELSE COALESCE($16, last_error_code) END,
           last_error_message = CASE WHEN $15::smallint = 0 THEN NULL ELSE COALESCE($17, last_error_message) END,
-          active_alerts_count = $18, tier = COALESCE($19, tier), priority_score = COALESCE($20, priority_score),
+          active_alerts_count = GREATEST(active_alerts_count, $18), tier = COALESCE($19, tier), priority_score = COALESCE($20, priority_score),
           ttl_cash_seconds = COALESCE($21, ttl_cash_seconds), ttl_award_seconds = COALESCE($22, ttl_award_seconds)
         WHERE id = $1 AND lock_token = $2 AND locked_at > $23::timestamptz - interval '10 minutes' RETURNING id`, [
         claim.id, claim.lockToken, cash?.status, award?.status, cash?.providerId, award?.providerId,
@@ -377,6 +400,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
         cash?.nextRefreshAt, award?.nextRefreshAt, cash?.nextDate, award?.nextDate, cash?.consecutiveFailures,
         award?.consecutiveFailures, failures, failure?.errorCode, failure?.errorMessage, claim.activeAlerts,
         change.policy?.tier, change.policy && Math.max(0, change.policy.priority - failures * 50), change.policy?.cash, change.policy?.award, now,
+        award ? null : change.deferAwardUntil ?? null,
       ]);
       if (!updated.rowCount) return null;
       if (change.invalidate.length) {

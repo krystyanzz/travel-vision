@@ -66,3 +66,20 @@ describe("TravelpayoutsCashProvider partial/complete semantics (E2)", () => {
     }
   });
 });
+
+describe("TravelpayoutsCashProvider sourceKey", () => {
+  it("usa identidade estável sem o preço: o mesmo voo em 2 preços gera a mesma sourceKey", async () => {
+    const provider = new TravelpayoutsCashProvider({
+      apiKey: "test-token",
+      now: () => NOW,
+      fetcher: async () => new Response(JSON.stringify({ success: true, data: [makeRow(5, 550), makeRow(5, 400)] }), { status: 200 }),
+    });
+
+    const res = await provider.fetchMonthFares("GRU", "REC", "2027-01");
+    expect(res.status).toBe("OK");
+    if (res.status === "OK") {
+      expect(res.fares.map(fare => fare.price.amount)).toEqual([550, 400]);
+      expect(new Set(res.fares.map(fare => fare.sourceKey))).toEqual(new Set(["GRU|REC|2027-01-05T10:00:00-03:00|G3|G31505|0"]));
+    }
+  });
+});

@@ -9,7 +9,7 @@ import { createProviders, describeProviderCapabilities, isUsableAwardProvider, p
 import { MonitoringWorker } from "../scheduler/worker";
 import { historyStats } from "../scheduler/history";
 import { LiveSearchCoordinator, type AwardExplorer, type LiveSearchOptions } from "./liveSearch";
-import { offerFingerprint } from "./fingerprint";
+import { dedupeFaresByFingerprint } from "./fingerprint";
 import { MemoryMonitoringRepository } from "./memoryRepo";
 import { createPostgresRepository } from "./postgresRepo";
 import type { HistorySample, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
@@ -74,8 +74,6 @@ function nextMonths(now: Date, count: number): string[] {
   return months;
 }
 
-const cashFingerprint = offerFingerprint;
-
 async function syncTravelpayoutsLiveCache(
   repo: MonitoringRepository,
   cashProvider: TravelpayoutsCashProvider,
@@ -131,9 +129,9 @@ async function syncTravelpayoutsLiveCache(
       }));
       const stats = samples.length >= 3 && allFares[0] ? historyStats(samples, allFares[0]) : undefined;
 
-      const snapshots: SnapshotWrite[] = allFares.map(fare => ({
+      const snapshots: SnapshotWrite[] = dedupeFaresByFingerprint(allFares).fares.map(({ fingerprint, fare }) => ({
         routeId: claim.id,
-        fingerprint: cashFingerprint(fare),
+        fingerprint,
         fare,
         scoring: engine.evaluate({ fare, fx, history: stats, minRouteDurationMin }),
         historyStats: stats,

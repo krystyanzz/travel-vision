@@ -6,7 +6,7 @@ import {
   pickBestBookingOption,
   renderAutoSubmitCheckoutHtml,
 } from "@/core/search/bookingCheckout";
-import { resolveDirectPurchaseFallback } from "@/core/search/brazilBookingLinks";
+import { resolveOutboundBookingUrl } from "@/core/search/affiliateLinks";
 import { isBookableCivilDate } from "@/core/search/query";
 import type { Cabin } from "@/core/types";
 
@@ -44,14 +44,15 @@ export async function GET(req: Request) {
   const carrier = CARRIER.test(carrierRaw) ? carrierRaw : null;
   const cabin: Cabin = CABINS.has(cabinRaw as Cabin) ? (cabinRaw as Cabin) : "economy";
 
-  const fallback = resolveDirectPurchaseFallback({
-    origin,
-    destination,
-    departDate,
-    returnDate,
-    carrier,
-    cabin,
-  });
+  // Mesma prioridade brasileira (cia direta → Decolar → Skyscanner BR); wrapper de afiliado só se configurado
+  // no servidor (variáveis sem `NEXT_PUBLIC_`) e validado como HTTPS estrito.
+  const fallback = resolveOutboundBookingUrl(
+    { origin, destination, departDate, returnDate, carrier, cabin },
+    {
+      SKYSCANNER_AFFILIATE_BASE_URL: process.env.SKYSCANNER_AFFILIATE_BASE_URL,
+      DECOLAR_AFFILIATE_BASE_URL: process.env.DECOLAR_AFFILIATE_BASE_URL,
+    },
+  );
 
   if (isLikelySerpBookingToken(bookingToken)) {
     const rl = checkRateLimit(`comprar:${clientIpFromRequest(req)}`, { maxRequests: 15, windowMs: 60_000 });

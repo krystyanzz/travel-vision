@@ -87,6 +87,10 @@ export interface ChannelUpdate {
   errorCode?: string;
   errorMessage?: string;
 }
+export interface EnsureRoutesOptions {
+  /** Próxima coleta de milhas das rotas criadas nesta chamada (padrão: `now`). */
+  deferAwardUntil?: Date;
+}
 export interface RefreshCommit {
   snapshots: SnapshotWrite[];
   updates: Partial<Record<FareKind, ChannelUpdate>>;
@@ -95,6 +99,14 @@ export interface RefreshCommit {
   replaceChannels?: { kind: FareKind; providerId: string; departFrom: string; departTo: string; keepFingerprints: string[] }[];
   history?: HistorySample[];
   policy?: { tier: number; priority: number; cash: number; award: number };
+  /**
+   * Adia a coleta periódica de milhas sem registrar status/provedor (nunca adianta: vale o maior entre o atual e este).
+   * Usado pelo sweep de hubs para rotas de descoberta sem demanda nem alerta; um alerta novo volta a antecipar o canal.
+   * Ignorado quando `updates.award` está presente. Avaliado de forma atômica no estado **atual** da rota: só adia se
+   * ela segue sem alerta (`active_alerts_count = 0`, inclusive alertas criados após o claim), com milhas nunca
+   * coletadas (`last_award_status IS NULL`) e fora do tier 0.
+   */
+  deferAwardUntil?: string;
 }
 export interface PruneOptions {
   historyRetentionDays?: number;
@@ -160,7 +172,11 @@ export interface NotificationRecord extends NotificationPayload, Pick<Notificati
 
 export interface MonitoringRepository {
   budget?: ProviderBudget;
-  ensureRoutes(inputs: RouteInput[], now: Date): Promise<RouteState[]>;
+  /**
+   * Cria (ou reativa) rotas. `options.deferAwardUntil` só vale para rotas **novas**: o canal de milhas nasce adiado
+   * até essa data em vez de vencido em `now` (rotas existentes/curadas nunca são alteradas por esta opção).
+   */
+  ensureRoutes(inputs: RouteInput[], now: Date, options?: EnsureRoutesOptions): Promise<RouteState[]>;
   prioritizeRoutes(ids: string[], now: Date, mode: ExploreQuery["mode"]): Promise<boolean>;
   routeStates(filters: RouteFilters): Promise<RouteState[]>;
   claim(limit: number, workerId: string, now: Date): Promise<RouteClaim[]>;

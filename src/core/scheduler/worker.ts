@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { offerFingerprint } from "../db/fingerprint";
+import { dedupeFaresByFingerprint, offerFingerprint } from "../db/fingerprint";
 import type { FareKind, FxRates, NormalizedCashFare, NormalizedFare, ProviderFetchResult, ProviderQuery } from "../contracts";
 import { DAY_MS, DealScoringEngine, convertToBrl, equivalentCash, round2 } from "../cpm/engine";
 import type { ChannelUpdate, HistorySample, MonitoringRepository, RefreshCommit, RouteClaim, SnapshotRecord, SnapshotWrite } from "../db/repository";
@@ -173,7 +173,9 @@ export class MonitoringWorker {
       invalidate: [...cash?.invalidate ?? [], ...award?.invalidate ?? []],
       replaceChannels: [],
       policy };
-    const fetched = [...cash?.fares ?? [], ...award?.fares ?? []];
+    // Mesma oferta em preços diferentes no mesmo lote (ex.: Travelpayouts sem preço na `sourceKey`): mantém a escolhida
+    // por `isPreferredOffer` (menor tarifa), nunca a última da lista.
+    const fetched = dedupeFaresByFingerprint([...cash?.fares ?? [], ...award?.fares ?? []]).fares.map(item => item.fare);
     const seeded = this.options.seedMockHistory && !priorHistory.length ? demoObservations(claim.id, fetched, fx, started) : [];
     if (seeded.length) change.history = seeded;
     const samples = [...priorHistory, ...seeded];

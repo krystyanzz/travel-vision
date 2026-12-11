@@ -3,7 +3,7 @@ import type { Cabin, ExploreQuery, NormalizedAwardFare, NormalizedCashFare, Norm
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
 import type { ExploreAwardOptions } from "../providers/award/seatsAero";
 import { historyStats } from "../scheduler/history";
-import { offerFingerprint } from "./fingerprint";
+import { dedupeFaresByFingerprint } from "./fingerprint";
 import type { ChannelUpdate, MonitoringRepository, RouteInput, SnapshotRecord, SnapshotWrite } from "./repository";
 import type { SharedSearchCache } from "./searchCache";
 
@@ -68,7 +68,6 @@ const civil = (date: Date) => date.toISOString().slice(0, 10);
 const addDays = (date: string, days: number) => civil(new Date(Date.parse(date + "T00:00:00Z") + days * DAY_MS));
 const routeKey = (origin: string, destination: string, cabin: Cabin) => `${origin}|${destination}|${cabin}`;
 const pairDateKey = (fare: NormalizedFare) => `${fare.origin}|${fare.destination}|${fare.cabin}|${fare.departDate}`;
-const fingerprint = offerFingerprint;
 
 interface PendingRoute {
   input: RouteInput;
@@ -359,10 +358,11 @@ export class LiveSearchCoordinator {
       const samples = history.filter(sample => sample.routeId === claim.id);
       const durations = entry.fares.map(fare => fare.durationMin).filter((value): value is number => !!value && value > 0);
       const minRouteDurationMin = durations.length ? Math.min(...durations) : undefined;
-      const snapshots: SnapshotWrite[] = entry.fares.map(fare => {
+      // Deduplica por fingerprint (menor tarifa) antes do upsert em lote: o mesmo voo pode vir repetido no feed.
+      const snapshots: SnapshotWrite[] = dedupeFaresByFingerprint(entry.fares).fares.map(({ fingerprint: key, fare }) => {
         const comparison = fare.kind === "award" ? cashByDate.get(pairDateKey(fare)) : undefined;
         const stats = historyStats(samples, fare);
-        return { routeId: claim.id, fingerprint: fingerprint(fare), fare, comparison, historyStats: stats, minRouteDurationMin,
+        return { routeId: claim.id, fingerprint: key, fare, comparison, historyStats: stats, minRouteDurationMin,
           scoring: engine.evaluate({ fare, cash: comparison, fx, history: stats, minRouteDurationMin }),
           expiresAt: new Date(now.getTime() + (fare.kind === "award" ? AWARD_TTL_MS : CASH_TTL_MS)).toISOString() };
       });

@@ -8,6 +8,7 @@ import {
   type ProviderFetchResult,
   type ProviderQuery,
 } from "../../contracts";
+import { travelpayoutsMarkerValue } from "../../search/affiliateLinks";
 import { BaseCashProvider, ProviderHttp, providerSuccess, type ProviderOptions } from "../base";
 
 const tpRowSchema = z.object({
@@ -34,6 +35,8 @@ const tpResponseSchema = z.object({
 
 export interface TravelpayoutsProviderOptions extends ProviderOptions {
   marker?: string;
+  /** SubID opcional (`TRAVELPAYOUTS_SUB_ID`), sanitizado `[a-zA-Z0-9_-]{1,32}` e anexado como `marker=ID.SubID`. */
+  subId?: string;
 }
 
 /**
@@ -56,7 +59,7 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
   constructor(options: TravelpayoutsProviderOptions = {}) {
     super();
     this.apiKey = options.apiKey?.trim() || undefined;
-    this.marker = options.marker?.trim() || undefined;
+    this.marker = travelpayoutsMarkerValue(options.marker, options.subId);
     this.http = new ProviderHttp(this, {
       dailyLimit: 1000,
       requestsPerMinute: 60,
@@ -238,6 +241,8 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
       const candidate = normalizedCashFareSchema.safeParse({
         kind: "cash",
         providerId: this.id,
+        // Identidade estável da oferta (sem o preço): a mesma partida em preços diferentes vira um único fingerprint
+        // e a deduplicação mantém a menor tarifa em vez de gravar snapshots duplicados.
         sourceKey: [
           origin,
           destination,
@@ -245,7 +250,6 @@ export class TravelpayoutsCashProvider extends BaseCashProvider {
           carrier ?? "XX",
           flightNum ?? "",
           row.transfers ?? "u",
-          row.price,
         ].join("|"),
         origin,
         destination,

@@ -271,6 +271,23 @@ export function isBrazilianBookingUrl(rawUrl: string): boolean {
   }
 }
 
+/** Parceiros cujo link pode receber wrapper de afiliado (sites de cias aéreas nunca recebem). */
+export type BookingAffiliateTarget = "skyscanner" | "decolar";
+
+/** Classifica um link HTTPS de saída para a camada de afiliados (`affiliateLinks.ts`); `null` = manter intacto. */
+export function bookingAffiliateTarget(rawUrl: string): BookingAffiliateTarget | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "skyscanner.com.br" || host === "www.skyscanner.com.br") return "skyscanner";
+    if (host === "decolar.com" || host === "www.decolar.com") return "decolar";
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function isGoogleFlightsSearchUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);

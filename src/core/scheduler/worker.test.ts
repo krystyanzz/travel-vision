@@ -484,3 +484,28 @@ it("caps concurrent route refreshes to avoid exhausting the worker DB pool", asy
   expect(peak).toBeLessThanOrEqual(2);
   expect(peak).toBeGreaterThan(0);
 });
+
+it("keeps the cheapest fare when a monthly batch repeats the same offer at two prices", async () => {
+  const now = () => new Date("2026-12-07T12:00:00Z");
+  const repo = new MemoryMonitoringRepository();
+  const mock = new MockFlightProvider({}, now);
+  const offer = (amount: number) => ({
+    kind: "cash" as const, providerId: "travelpayouts", origin: "GRU", destination: "REC", departDate: "2027-01-15",
+    cabin: "economy" as const, operatingCarriers: ["G3"], flightNumbers: ["G31500"], stops: 0, durationMin: 190,
+    price: { amount, currency: "BRL" }, availability: "unconfirmed" as const, isSynthetic: false,
+    observedAt: now().toISOString(), sourceKey: "GRU|REC|2027-01-15T10:00:00-03:00|G3|G31500|0",
+  });
+  const monthlyCash = new class extends BaseCashProvider {
+    readonly id = "travelpayouts";
+    readonly compliance = mock.cash.compliance;
+    async fetchFares(): Promise<never> { throw new Error("should use fetchMonthFares"); }
+    async fetchMonthFares(_origin: string, _destination: string, month: string) {
+      return providerSuccess(this.id, now(), month === "2027-01" ? [offer(400), offer(550)] : [], 1, true);
+    }
+  }();
+  const [route] = await repo.ensureRoutes([{ origin: "GRU", destination: "REC", cabin: "economy" }], now());
+  await new MonitoringWorker(repo, { cash: monthlyCash, award: mock.award }, { now, monthsPerRun: 2 }).runOnce();
+  const cash = (await repo.routeSnapshots(route.id)).filter(snapshot => snapshot.fare.kind === "cash");
+  expect(cash).toHaveLength(1);
+  expect(cash[0].fare.kind === "cash" && cash[0].fare.price.amount).toBe(400);
+});

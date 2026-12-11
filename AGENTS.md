@@ -169,7 +169,7 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | `AWARDCLAW_PRODUCTION_APPROVED` | Condicional | `feat/monitoring-engine` | Defina `"true"` somente após aprovação para uso em produção da AwardClaw. |
 | **Provider Adapters — Cash (Dinheiro)** | | | |
 | `CASH_PROVIDER_DRIVER` | Não | `feat/monitoring-engine` | `travelpayouts` \| `searchapi` \| `serpapi` \| `flightpowers` \| `mock`. |
-| `TRAVELPAYOUTS_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas Travelpayouts (padrão `500`). |
+| `TRAVELPAYOUTS_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário de chamadas Travelpayouts (padrão `1000`; o `ProviderBudget` reserva 10% para rotas `tier 0`/alertas). |
 | `SEARCHAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SearchApi (Google Flights). |
 | `SERPAPI_API_KEY` | Condicional | `feat/monitoring-engine` | Chave SerpApi (Google Flights — já usada na v1). |
 | `SERPAPI_DAILY_CALLS` | Não | `feat/monitoring-engine` | Teto diário SerpApi (padrão `8`). |
@@ -177,6 +177,12 @@ Todas as variáveis novas devem existir vazias em `.env.example` e preenchidas a
 | `FLIGHTPOWERS_API_KEY` | Condicional | `feat/monitoring-engine` | Chave FlightPowers. |
 | `TRAVELPAYOUTS_TOKEN` | Condicional | `feat/monitoring-engine` | Token Aviasales Data API para o calendário anual legado v1. |
 | `TRAVELPAYOUTS_MARKER` | Não | `feat/monitoring-engine` | Marcador de afiliado nos links de saída. |
+| `TRAVELPAYOUTS_SUB_ID` | Não | `feat/monitoring-engine` | SubID opcional anexado ao marker como `marker=ID.SubID` nos deep links Aviasales (sanitizado `[a-zA-Z0-9_-]{1,32}`; inválido é ignorado). |
+| `TRAVELPAYOUTS_HUB_SWEEP_ENABLED` | Não | `feat/monitoring-engine` | Varredura dos 14 hubs brasileiros no worker (`src/core/scheduler/hubSweep.ts`). Padrão `true` quando o cash é `TravelpayoutsCashProvider` configurado; `false` desliga. |
+| `TRAVELPAYOUTS_HUB_SWEEP_LIMIT` | Não | `feat/monitoring-engine` | Ofertas por hub no sweep (padrão `30`, teto `30`). |
+| `TRAVELPAYOUTS_HUB_SWEEP_INTERVAL_SEC` | Não | `feat/monitoring-engine` | Intervalo mínimo entre varreduras do mesmo hub via lock persistente `shared_refresh_locks` (padrão `21600` = 6h, mínimo `900`). |
+| `SKYSCANNER_AFFILIATE_BASE_URL` | Não | Servidor (`/api/voos/comprar`) | Link de tracking Skyscanner (Impact.com). Base sem placeholder recebe `?u=<destino>`; template com `{url}` na query recebe o destino codificado. Somente `https:` em host público; inválido ou vazio mantém o link original. Nunca usar `NEXT_PUBLIC_`. |
+| `DECOLAR_AFFILIATE_BASE_URL` | Não | Servidor (`/api/voos/comprar`) | Mesmo padrão seguro do Skyscanner para links da Decolar. Links diretos de companhias aéreas nunca são embrulhados. |
 | `AIRLABS_API_KEY` | Condicional | `feat/monitoring-engine` | Chave AirLabs (malha aérea em `/explorar`). |
 | **Telegram Bot & Parser NL** | | | |
 | `TELEGRAM_BOT_TOKEN` | Sim (Bot) | `feat/telegram-bot` | Token emitido pelo `@BotFather`. |

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MAX_ACTIVE_ALERTS, withinAlertRouteLimit, type AlertPatch, type AlertRuleDTO, type ExploreQuery, type ParsedAlertDraft } from "../contracts";
 import { buildDedupeKey, notificationDecision, notificationScope } from "../alerts/dedupe";
 import { AlertLimitExceeded, MAX_NOTIFICATION_ATTEMPTS, NOTIFICATION_LEASE_MS, alertRoutes, compareIds, compareRank, historyPoint, InactiveTelegramLink, matchesAlertRoute, matchesRoute, matchesSnapshot, selectFx,
-  type AlertActivation, type DailyCashQuery, type DailyCashRow, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate, type NotificationDelivery,
+  type AlertActivation, type DailyCashQuery, type DailyCashRow, type EnsureRoutesOptions, type FxObservation, type HistoryFilter, type HistorySample, type MonitoringRepository, type NotificationCandidate, type NotificationDelivery,
   type NotificationRecord, type PruneOptions, type PruneSummary, type RefreshCommit, type RouteClaim, type RouteFilters, type RouteInput, type RouteState,
   type SnapshotQuery, type SnapshotRecord, type SnapshotWrite, type TelegramLink, type TelegramLinkInput } from "./repository";
 
@@ -27,6 +27,8 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
   private readonly routes = new Map<string, RouteState>();
   private readonly keyedRoutes = new Map<string, string>();
   private readonly searchHits = new Map<string, { count: number; since: number }>();
+  /** Espelho da coluna `routes.tier` (padrão 2; `0` = rota quente fixada pelo worker). */
+  private readonly tiers = new Map<string, number>();
   private readonly locks = new Map<string, { token: string; until: number }>();
   private readonly snapshots = new Map<string, { record: SnapshotRecord; active: boolean; lastHistory?: HistorySample }>();
   private readonly observations: HistorySample[] = [];
@@ -37,7 +39,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
 
   private nextId() { return String(++this.sequence); }
 
-  async ensureRoutes(inputs: RouteInput[], now: Date): Promise<RouteState[]> {
+  async ensureRoutes(inputs: RouteInput[], now: Date, options?: EnsureRoutesOptions): Promise<RouteState[]> {
     return inputs.map(input => {
       const key = routeKey(input);
       const existing = this.routes.get(this.keyedRoutes.get(key) ?? "");
@@ -47,8 +49,8 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       }
       const id = this.nextId();
       const route: RouteState = {
-        origin: input.origin, destination: input.destination, cabin: input.cabin, region: input.region, id, priority: 350, activeAlerts: 0, nextCashRefreshAt: timestamp(now), nextAwardRefreshAt: timestamp(now),
-        nextCashDate: null, nextAwardDate: null, lastCashStatus: null, lastAwardStatus: null, lastCashFetchedAt: null,
+        origin: input.origin, destination: input.destination, cabin: input.cabin, region: input.region, id, priority: 350, activeAlerts: 0, nextCashRefreshAt: timestamp(now),
+        nextAwardRefreshAt: timestamp(options?.deferAwardUntil ?? now), nextCashDate: null, nextAwardDate: null, lastCashStatus: null, lastAwardStatus: null, lastCashFetchedAt: null,
         lastAwardFetchedAt: null, cashProviderId: null, awardProviderId: null, consecutiveFailures: 0, cashFailures: 0, awardFailures: 0,
       };
       this.routes.set(id, route);
@@ -86,19 +88,24 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     }
   }
 
+  /** Equivalente ao `scheduleAlert` SQL: marca a rota mesmo travada (o `finish()` concorrente deixa de adiar milhas). */
   private async scheduleAlert(draft: ParsedAlertDraft, now: Date) {
     const routes = await this.ensureRoutes(alertRoutes(draft), now);
     for (const { id } of routes) {
       const route = this.routes.get(id)!;
-      route.priority = Math.max(route.priority, 650);
+      route.activeAlerts += 1;
       const eligible = (status: string | null, observed: string | null) =>
         status !== "PROVIDER_ERROR" && status !== "NO_RESULTS"
         && (!observed || Date.parse(observed) <= now.getTime() - 900_000);
-      if ((this.locks.get(id)?.until ?? 0) > now.getTime()) continue;
+      const free = (this.locks.get(id)?.until ?? 0) <= now.getTime();
+      if ((free || route.lastAwardStatus === null) && draft.mode !== "cash" && route.nextAwardRefreshAt > timestamp(now)
+        && eligible(route.lastAwardStatus, route.lastAwardFetchedAt))
+        route.nextAwardRefreshAt = timestamp(now);
+      if (!free) continue;
+      route.priority = Math.max(route.priority, 650);
+      this.tiers.set(id, Math.min(this.tiers.get(id) ?? 2, 1));
       if (draft.mode !== "award" && route.nextCashRefreshAt > timestamp(now) && eligible(route.lastCashStatus, route.lastCashFetchedAt))
         route.nextCashRefreshAt = timestamp(now);
-      if (draft.mode !== "cash" && route.nextAwardRefreshAt > timestamp(now) && eligible(route.lastAwardStatus, route.lastAwardFetchedAt))
-        route.nextAwardRefreshAt = timestamp(now);
     }
     this.updateAlertWindows(draft);
   }
@@ -138,7 +145,10 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       route.lastCashStatus = cash.status;
       route.cashProviderId = cash.providerId;
       if (cash.status !== "PROVIDER_ERROR") route.lastCashFetchedAt = cash.fetchedAt;
-      route.nextCashRefreshAt = cash.nextRefreshAt;
+      route.nextCashRefreshAt =
+        route.activeAlerts > claim.activeAlerts && route.nextCashRefreshAt < cash.nextRefreshAt
+          ? route.nextCashRefreshAt
+          : cash.nextRefreshAt;
       route.nextCashDate = cash.nextDate;
       route.cashFailures = cash.consecutiveFailures;
     }
@@ -149,10 +159,17 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       route.nextAwardRefreshAt = award.nextRefreshAt;
       route.nextAwardDate = award.nextDate;
       route.awardFailures = award.consecutiveFailures;
+    } else if (change.deferAwardUntil && route.activeAlerts === 0 && route.lastAwardStatus === null
+      && (this.tiers.get(claim.id) ?? 2) > 0 && change.deferAwardUntil > route.nextAwardRefreshAt) {
+      // Mesmo critério atômico do SQL: decide pelo estado atual da rota, não pelo snapshot do claim.
+      route.nextAwardRefreshAt = change.deferAwardUntil;
     }
-    route.activeAlerts = claim.activeAlerts;
+    route.activeAlerts = Math.max(route.activeAlerts, claim.activeAlerts);
     route.consecutiveFailures = Math.max(route.cashFailures, route.awardFailures);
-    if (change.policy) route.priority = Math.max(0, change.policy.priority - 50 * route.consecutiveFailures);
+    if (change.policy) {
+      route.priority = Math.max(0, change.policy.priority - 50 * route.consecutiveFailures);
+      this.tiers.set(claim.id, change.policy.tier);
+    }
     for (const entry of this.snapshots.values()) {
       const { routeId, fare, fingerprint } = entry.record;
       if (routeId !== claim.id) continue;

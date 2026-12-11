@@ -108,9 +108,10 @@ export function createProviders(env: Record<string, string | undefined> = proces
       ? new TravelpayoutsCashProvider({
           apiKey: env.TRAVELPAYOUTS_TOKEN,
           marker: env.TRAVELPAYOUTS_MARKER,
+          subId: env.TRAVELPAYOUTS_SUB_ID,
           budget,
           now,
-          dailyLimit: limit(env.TRAVELPAYOUTS_DAILY_CALLS, 500),
+          dailyLimit: limit(env.TRAVELPAYOUTS_DAILY_CALLS, 1000),
         })
       : driver === "searchapi" || driver === "serpapi" || driver === "flightpowers"
         ? googleFlights(driver, env, budget, now)

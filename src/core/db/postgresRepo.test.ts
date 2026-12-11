@@ -84,6 +84,38 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
     expect(rows.map(row => row.fare.seatsAvailable)).toEqual([3]);
   });
 
+  it("parks discovery awards atomically: new routes are born deferred and an alert created mid-claim wins", async () => {
+    const raceOwner = "7d3f0c52-2a8e-4c1b-9a51-3f2b1c6e8d40";
+    const park = new Date(now.getTime() + 365 * 86_400_000);
+    const created = await repo.ensureRoutes([
+      { origin: "BSB", destination: "OPO", cabin: "economy", region: "Explorar" },
+      { origin: "BSB", destination: "FCO", cabin: "economy", region: "Explorar" },
+    ], now, { deferAwardUntil: park });
+    const born = created.find(r => r.destination === "OPO")!;
+    const plain = created.find(r => r.destination === "FCO")!;
+    expect(born.nextAwardRefreshAt).toBe(park.toISOString());
+    // Existing rows are untouched by the option (ON CONFLICT keeps next_award_refresh_at).
+    const [again] = await repo.ensureRoutes([{ origin: "BSB", destination: "OPO", cabin: "economy" }], now);
+    expect(again.nextAwardRefreshAt).toBe(park.toISOString());
+
+    // Alert created between claimRoutes() and finish(): finish must not park the award channel or drop activeAlerts.
+    const [claim] = await repo.claimRoutes([born.id], "hub-sweep", now);
+    expect(claim.activeAlerts).toBe(0);
+    await repo.createAlert(raceOwner, parsedAlertDraftSchema.parse({ name: "Porto", originIatas: ["BSB"], destinationIatas: ["OPO"],
+      departFrom: "2027-04-01", departTo: "2027-04-30", cabins: ["economy"] }), now);
+    expect(await repo.finish(claim, { snapshots: [], invalidate: [], updates: {}, deferAwardUntil: park.toISOString() }, now))
+      .toEqual([]);
+    const [raced] = await repo.routeStates({ origins: ["BSB"], destinations: ["OPO"] });
+    expect(raced.nextAwardRefreshAt).toBe(now.toISOString());
+    expect(raced.activeAlerts).toBeGreaterThanOrEqual(1);
+
+    // Without an alert the deferral still applies.
+    const [quiet] = await repo.claimRoutes([plain.id], "hub-sweep", now);
+    await repo.finish(quiet, { snapshots: [], invalidate: [], updates: {}, deferAwardUntil: park.toISOString() }, now);
+    const [parked] = await repo.routeStates({ origins: ["BSB"], destinations: ["FCO"] });
+    expect(parked.nextAwardRefreshAt).toBe(park.toISOString());
+  });
+
   it("isolates owners and cascades a Telegram unlink", async () => {
     const draft = parsedAlertDraftSchema.parse({ name: "Lisboa", originIatas: ["GRU"], destinationIatas: ["LIS"],
       departFrom: "2027-03-10", departTo: "2027-03-31", cabins: ["business"] });
