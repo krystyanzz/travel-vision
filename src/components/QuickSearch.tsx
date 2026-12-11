@@ -58,18 +58,25 @@ export function QuickSearch() {
           setDestination(v.destination);
         }}
       />
-      <DateRangeField
-        departDate={departDate}
-        returnDate={returnDate}
-        roundTrip={roundTrip}
-        origin={origin}
-        destination={destination}
-        onChange={(v) => {
-          setDepartDate(v.departDate);
-          setReturnDate(v.returnDate);
-          setError(null);
-        }}
-      />
+      <div className="search-dates">
+        <div className="search-date-labels">
+          <label htmlFor="qs-ida">Ida</label>
+          {roundTrip && <label htmlFor="qs-volta">Volta</label>}
+        </div>
+        <DateRangeField
+          idPrefix="qs"
+          departDate={departDate}
+          returnDate={returnDate}
+          roundTrip={roundTrip}
+          origin={origin}
+          destination={destination}
+          onChange={(v) => {
+            setDepartDate(v.departDate);
+            setReturnDate(v.returnDate);
+            setError(null);
+          }}
+        />
+      </div>
       <button className="btn btn-primary" type="submit">
         Buscar
       </button>

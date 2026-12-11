@@ -685,6 +685,7 @@ export function SearchClient() {
             const next = { ...form, origin, destination, departDate, returnDate };
             setForm(next);
             setFieldError(null);
+            setMobileFormOpen(false);
             go(next);
           }}
         />
