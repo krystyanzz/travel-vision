@@ -1324,3 +1324,103 @@ a.chip.is-on {
     align-items: flex-start;
   }
 }
+
+/* ---------- 10. Trip Card Containment (/busca) & Fixed-Size Calendar Popover ---------- */
+@media (min-width: 769px) {
+  .search-page .card.trip-card {
+    grid-template-columns: minmax(0, 1fr) minmax(248px, 276px);
+    overflow: hidden;
+  }
+
+  .search-page .card.trip-card .trip-main,
+  .search-page .card.trip-card .trip-price {
+    min-width: 0;
+  }
+
+  .search-page .card.trip-card .trip-price {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: var(--pd-s-2);
+    text-align: right;
+    overflow-wrap: break-word;
+  }
+
+  .search-page .card.trip-card .trip-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--pd-s-2);
+    width: 100%;
+  }
+
+  .search-page .card.trip-card .trip-actions .btn {
+    width: 100%;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    padding: 10px 14px;
+  }
+
+  .search-page .card.trip-card .trip-price .price-note,
+  .search-page .card.trip-card .trip-price-details {
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+}
+
+/* Calendar Popover: fixed stable dimensions across 5-week/6-week months and price updates */
+@media (min-width: 641px) {
+  .date-pop {
+    width: min(676px, calc(100vw - 32px));
+    height: 484px;
+    max-height: calc(100dvh - 88px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  .date-pop .date-months {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--pd-s-6);
+    flex: 1 0 auto;
+  }
+
+  .date-pop .date-month {
+    min-width: 0;
+  }
+
+  .date-pop .date-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-rows: repeat(6, 46px);
+    min-height: 276px;
+  }
+
+  .date-pop .date-day {
+    width: 100%;
+    height: 46px;
+    min-height: 46px;
+    max-height: 46px;
+    padding: 2px 0;
+    overflow: hidden;
+  }
+
+  .date-pop .date-price {
+    white-space: nowrap;
+    font-size: 0.625rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+
+  .date-pop .date-pop-foot {
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+}
