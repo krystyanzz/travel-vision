@@ -5036,7 +5036,15 @@ a.today-deals-card:focus-visible {
     gap: 12px;
   }
   .simulator-page .result-row .label { font-size: .8125rem; }
-  .simulator-page .badge { font-size: .8125rem; }
+  .simulator-page .result-row > div:has(.badge) {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+  }
+  .simulator-page .badge {
+    font-size: .8125rem;
+    max-width: 100%;
+    white-space: normal;
+  }
   .simulator-page .result-row .stat { font-size: 1.25rem; }
   .simulator-page .sim-save-milheiro { grid-column: 1 / -1; }
   .simulator-page .sim-save-milheiro .btn {

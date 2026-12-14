@@ -857,7 +857,7 @@ a.chip.is-on {
   line-height: 1.3;
 }
 
-.pd-hero-stat span {
+.pd-hero-stat > div > span {
   display: block;
   font-size: 0.8125rem;
   color: var(--pd-muted);

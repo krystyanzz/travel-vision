@@ -233,8 +233,8 @@ export function MobileTabBar() {
             </button>
 
             <Link
-              href="/radar"
-              className={`m-more-row${pathname === "/radar" ? " is-current" : ""}`}
+              href="/promocoes"
+              className={`m-more-row${pathname === "/promocoes" || pathname === "/radar" ? " is-current" : ""}`}
               onClick={() => setMoreOpen(false)}
             >
               <span className="m-more-icon" aria-hidden="true">

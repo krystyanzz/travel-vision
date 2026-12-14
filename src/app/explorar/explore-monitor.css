@@ -10,18 +10,22 @@
   gap: 10px;
 }
 
-/* Status inline no cabeçalho (quebra limpo em telas estreitas como 360px) */
+/* Status inline no cabeçalho (quebra limpo em telas estreitas como 360px sem isolar o ponto) */
 .tv-meta-inline {
   display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  flex-wrap: nowrap;
   gap: 6px;
   min-width: 0;
   max-width: 100%;
   font-size: var(--text-xs);
+  line-height: 1.4;
   color: var(--text-muted);
   white-space: normal;
   overflow-wrap: break-word;
+}
+.tv-meta-inline .tv-dot {
+  margin-top: 0.42em;
 }
 
 .tv-meta-sep {
