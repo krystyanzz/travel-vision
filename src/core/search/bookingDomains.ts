@@ -29,12 +29,13 @@ export function parseStrictHttpsUrl(raw: string | null | undefined): URL | null 
   return parsed;
 }
 
-// Only explicitly reviewed booking hosts. A country suffix does not identify a seller.
+// Only explicitly reviewed Brazilian/direct booking hosts. Foreign OTAs (Aviasales, Trip.com, Kiwi, etc.)
+// and generic Google Flights search lists are excluded so travelers always land on BR checkout/search.
 const sellers = new Map<string, string>([
   ["voeazul.com.br", "Azul"], ["voegol.com.br", "GOL"], ["latamairlines.com", "LATAM"],
   ["flytap.com", "TAP"], ["booking.flytap.com", "TAP"], ["shopping.copaair.com", "Copa Airlines"],
   ["decolar.com", "Decolar"], ["skyscanner.com.br", "Skyscanner BR"],
-  ["aviasales.com", "Aviasales"], ["google.com", "Google Voos"], ["google.com.br", "Google Voos"],
+  ["google.com", "Google Voos"], ["google.com.br", "Google Voos"],
   ["aerolineas.com.ar", "Aerolíneas Argentinas"], ["ethiopianairlines.com", "Ethiopian Airlines"],
   ["skyairline.com", "SKY Airline"],
 ]);
@@ -45,8 +46,7 @@ export function bookingDestination(raw?: string | null) {
   const seller = sellers.get(url.hostname.replace(/^www\./, ""));
   if (!seller) return null;
   const path = url.pathname.toLowerCase().replace(/\/+$/, "");
-  if (seller === "Google Voos" && !/^\/travel\/(?:flights|clk\/f)(?:\/|$)/.test(path)) return null;
-  if (seller === "Aviasales" && !path.startsWith("/search/")) return null;
+  if (seller === "Google Voos" && path !== "/travel/clk/f") return null;
   if ((seller === "Azul" && path === "/br/pt/home/selecao-voo") ||
       (seller === "GOL" && path === "/itineraries") ||
       (seller === "LATAM" && path === "/br/pt/ofertas-voos") ||

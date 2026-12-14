@@ -41,9 +41,19 @@ describe("brazilBookingLinks — compra direta na companhia ou site do Brasil", 
   });
 
   it.each(["https://www.aviasales.com/search/GRU1510EZE1?marker=42", "https://www.google.com/travel/flights?tfs=abc"])(
-    "preserva pesquisa do provedor %s", rawUrl => {
-      expect(resolveBrazilianPartnerAction({ ...trip, rawUrl, carrier: "AD" })).toMatchObject({
-        url: rawUrl, label: "Pesquisar esta viagem",
+    "substitui OTA estrangeira e lista genérica (%s) por Decolar BR (econômica) ou Skyscanner BR (executiva)",
+    (rawUrl) => {
+      expect(resolveBrazilianPartnerAction({ ...trip, rawUrl, carrier: "AD", cabin: "economy" })).toMatchObject({
+        url: buildDecolarUrl(trip),
+        targetName: "Decolar",
+        kind: "search",
+        label: "Pesquisar esta viagem",
+      });
+      expect(resolveBrazilianPartnerAction({ ...trip, rawUrl, carrier: "AD", cabin: "business" })).toMatchObject({
+        url: buildSkyscannerBrUrl({ ...trip, cabin: "business" }),
+        targetName: "Skyscanner BR",
+        kind: "search",
+        label: "Pesquisar esta viagem",
       });
     },
   );
