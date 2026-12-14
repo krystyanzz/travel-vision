@@ -849,9 +849,13 @@ O servidor autenticador pode enviar o UUID em `x-owner-id` e a assinatura HMAC-S
 
 ### 8.6 Vinculação e Webhook do Telegram — `/api/telegram/*`
 
+A migração `0007_telegram_ephemeral.sql` cria `telegram_ephemeral` com RLS forçada. O papel de worker com `BYPASSRLS` precisa de SELECT, INSERT, UPDATE e DELETE. A tabela guarda chaves HMAC, contadores, identificadores de reserva e hashes dos desafios. O histórico textual permanece em memória por vínculo, com validade de 15 minutos. Web e worker usam o mesmo `TELEGRAM_CALLBACK_SECRET` ou derivam a chave do mesmo token do bot. As ações assinadas incluem chat, vínculo, operação e identificador, com validade até o fim do dia UTC seguinte.
+
+A primeira reserva em `sent_notifications` vence após dois minutos. O worker também recupera reservas antigas sem agendamento, verifica novamente o vínculo, a regra e a validade da oferta, suprime envios obsoletos e percorre snapshots recentes por cursor de ID. A entrega é pelo menos uma vez em caso de interrupção entre a aceitação pelo Telegram e a gravação do resultado.
+
 - **`POST /api/telegram/link`** → usa a identidade assinada da API de alertas e retorna `{ "deepLinkUrl": "https://t.me/<bot>?start=<token>", "expiresAt": "...", "botUsername": "...", "mode": "polling|webhook" }`. A resposta usa `Cache-Control: no-store`.
-- **`POST /api/telegram/webhook`** → valida `X-Telegram-Bot-Api-Secret-Token` (timing-safe) e deduplica `update_id` por 15 minutos no processo. Atualizações concluídas ou com falha irrecuperável recebem `200 OK`. Segredo inválido retorna `401`.
-- **`DELETE /api/telegram/unlink`** → usa a identidade assinada da API de alertas e retorna `{ "unlinked": true }` quando remove o vínculo e a cascata de alertas, rascunhos e notificações.
+- **`POST /api/telegram/webhook`** valida o segredo em tempo constante antes de ler o corpo, limitado a 256 KiB. O PostgreSQL reserva o `update_id` por dois minutos e mantém atualizações concluídas por 24 horas. Erros transitórios liberam a reserva e retornam 503. O limite é de 60 atualizações por minuto e dez análises por minuto por chat, com cinco relatos a cada dez minutos.
+- **`DELETE /api/telegram/unlink`** usa a identidade assinada do proprietário, apaga relatos antes de excluir vínculos, alertas, rascunhos e notificações, e expira o cookie do navegador. No Telegram, `/esquecer` restringe a exclusão ao proprietário, vínculo e chat de origem. Um vínculo revogado requer exclusão antes de mudar de chat. O aceite de pareamento ou de uso independente é único e expira em 15 minutos.
 
 ### 8.8 Observabilidade de Provedores & Saúde — `GET /api/v2/admin/providers` e `GET /api/v2/health`
 

@@ -12,5 +12,5 @@ export function POST(request: Request) {
     const { handle } = await telegramRuntime();
     if (!handle) throw new TelegramApiError(503);
     await handle(update);
-  });
+  }, async () => (await telegramRuntime()).store.state);
 }

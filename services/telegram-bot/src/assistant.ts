@@ -2,11 +2,14 @@ import { z } from "zod";
 import { METRO_AREAS } from "../../../src/core/airportsDb";
 import { norm } from "../../../src/core/assistant/lexicon";
 import { parse } from "../../../src/core/assistant/parse";
-import type { ExploreResponse, ProviderCapabilities } from "../../../src/core/contracts";
+import { homeBreakEven } from "../../../src/components/homeFare";
+import { salesEnd } from "../../../src/core/search/query";
+import type { ExploreQuery, ExploreResponse, ProviderCapabilities } from "../../../src/core/contracts";
 import { PROGRAM_CPM_BENCHMARKS } from "../../../src/core/cpm/benchmarks";
 import { listTransferPromos } from "../../../src/core/awards/promos";
 import { PROGRAMS, TRANSFER_ROUTES, programName, routesFrom } from "../../../src/core/miles/programs";
-import { sensitiveInput } from "./parser";
+import { filterAssistantLinks, offerDetails } from "./messages";
+import { sensitiveInput, normalizeTravelText, monthEnd } from "./parser";
 
 export type MessageIntent = "alert" | "question";
 
@@ -15,7 +18,8 @@ export interface ChatHistoryEntry {
   text: string;
 }
 
-export type ExploreLookup = (origin: string) => Promise<{
+type ExploreFilters = Pick<ExploreQuery, "origins" | "destinations" | "departFrom" | "departTo" | "cabin" | "directOnly">;
+export type ExploreLookup = (origin: string, filters?: ExploreFilters) => Promise<{
   items: ExploreResponse["items"];
   cache: Pick<ExploreResponse["cache"], "status" | "providerStatus" | "isSynthetic" | "errorMessage">;
 }>;
@@ -164,8 +168,8 @@ export function buildSystemPrompt(
   return lines.join("\n");
 }
 
-function sanitizeTelegramPlainText(text: string): string {
-  return text
+function sanitizeTelegramPlainText(text: string, base: string | undefined, now: Date): string {
+  return filterAssistantLinks(text, base, now)
     .replace(/\r\n/g, "\n")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*(.+?)\*\*/g, "$1")
@@ -182,7 +186,7 @@ async function fetchCachedRouteContext(
   now: Date,
   explore?: ExploreLookup,
 ): Promise<{ context?: string; origin?: string; destination?: string; matchedLines: string[] }> {
-  const parsed = parse(text, { today: now });
+  const parsed = parse(normalizeTravelText(text), { today: now });
   const originCodes = expandIatas(parsed.origin?.code);
   const destinationCodes = expandIatas(parsed.destination?.code);
   const primaryOrigin = originCodes[0];
@@ -194,29 +198,39 @@ async function fetchCachedRouteContext(
 
   const lookupOrigin = primaryOrigin ?? "GRU";
   try {
-    const result = await explore(lookupOrigin);
+    const today = now.toISOString().slice(0, 10);
+    const start = parsed.departDate ?? parsed.dateWindow?.from ?? (parsed.period ? parsed.period.fromMonth + "-01" : today);
+    const end = parsed.departDate ?? parsed.dateWindow?.to ?? (parsed.period ? monthEnd(parsed.period.toMonth) : salesEnd(now));
+    const departFrom = start > today ? start : today;
+    const departTo = end > salesEnd(now) ? salesEnd(now) : end;
+    if (departFrom > departTo || parsed.ambiguous.length) return { matchedLines: [] };
+    const origins = originCodes.length ? originCodes : [lookupOrigin];
+    const result = await explore(lookupOrigin, {
+      origins, destinations: destinationCodes.length ? destinationCodes : undefined, departFrom, departTo,
+      cabin: parsed.cabin ?? undefined, directOnly: parsed.directOnly,
+    });
     if (!result || !result.items?.length || result.cache?.isSynthetic) {
       return { origin: primaryOrigin, destination: primaryDestination, matchedLines: [] };
     }
-    const { items } = result;
-    const filtered = destinationCodes.length
-      ? items.filter((item) => destinationCodes.includes(item.destination))
-      : items.slice(0, 3);
-    const selected = filtered.slice(0, 3);
+    const selected = result.items.filter(item => !item.isSynthetic && origins.includes(item.origin)
+      && (!destinationCodes.length || destinationCodes.includes(item.destination))
+      && item.departDate >= departFrom && item.departDate <= departTo
+      && (!parsed.cabin || item.cabin === parsed.cabin) && (!parsed.directOnly || item.stops === 0)).slice(0, 3);
     if (!selected.length) {
       return { origin: primaryOrigin, destination: primaryDestination, matchedLines: [] };
     }
     const matchedLines = selected.map((item) => {
       const cash = item.pricing.cashBrl != null ? formatBrl(item.pricing.cashBrl) : null;
       const miles = item.pricing.miles != null ? `${Math.round(item.pricing.miles / 1000)}k milhas` : null;
-      const stopCount = item.stops ?? 0;
-      const stops = stopCount === 0 ? "direto" : `${stopCount} parada${stopCount > 1 ? "s" : ""}`;
+      const stopCount = item.stops;
+      const stops = stopCount == null ? "paradas não informadas" : stopCount === 0 ? "direto" : `${stopCount} parada${stopCount > 1 ? "s" : ""}`;
       const priceLabel = cash ?? miles ?? "preço disponível";
-      const breakEven =
-        item.pricing.cashBrl != null
-          ? ` (equilíbrio estimado: ~${Math.max(1, Math.round(item.pricing.cashBrl / PROGRAM_CPM_BENCHMARKS.latam_pass))}k LATAM Pass ou ~${Math.max(1, Math.round(item.pricing.cashBrl / PROGRAM_CPM_BENCHMARKS.smiles))}k Smiles)`
-          : "";
-      return `• ${item.origin} → ${item.destination} em ${item.departDate}: ${priceLabel} (${stops})${breakEven}`;
+      const estimate = item.kind === "cash" && item.pricing.cashBrl != null
+        ? homeBreakEven(item.pricing.cashBrl, item.origin, item.destination, !!item.returnDate, null) : null;
+      const breakEven = estimate ? ` (equilíbrio estimado: ${estimate.label}, sem assento garantido. ${estimate.basis})` : "";
+      const details = offerDetails({ ...item, program: item.programName ?? item.program, miles: item.pricing.miles });
+      const stale = result.cache.status === "stale" ? " · cache desatualizado" : "";
+      return `• ${item.origin} → ${item.destination} em ${item.departDate}: ${priceLabel} (${stops}) · ${details}${stale}${breakEven}`;
     });
     return {
       origin: lookupOrigin,
@@ -385,7 +399,7 @@ export async function answerQuestion({
       });
       if (response.ok) {
         const parsed = outputSchemas[provider.data].safeParse(await response.json());
-        const reply = parsed.success && parsed.data ? sanitizeTelegramPlainText(parsed.data) : "";
+        const reply = parsed.success && parsed.data ? sanitizeTelegramPlainText(parsed.data, env.APP_BASE_URL, now) : "";
         if (reply) {
           return {
             text: reply,

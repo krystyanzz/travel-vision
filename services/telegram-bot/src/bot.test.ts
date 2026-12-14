@@ -43,6 +43,13 @@ describe("Fluxos do bot", () => {
     return button.callback_data;
   };
 
+  it("expande /ofertas e orienta para mídias sem texto", async () => {
+    await handle(message("/ofertas RIO"));
+    expect(explore).toHaveBeenCalledWith("RIO", { origins: ["GIG", "SDU"] });
+    await handle({ update_id: 3, message: { message_id: 3, chat, sticker: {} } });
+    expect(sendMessage.mock.lastCall?.[0].text).toMatch(/texto/);
+  });
+
   it("vincula só com aceite no chat original e apaga regras em /esquecer", async () => {
     const { token, hash, expiresAt } = pairingToken(now);
     await store.issue(owner, hash, expiresAt);
@@ -102,6 +109,46 @@ describe("Fluxos do bot", () => {
     fetcher.mockResolvedValueOnce(Response.json({ ok: false, error_code: 403 }, { status: 403 }));
     await handle(message("/alertas"));
     expect(await repo.getTelegramLink(owner)).toMatchObject({ status: "revoked" });
+  });
+
+  it("invalida desafios cancelados, consumidos e esquecidos antes do aceite", async () => {
+    const pending = pairingToken(now);
+    await store.issue(owner, pending.hash, pending.expiresAt);
+    await handle(message("/start " + pending.token));
+    const accept = lastButton();
+    const cancel = sendMessage.mock.lastCall![0].reply_markup!.inline_keyboard[0][1];
+    if (!("callback_data" in cancel)) throw new Error();
+    await handle(callback(cancel.callback_data));
+    expect(await store.pairingOwner(pending.hash, now)).toBeNull();
+    await handle(callback(accept));
+    expect(await store.findChat("111")).toBeNull();
+    for (const consume of [true, false]) {
+      await handle(message("/start"));
+      const stale = lastButton();
+      if (consume) await handle(callback(stale));
+      await handle(message("/esquecer"));
+      await handle(callback(stale));
+      expect(await store.findChat("111")).toBeNull();
+    }
+  });
+
+  it("recusa ações sem assinatura, adulteradas ou antigas", async () => {
+    await store.accept(owner, "111", now);
+    await handle(message("de GRU para LIS em março de 2027"));
+    const activation = lastButton();
+    expect(Buffer.byteLength(activation)).toBeLessThanOrEqual(64);
+    await handle(callback(activation.split(":").slice(0, 2).join(":")));
+    expect((await repo.listAlerts(owner, 10)).items).toHaveLength(0);
+    await handle(callback(activation));
+    await handle(message("/alertas"));
+    const pause = lastButton();
+    const { signed, actionScope } = await import("./callbacks");
+    const link = (await store.findChat("111"))!;
+    const expired = signed("test", 111, pause.slice(0, pause.lastIndexOf(":")), actionScope(link.id, now, -2));
+    await handle(callback(expired));
+    expect((await repo.listAlerts(owner, 10)).items[0].isActive).toBe(true);
+    await handle(callback(pause.replace("pause:", "remove:")));
+    expect((await repo.listAlerts(owner, 10)).items[0].isActive).toBe(true);
   });
 
   it("autentica o webhook antes de chamar o bot", async () => {
@@ -325,6 +372,8 @@ it("conecta /vi (exige vínculo), /apagar_relato e /promos (público) ao chat", 
   expect(community.size).toBe(1);
   const command = /\/apagar_relato \S+ \S+/.exec(lastText())?.[0];
   expect(command).toBeDefined();
+  await handle(message(command!, 222));
+  expect(community.size).toBe(1);
   await handle(message(command!));
   expect(lastText()).toContain("Relato apagado");
   expect(community.size).toBe(0);
@@ -334,4 +383,45 @@ it("conecta /vi (exige vínculo), /apagar_relato e /promos (público) ao chat", 
   expect(lastText()).toContain("/promos");
   await handle(message("/desconhecido"));
   expect(lastText()).toContain("/vi");
+});
+
+it("não transfere vínculo revogado nem deixa o chat antigo excluir o novo", async () => {
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  await store.accept(owner, "111", now);
+  const old = (await store.findChat("111"))!;
+  await store.revoke(old);
+  const token = pairingToken(now);
+  await store.issue(owner, token.hash, token.expiresAt);
+  expect(await store.accept(owner, "222", now, token.hash)).toBe(false);
+  await store.unlink(owner, old);
+  await store.accept(owner, "222", now);
+  expect(await store.unlink(owner, old)).toBe(false);
+  expect((await store.findChat("222"))?.status).toBe("linked");
+});
+
+it("preserva o vínculo se a limpeza falhar e apaga relatos também no unlink web", async () => {
+  const { MemoryCommunityReportsStore } = await import("../../../src/core/awards/community");
+  const reports = new MemoryCommunityReportsStore();
+  const repo = new MemoryMonitoringRepository();
+  const store = new MemoryBotStore(repo);
+  await store.accept(owner, "111", now);
+  const client = new TelegramClient("test", async () => Response.json({ ok: true, result: {} }));
+  const sent = vi.spyOn(client, "sendMessage");
+  const handle = createBot({ repo, store, client, secret: "test", explore: vi.fn(), now: () => now, wake: () => {},
+    community: { store: () => reports, secret: () => "memory-test" } });
+  await handle(message("/vi GRU LIS 20/03/2027 smiles 55k"));
+  vi.spyOn(reports, "deleteByReporterHashes").mockRejectedValueOnce(new Error("offline"));
+  await handle(message("/esquecer"));
+  expect(sent.mock.lastCall?.[0].text).toMatch(/não foi possível/i);
+  expect(await store.findChat("111")).not.toBeNull();
+  expect(reports.size).toBe(1);
+  await store.unlink(owner);
+  expect(reports.size).toBe(0);
+});
+
+it("rejeita corpo excessivo mesmo sem Content-Length", async () => {
+  const req = new Request("https://example.org", { method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": "ok" },
+    body: JSON.stringify({ update_id: 500, text: "á".repeat(140000) }) });
+  expect((await handleWebhook(req, "ok", vi.fn())).status).toBe(413);
 });

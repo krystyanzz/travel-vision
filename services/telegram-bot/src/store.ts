@@ -1,3 +1,6 @@
+import type { CommunityReportCreateInput } from "../../../src/core/contracts/communityReports";
+import type { SubmitCommunityReportResult } from "../../../src/core/awards/community";
+import { TelegramState } from "./state";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ParsedAlertDraft } from "../../../src/core/contracts";
 import type { MonitoringRepository, TelegramLink } from "../../../src/core/db/repository";
@@ -24,6 +27,11 @@ export function pairingToken(now: Date) {
 
 export type ChatLink = Pick<TelegramLink, "id" | "ownerId" | "status" | "chatId">;
 export interface BotStore {
+  state: TelegramState;
+  cancelPairing(hash: string, now: Date): Promise<void>;
+  onForget?: (chatId: string) => void;
+  saveReport?(link: ChatLink, input: CommunityReportCreateInput, now: Date): Promise<SubmitCommunityReportResult>;
+  eraseReports?: (chatId: string) => Promise<void>;
   issue(ownerId: string, hash: string, expiresAt: Date): Promise<void>;
   pairingOwner(hash: string, now: Date): Promise<string | null>;
   accept(ownerId: string, chatId: string, now: Date, hash?: string): Promise<boolean>;
@@ -36,6 +44,15 @@ export interface BotStore {
 }
 
 export class MemoryBotStore implements BotStore {
+  readonly state = new TelegramState();
+
+  async cancelPairing(hash: string, now: Date) {
+    const id = await this.pairingOwner(hash, now);
+    if (id && this.pending.get(id)?.hash === hash) this.pending.delete(id);
+  }
+
+  onForget?: BotStore["onForget"];
+  eraseReports?: BotStore["eraseReports"];
   private readonly pending = new Map<string, { hash: string; expiresAt: Date }>();
   private readonly drafts = new Map<string, { draft: ParsedAlertDraft; link: ChatLink; expiresAt: number }>();
 
@@ -57,7 +74,7 @@ export class MemoryBotStore implements BotStore {
     const current = await this.repo.getTelegramLink(ownerId);
     const chat = this.repo.findTelegramChat(chatId);
     if ((chat && chat.ownerId !== ownerId)
-      || (current?.status === "linked" && current.chatId !== chatId)) return false;
+      || (current?.chatId && current.chatId !== chatId)) return false;
     if (hash) {
       const pending = this.pending.get(ownerId);
       if (!pending || pending.hash !== hash || pending.expiresAt <= now) return false;
@@ -74,7 +91,17 @@ export class MemoryBotStore implements BotStore {
   }
 
   async unlink(ownerId: string, chat?: ChatLink) {
-    if (chat?.chatId && this.repo.findTelegramChat(chat.chatId)?.id !== chat.id) return false;
+    const current = await this.repo.getTelegramLink(ownerId);
+    if (chat && (!current || current.id !== chat.id || current.chatId !== chat.chatId || chat.ownerId !== ownerId)) return false;
+    if (current?.chatId) {
+      if (!this.eraseReports) {
+        const { deleteCommunityReportsForClient, resolveCommunitySecret, getCommunityReportsStore } = await import("../../../src/core/awards/community");
+        await deleteCommunityReportsForClient("telegram:" + current.chatId, resolveCommunitySecret(), getCommunityReportsStore(), new Date());
+      } else await this.eraseReports(current.chatId);
+      await this.state.forget(current.chatId);
+      this.onForget?.(current.chatId);
+    }
+    if (current && (await this.repo.getTelegramLink(ownerId))?.id !== current.id) return false;
     const pending = this.pending.delete(ownerId);
     for (const [id, entry] of this.drafts) if (entry.link.ownerId === ownerId) this.drafts.delete(id);
     return await this.repo.unlinkTelegram(ownerId) || pending;

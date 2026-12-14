@@ -193,7 +193,7 @@ export class MonitoringWorker {
     for (const fare of fetched) if (fare.kind === "cash") cashOptions.set(offerKey(fare), fare);
     const cashFares = [...cashOptions.values()];
     const engine = new DealScoringEngine(() => finished);
-    const datesInWindow = Math.floor((Date.parse(to) - Date.parse(from)) / DAY_MS / (this.options.dateStepDays ?? 1)) + 1;
+    const datesInWindow = Math.floor((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
     const cycleDates = Math.ceil(datesInWindow / (this.options.datesPerRun ?? 1));
     const byFingerprint = new Map<string, SnapshotWrite>();
     for (const fare of fetched) {
@@ -382,8 +382,12 @@ export class MonitoringWorker {
       }
       if (result.status === "OK") fares.push(...result.fares);
       if (result.status === "NO_RESULTS" && result.complete) invalidate.push({ kind, providerId: result.providerId, departDate: date });
-      const nextDate = civil(Date.parse(date) + (this.options.dateStepDays ?? 1) * DAY_MS);
-      date = nextDate <= to ? nextDate : from;
+      // Ao terminar uma coluna semanal, passe ao próximo dia da semana.
+      const step = Math.max(1, this.options.dateStepDays ?? 1);
+      const offset = (Date.parse(date) - Date.parse(from)) / DAY_MS;
+      const nextDate = civil(Date.parse(date) + step * DAY_MS);
+      const nextColumn = civil(Date.parse(from) + ((offset + 1) % step) * DAY_MS);
+      date = nextDate <= to ? nextDate : nextColumn <= to ? nextColumn : from;
       if (date === from) break;
     }
     if (!result) return;

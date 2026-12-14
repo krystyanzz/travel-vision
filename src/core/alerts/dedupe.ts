@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AlertRuleDTO, FxRates, NotificationPayload } from "../contracts";
 import { DealScoringEngine } from "../cpm/engine";
+import { expandProgramFilter } from "../db/repository";
 import type { MonitoringRepository, NotificationCandidate, NotificationRecord, SnapshotRecord } from "../db/repository";
 
 type NotificationReason = NotificationPayload["reason"];
@@ -33,14 +34,14 @@ export function buildDedupeKey(input: Scope & { ruleId: string; price: number; s
   return createHash("sha256").update([input.ruleId, notificationScope(input), priceBucket, scoreBucket, windowId].join("|")).digest("hex");
 }
 
-function evaluateOffer(rule: AlertRuleDTO, snapshot: SnapshotRecord, fx: FxRates, now: Date): NotificationCandidate | null {
+export function evaluateOffer(rule: AlertRuleDTO, snapshot: SnapshotRecord, fx: FxRates, now: Date): NotificationCandidate | null {
   const { fare, scoring, comparison, id, routeId } = snapshot;
-  if (Date.parse(snapshot.expiresAt) <= now.getTime() || !rule.isActive
+  if (Date.parse(snapshot.expiresAt) <= now.getTime() || fare.departDate < now.toISOString().slice(0, 10) || !rule.isActive
     || !rule.originIatas.includes(fare.origin) || !rule.destinationIatas.includes(fare.destination)
     || !rule.cabins.includes(fare.cabin) || fare.departDate < rule.departFrom || fare.departDate > rule.departTo
     || (rule.mode !== "both" && rule.mode !== fare.kind) || (rule.directOnly && fare.stops !== 0)
     || (fare.seatsAvailable ?? 1) < rule.minSeats
-    || (fare.kind === "award" && rule.programs.length > 0 && !rule.programs.includes(fare.program))) return null;
+    || (fare.kind === "award" && rule.programs.length > 0 && !expandProgramFilter(rule.programs).includes(fare.program))) return null;
 
   let current = scoring;
   if (fare.kind === "award" && rule.userCpmCostBrl != null) {
@@ -65,7 +66,7 @@ function evaluateOffer(rule: AlertRuleDTO, snapshot: SnapshotRecord, fx: FxRates
 }
 
 export async function evaluateAlertsForSnapshots(snapshots: SnapshotRecord[], repository: MonitoringRepository,
-  now = new Date()): Promise<NotificationRecord[]> {
+  now = new Date(), onReserved?: (record: NotificationRecord) => Promise<void>, clock = () => now): Promise<NotificationRecord[]> {
   if (!snapshots.length) return [];
   const [rules, liveFx, mockFx] = await Promise.all([
     repository.matchingAlerts(snapshots), repository.latestFx(now, false), repository.latestFx(now, true),
@@ -76,8 +77,11 @@ export async function evaluateAlertsForSnapshots(snapshots: SnapshotRecord[], re
   })).sort((a, b) => b.dealScore - a.dealScore || a.price - b.price);
   const payloads: NotificationRecord[] = [];
   for (const candidate of candidates) {
-    const reserved = await repository.reserveNotification(candidate, now);
-    if (reserved) payloads.push(reserved);
+    const reserved = await repository.reserveNotification(candidate, clock());
+    if (reserved) {
+      payloads.push(reserved);
+      await onReserved?.(reserved);
+    }
   }
   return payloads;
 }

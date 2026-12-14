@@ -240,8 +240,8 @@ function link(row: LinkRow): TelegramLink {
     username: row.telegram_username, consentAcceptedAt: timestamp(row.consent_accepted_at), maxAlertsPerDay: row.max_alerts_per_day };
 }
 async function findLink(db: Queryable, ownerId: string): Promise<LinkRow | undefined> {
-  const { rows } = await db.query<LinkRow>(`SELECT * FROM telegram_links WHERE owner_id = $1 AND status IN ('pending', 'linked')
-    ORDER BY (status = 'linked') DESC, id LIMIT 1`, [ownerId]);
+  const { rows } = await db.query<LinkRow>(`SELECT * FROM telegram_links WHERE owner_id = $1
+    ORDER BY (status = 'linked') DESC, (status = 'pending') DESC, id LIMIT 1`, [ownerId]);
   return rows[0];
 }
 async function ensureLink(db: Queryable, ownerId: string): Promise<LinkRow> {
@@ -600,13 +600,14 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     }, ownerId);
   }
 
-  async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date) {
+  async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date, linkId?: string) {
     return transaction(this.api, false, async db => {
       let routes: RouteState[] = [];
       if (patch.isActive) {
         await db.query("SELECT pg_advisory_xact_lock(hashtext('travel-vision:telegram'), hashtext($1))", [ownerId]);
         const { rows: [current] } = await db.query<AlertRow>(`SELECT ${alertColumns("a")} FROM alert_rules a
-          WHERE owner_id = $1 AND public_id = $2 FOR UPDATE`, [ownerId, publicId]);
+          WHERE owner_id = $1 AND public_id = $2 AND ($3::bigint IS NULL OR telegram_link_id = $3)
+          FOR UPDATE`, [ownerId, publicId, linkId ?? null]);
         if (!current) return null;
         if (!current.is_active) {
           await assertAlertCapacity(db, ownerId);
@@ -615,9 +616,11 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       }
       const changes = alertFields.filter(([field]) => field in patch);
       const { rows: [row] } = await db.query<AlertRow>(`UPDATE alert_rules a SET
-        ${changes.map(([, column], index) => column + " = $" + (index + 3)).join(", ")}
-        WHERE owner_id = $1 AND public_id = $2 RETURNING ${alertColumns("a")}`,
-      [ownerId, publicId, ...changes.map(([field]) => patch[field as keyof AlertPatch])]);
+        ${changes.map(([, column], index) => column + " = $" + (index + 4)).join(", ")}
+        WHERE owner_id = $1 AND public_id = $2 AND ($3::bigint IS NULL OR (telegram_link_id = $3 AND EXISTS
+          (SELECT 1 FROM telegram_links t WHERE t.id = $3 AND t.owner_id = $1 AND t.status = 'linked')))
+        RETURNING ${alertColumns("a")}`,
+      [ownerId, publicId, linkId ?? null, ...changes.map(([field]) => patch[field as keyof AlertPatch])]);
       if (!row) return null;
       const updated = alert(row);
       await scheduleAlert(db, routes, now, updated.mode);
@@ -625,9 +628,10 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     }, ownerId);
   }
 
-  async deleteAlert(ownerId: string, publicId: string) {
+  async deleteAlert(ownerId: string, publicId: string, linkId?: string) {
     return transaction(this.api, false, async db => Boolean((await db.query(
-      "DELETE FROM alert_rules WHERE owner_id = $1 AND public_id = $2", [ownerId, publicId])).rowCount), ownerId);
+      `DELETE FROM alert_rules WHERE owner_id = $1 AND public_id = $2 AND ($3::bigint IS NULL OR (telegram_link_id = $3 AND EXISTS
+        (SELECT 1 FROM telegram_links t WHERE t.id = $3 AND t.owner_id = $1 AND t.status = 'linked')))`, [ownerId, publicId, linkId ?? null])).rowCount), ownerId);
   }
 
   async getTelegramLink(ownerId: string) {
@@ -643,8 +647,11 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       const { rows: [row] } = await db.query<LinkRow>(`UPDATE telegram_links SET status = 'linked', telegram_chat_id = $3,
         telegram_username = $4, consent_accepted_at = $5, max_alerts_per_day = COALESCE($6, max_alerts_per_day),
         link_token_hash = NULL, link_token_expires_at = NULL
-        WHERE owner_id = $1 AND id = $2 RETURNING *`,
+        WHERE owner_id = $1 AND id = $2 AND (telegram_chat_id IS NULL OR telegram_chat_id = $3)
+          AND NOT EXISTS (SELECT 1 FROM telegram_links t WHERE t.owner_id = $1 AND t.telegram_chat_id <> $3)
+        RETURNING *`,
       [ownerId, existing.id, input.chatId, input.username, input.consentAcceptedAt, input.maxAlertsPerDay]);
+      if (!row) throw new InactiveTelegramLink();
       return link(row);
     }, ownerId);
   }
@@ -670,14 +677,15 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     });
   }
 
-  async recentSnapshotsForActiveAlerts(since: Date, now: Date, limit = 200): Promise<SnapshotRecord[]> {
+  async recentSnapshotsForActiveAlerts(since: Date, now: Date, limit = 200, afterId = "0"): Promise<SnapshotRecord[]> {
     return transaction(this.worker, true, async db => {
       const { rows } = await db.query<SnapshotRow>(
         `SELECT f.id, f.route_id, f.offer_fingerprint, f.raw_meta, f.expires_at
          FROM fare_snapshots f
          WHERE f.is_active
            AND f.expires_at > $2::timestamptz
-           AND f.updated_at >= $1::timestamptz
+           AND f.updated_at >= $1::timestamptz AND f.id > $4::bigint
+           AND f.depart_date >= ($2 AT TIME ZONE 'UTC')::date
            AND EXISTS (
              SELECT 1 FROM alert_rules a
              JOIN telegram_links t ON t.id = a.telegram_link_id AND t.owner_id = a.owner_id AND t.status = 'linked'
@@ -688,9 +696,9 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
                AND f.cabin = ANY(a.cabins)
                AND f.depart_date BETWEEN a.depart_from AND a.depart_to
            )
-         ORDER BY f.updated_at DESC, f.id ASC
+         ORDER BY f.id ASC
          LIMIT $3`,
-        [since, now, limit],
+        [since, now, limit, afterId],
       );
       return rows.map(snapshot);
     });
@@ -721,11 +729,11 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       const dedupeKey = buildDedupeKey({ ...candidate, ruleId: alertRuleId, score: dealScore, now, cooldownSeconds: rule.cooldown_seconds });
       const { rows: [saved] } = await db.query<{ id: string }>(`
         INSERT INTO sent_notifications (alert_rule_id, telegram_link_id, owner_id, fare_snapshot_id, dedupe_key, snapshot_cash_brl,
-          snapshot_miles, snapshot_cpm_brl, snapshot_deal_score, snapshot_verdict, payload_summary, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          snapshot_miles, snapshot_cpm_brl, snapshot_deal_score, snapshot_verdict, payload_summary, created_at, next_attempt_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         ON CONFLICT (alert_rule_id, dedupe_key) DO NOTHING RETURNING id`, [
         alertRuleId, telegramLinkId, ownerId, candidate.fareSnapshotId, dedupeKey, candidate.cashBrl, candidate.miles,
-        candidate.cpmBrl, dealScore, candidate.verdict, { scope, price, reason, taxesBrl: candidate.taxesBrl }, now]);
+        candidate.cpmBrl, dealScore, candidate.verdict, { scope, price, reason, taxesBrl: candidate.taxesBrl }, now, new Date(now.getTime() + NOTIFICATION_LEASE_MS)]);
       if (!saved) return null;
       await db.query("UPDATE alert_rules SET last_triggered_at = $2 WHERE id = $1", [alertRuleId, now]);
       const record: NotificationRecord = { id: saved.id, ownerId, telegramLinkId, alertRuleId, fareSnapshotId: candidate.fareSnapshotId,
@@ -744,17 +752,30 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
       payload_summary: Pick<NotificationRecord, "price" | "reason" | "taxesBrl">;
     }
     return transaction(this.worker, true, async db => {
-      const { rows } = await db.query<RetryRow>(`WITH due AS (
-        SELECT n.id, n.delivery_attempts < $3 AND a.is_active AND f.id IS NOT NULL AS eligible
+      // A limpeza de entradas obsoletas não deve ocupar a única vaga da próxima entrega.
+      const dueCondition = `n.delivery_status = 'queued' AND (n.next_attempt_at <= $1::timestamptz
+        OR (n.next_attempt_at IS NULL AND n.created_at <= $1::timestamptz - interval '2 minutes'))`;
+      const { rows } = await db.query<RetryRow>(`WITH expired AS (
+        SELECT n.id, n.delivery_attempts >= $3 AS exhausted
         FROM sent_notifications n JOIN alert_rules a ON a.id = n.alert_rule_id
         LEFT JOIN fare_snapshots f ON f.id = n.fare_snapshot_id
-        WHERE n.delivery_status = 'queued' AND n.next_attempt_at <= $1
+        JOIN telegram_links t ON t.id = n.telegram_link_id
+        WHERE ${dueCondition} AND (n.delivery_attempts >= $3 OR NOT a.is_active OR t.status <> 'linked'
+          OR f.is_active IS NOT TRUE OR f.expires_at <= $1)
+        ORDER BY n.next_attempt_at, n.id LIMIT 100 FOR UPDATE OF n SKIP LOCKED
+      ), discarded AS (
+        UPDATE sent_notifications n SET delivery_status = CASE WHEN expired.exhausted THEN 'failed' ELSE 'suppressed' END,
+          next_attempt_at = NULL FROM expired WHERE n.id = expired.id
+      ), due AS (
+        SELECT n.id FROM sent_notifications n
+        JOIN alert_rules a ON a.id = n.alert_rule_id AND a.is_active
+        JOIN fare_snapshots f ON f.id = n.fare_snapshot_id AND f.is_active AND f.expires_at > $1
+        JOIN telegram_links t ON t.id = n.telegram_link_id AND t.status = 'linked'
+        WHERE ${dueCondition} AND n.delivery_attempts < $3
         ORDER BY n.next_attempt_at, n.id LIMIT $2 FOR UPDATE OF n SKIP LOCKED
       ), claimed AS (
         UPDATE sent_notifications n SET
-          delivery_attempts = CASE WHEN due.eligible THEN n.delivery_attempts + 1 ELSE n.delivery_attempts END,
-          delivery_status = CASE WHEN due.eligible THEN 'queued' ELSE 'failed' END,
-          next_attempt_at = CASE WHEN due.eligible THEN $4::timestamptz ELSE NULL END
+          delivery_attempts = n.delivery_attempts + 1, next_attempt_at = $4::timestamptz
         FROM due WHERE n.id = due.id RETURNING n.*
       )
       SELECT claimed.*, claimed.id AS notification_id, f.id, f.route_id, f.offer_fingerprint, f.raw_meta, f.expires_at
@@ -772,7 +793,7 @@ export class PostgresMonitoringRepository implements MonitoringRepository {
     });
   }
 
-  async markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date, delivery?: NotificationDelivery) {
+  async markNotification(ownerId: string, id: string, status: "sent" | "failed" | "suppressed", now: Date, delivery?: NotificationDelivery) {
     const retryAt = status === "failed" && delivery && delivery.attempt < MAX_NOTIFICATION_ATTEMPTS ? delivery.retryAt : undefined;
     return transaction(this.worker, true, async db => Boolean((await db.query(`
       UPDATE sent_notifications SET delivery_status = $3, sent_at = CASE WHEN $3::text = 'sent' THEN $4::timestamptz ELSE NULL END,

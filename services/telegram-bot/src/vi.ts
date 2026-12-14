@@ -5,6 +5,7 @@ import {
   CommunityReportRejected,
   CommunityReportsUnavailable,
   communityTtlHours,
+  communityReporterHashes,
   deleteCommunityReport,
   deleteCommunityReportsForClient,
   getCommunityReportsStore,
@@ -17,7 +18,9 @@ import { civilDateInSaoPaulo } from "../../../src/core/contracts/communityReport
 import { getAwardProgramMeta } from "../../../src/core/awards/graph";
 import { listTransferPromos } from "../../../src/core/awards/promos";
 import type { Keyboard } from "./client";
-import { httpsUrl } from "./messages";
+import { TelegramState } from "./state";
+import type { BotStore, ChatLink } from "./store";
+import { publicUrl } from "./config";
 import { sensitiveInput } from "./parser";
 
 // ---------------------------------------------------------------------------
@@ -242,6 +245,8 @@ export interface CommunityDeps {
 }
 
 interface CommandContext {
+  saveReport?: BotStore["saveReport"];
+  state?: TelegramState;
   send(chat: number, text: string, reply_markup?: Keyboard): Promise<unknown>;
   now: () => Date;
   appBase?: string;
@@ -262,27 +267,10 @@ const BANK_ALIASES: Record<string, string> = {
   itaú: "itau",
 };
 
-export function createCommunityCommands({ send, now, appBase, community = {} }: CommandContext) {
+export function createCommunityCommands({ send, now, appBase, saveReport, state = new TelegramState(), community = {} }: CommandContext) {
   const resolveStore = community.store ?? (() => getCommunityReportsStore());
   const resolveSecret = community.secret ?? (() => resolveCommunitySecret());
-  const reportHits = new Map<number, number[]>();
-  const REPORT_WINDOW_MS = 10 * 60_000;
-  const MAX_REPORTS_PER_WINDOW = 5;
-
-  function allowReport(chat: number, current: Date): boolean {
-    const cutoff = current.getTime() - REPORT_WINDOW_MS;
-    const recent = (reportHits.get(chat) ?? []).filter((ts) => ts > cutoff);
-    if (recent.length >= MAX_REPORTS_PER_WINDOW) {
-      reportHits.set(chat, recent);
-      return false;
-    }
-    recent.push(current.getTime());
-    if (reportHits.size >= 10_000 && !reportHits.has(chat)) reportHits.clear();
-    reportHits.set(chat, recent);
-    return true;
-  }
-
-  async function report(chat: number, args: string) {
+  async function report(chat: number, args: string, link?: ChatLink) {
     const current = now();
     const parsed = parseViCommand(args, current);
     if (!parsed.ok) {
@@ -291,13 +279,13 @@ export function createCommunityCommands({ send, now, appBase, community = {} }: 
         : guideFor(parsed));
       return;
     }
-    if (!allowReport(chat, current)) {
+    if (await state.hit("report:" + chat, current, 600_000) > 5) {
       await send(chat, "Limite de relatos atingido (5 a cada 10 minutos). Aguarde um pouco antes de enviar outro.");
       return;
     }
     let result: Awaited<ReturnType<typeof submitCommunityReport>>;
     try {
-      result = await submitCommunityReport(parsed.input, {
+      result = saveReport && link ? await saveReport(link, parsed.input, current) : await submitCommunityReport(parsed.input, {
         store: resolveStore(),
         // O chat só entra no HMAC rotacionável em memória; nunca é persistido em claro.
         clientFingerprint: `telegram:${chat}`,
@@ -339,7 +327,7 @@ export function createCommunityCommands({ send, now, appBase, community = {} }: 
     }
     let outcome: Awaited<ReturnType<typeof deleteCommunityReport>>;
     try {
-      outcome = await deleteCommunityReport(id, receipt, resolveStore());
+      outcome = await deleteCommunityReport(id, receipt, resolveStore(), communityReporterHashes(`telegram:${chat}`, resolveSecret(), now()));
     } catch (error) {
       if (!(error instanceof CommunityReportsUnavailable)) console.error("Falha ao apagar relato comunitário.");
       await send(chat, UNAVAILABLE);
@@ -375,17 +363,12 @@ export function createCommunityCommands({ send, now, appBase, community = {} }: 
       }
     }
     lines.push("", result.disclaimerPtBr);
-    const url = appBase ? httpsUrl(new URL("/promocoes", appBase).href) : undefined;
+    const url = publicUrl("/promocoes", appBase);
     await send(chat, lines.join("\n"), url ? { inline_keyboard: [[{ text: "Ver promoções no site", style: "success", url }]] } : undefined);
   }
 
   async function eraseAllForChat(chat: number) {
-    reportHits.delete(chat);
-    try {
-      await deleteCommunityReportsForClient(`telegram:${chat}`, resolveSecret(), resolveStore(), now());
-    } catch {
-      // Melhor esforço: não bloqueia `/esquecer` se a store comunitária estiver indisponível.
-    }
+    await deleteCommunityReportsForClient(`telegram:${chat}`, resolveSecret(), resolveStore(), now());
   }
 
   return { report, erase, eraseAllForChat, promos };

@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
-import { type TelegramClient, unsupportedMessage } from "./client";
+import { type TelegramClient, TelegramApiError } from "./client";
 
 export async function streamAlert<T>(
   client: TelegramClient,
@@ -17,7 +17,7 @@ export async function streamAlert<T>(
   try {
     await draft(messages.initial);
   } catch (error) {
-    if (!unsupportedMessage(error)) throw error;
+    if (error instanceof TelegramApiError && error.status === 403) throw error;
     return parse();
   }
   const timer = new AbortController();
@@ -26,7 +26,7 @@ export async function streamAlert<T>(
     await setTimeout(progressDelayMs, undefined, { signal: timer.signal });
     await draft(messages.progress);
   })().catch(error => {
-    if (!timer.signal.aborted && !unsupportedMessage(error)) throw error;
+    if (!timer.signal.aborted && error instanceof TelegramApiError && error.status === 403) throw error;
   });
   try {
     return await Promise.race([parseResult, progress.then(() => parseResult)]);

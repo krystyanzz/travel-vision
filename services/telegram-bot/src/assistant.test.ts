@@ -92,6 +92,19 @@ describe("answerQuestion", () => {
       cache: { status: "fresh", providerStatus: "OK", isSynthetic: false },
     }));
 
+    const [base] = (await explore("GRU")).items;
+    const lookup: ExploreLookup = vi.fn(async (): ReturnType<ExploreLookup> => ({
+      items: [base, { ...base, cabin: "business", departDate: "2027-03-01", stops: undefined }],
+      cache: { status: "fresh", providerStatus: "OK", isSynthetic: false },
+    }));
+    const fallback = await answerQuestion({ text: "Quanto custa de GRU para FCO em março de 2027 em executiva?", now, explore: lookup, env: {} });
+    expect(lookup).toHaveBeenCalledWith("GRU", expect.objectContaining({ destinations: ["FCO"], cabin: "business",
+      departFrom: "2027-03-01", departTo: "2027-03-31" }));
+    expect(fallback.text).toContain("2027-03-01");
+    expect(fallback.text).not.toMatch(/direto|2027-04-12/);
+    expect(fallback.text).toContain("Taxas estimadas de R$ 280");
+    expect(fallback.text).toContain("144.400");
+
     const fetcher = vi.fn<typeof fetch>(async () =>
       Response.json({
         candidates: [
@@ -176,4 +189,13 @@ describe("answerQuestion", () => {
     expect(prompt).toContain("Livelo:");
     expect(prompt).toContain("Esfera:");
   });
+});
+
+it("remove URLs de vendedores e buscas genéricas geradas pela IA", async () => {
+  const result = await answerQuestion({ text: "Qual site?", now, env: { APP_BASE_URL: "https://travel.test/",
+    PROVIDER_MODE: "live", LLM_PROVIDER: "openai", LLM_API_KEY: "test" },
+    fetcher: async () => Response.json({ choices: [{ message: { content:
+      "Confira https://www.aviasales.com/ ou www.google.com/travel/flights e voeGOL.com.br/itineraries /api/voos/comprar?de=GRU&para=LIS&ida=2027-03-01" } }] }) });
+  expect(result.text).toContain("https://travel.test/api/voos/comprar?de=GRU&para=LIS&ida=2027-03-01");
+  expect(result.text).not.toMatch(/aviasales|google\.com|voegol/i);
 });

@@ -157,16 +157,20 @@ describe.skipIf(!url)("PostgreSQL monitoring repository", () => {
     const results = await Promise.all([evaluateAlertsForSnapshots(rows, repo, now), evaluateAlertsForSnapshots(rows, repo, now)]);
     expect(results.flat()).toHaveLength(1);
     const [reserved] = results.flat();
-    const retryAt = new Date(now.getTime() + 60_000);
-    await repo.markNotification(firstOwner, reserved.id, "failed", now, { attempt: 1, retryAt });
+    await admin.query(`UPDATE ${schema}.sent_notifications SET next_attempt_at = NULL WHERE id = $1`, [reserved.id]);
+    expect(await repo.claimNotificationRetries(new Date(+now + 119_000), 1)).toEqual([]);
+    const [recovered] = await repo.claimNotificationRetries(new Date(+now + 120_000), 1);
+    expect(recovered.record.attempt).toBe(2);
+    const retryAt = new Date(now.getTime() + 180_000);
+    await repo.markNotification(firstOwner, reserved.id, "failed", now, { attempt: 2, retryAt });
     expect(await repo.claimNotificationRetries(now, 1)).toEqual([]);
     const retries = (await Promise.all([repo.claimNotificationRetries(retryAt, 1),
       repo.claimNotificationRetries(retryAt, 1)])).flat();
     expect(retries).toHaveLength(1);
-    expect(retries[0].record).toMatchObject({ id: reserved.id, attempt: 2, taxesBrl: reserved.taxesBrl });
+    expect(retries[0].record).toMatchObject({ id: reserved.id, attempt: 3, taxesBrl: reserved.taxesBrl });
     expect(retries[0].snapshot.id).toBe(reserved.fareSnapshotId);
     expect(await repo.markNotification(firstOwner, reserved.id, "sent", retryAt, { attempt: 1 })).toBe(false);
-    expect(await repo.markNotification(firstOwner, reserved.id, "sent", retryAt, { attempt: 2 })).toBe(true);
+    expect(await repo.markNotification(firstOwner, reserved.id, "sent", retryAt, { attempt: 3 })).toBe(true);
     await repo.unlinkTelegram(firstOwner);
     expect(await evaluateAlertsForSnapshots(rows, repo, now)).toEqual([]);
   });

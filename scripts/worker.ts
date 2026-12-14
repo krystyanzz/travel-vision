@@ -46,7 +46,7 @@ async function main() {
           monthsPerRun: positiveInt(env.WORKER_MONTHS_PER_RUN, 2),
           monthlyCashTtlSeconds: positiveInt(env.WORKER_MONTHLY_CASH_TTL_SEC, 14400),
           datesPerRun: 4,
-          dateStepDays: 7,
+          dateStepDays: 1,
           horizonDays: 60,
         }),
     async onSnapshotsUpserted(snapshots) {

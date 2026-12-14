@@ -48,6 +48,7 @@ jobs:
           AWARDCLAW_API_KEY: ${{ secrets.AWARDCLAW_API_KEY }}
           AWARDCLAW_PRODUCTION_APPROVED: ${{ secrets.AWARDCLAW_PRODUCTION_APPROVED }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CALLBACK_SECRET: ${{ secrets.TELEGRAM_CALLBACK_SECRET }}
           APP_BASE_URL: ${{ secrets.APP_BASE_URL || 'https://travel-vision.vercel.app' }}
         run: npm run worker:scheduler -- --once
 

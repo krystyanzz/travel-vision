@@ -294,9 +294,10 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return clone(rule);
   }
 
-  async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date) {
+  async patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date, linkId?: string) {
     const rule = this.alerts.get(publicId);
-    if (!rule || rule.ownerId !== ownerId) return null;
+    if (!rule || rule.ownerId !== ownerId || (linkId && (rule.telegramLinkId !== linkId
+      || this.links.get(ownerId)?.status !== "linked"))) return null;
     if (patch.isActive && !rule.isActive) this.assertAlertCapacity(ownerId);
     Object.assign(rule, clone(patch), { updatedAt: timestamp(now) });
     if (patch.isActive) await this.scheduleAlert(rule, now);
@@ -304,9 +305,10 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return clone(rule);
   }
 
-  async deleteAlert(ownerId: string, publicId: string) {
+  async deleteAlert(ownerId: string, publicId: string, linkId?: string) {
     const rule = this.alerts.get(publicId);
-    if (!rule || rule.ownerId !== ownerId) return false;
+    if (!rule || rule.ownerId !== ownerId || (linkId && (rule.telegramLinkId !== linkId
+      || this.links.get(ownerId)?.status !== "linked"))) return false;
     this.alerts.delete(publicId);
     this.updateAlertWindows(rule);
     for (const [id, entry] of this.notifications) if (entry.record.alertRuleId === rule.id) this.notifications.delete(id);
@@ -334,6 +336,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       throw new Error("Chat do Telegram já vinculado.");
     }
     const link = this.ensureLink(ownerId);
+    if (link.chatId && link.chatId !== input.chatId) throw new InactiveTelegramLink();
     Object.assign(link, { status: "linked", chatId: input.chatId, username: input.username ?? null,
       consentAcceptedAt: input.consentAcceptedAt, maxAlertsPerDay: input.maxAlertsPerDay ?? link.maxAlertsPerDay });
     return clone(link);
@@ -350,7 +353,7 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
       && records.some(({ fare }) => matchesAlertRoute(rule, fare, fare.departDate) && rule.departFrom <= fare.departDate)).map(clone);
   }
 
-  async recentSnapshotsForActiveAlerts(since: Date, now: Date, limit = 200): Promise<SnapshotRecord[]> {
+  async recentSnapshotsForActiveAlerts(since: Date, now: Date, limit = 200, afterId = "0"): Promise<SnapshotRecord[]> {
     const activeRules = [...this.alerts.values()].filter(
       rule => rule.isActive && this.links.get(rule.ownerId)?.status === "linked" && rule.departTo >= civil(now),
     );
@@ -360,12 +363,12 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     return [...this.snapshots.values()]
       .filter(entry => {
         if (!entry.active) return false;
-        if (Date.parse(entry.record.expiresAt) <= nowMs) return false;
+        if (compareIds(entry.record.id, afterId) <= 0 || Date.parse(entry.record.expiresAt) <= nowMs) return false;
         if (Date.parse(entry.record.fare.observedAt) < sinceMs) return false;
         const { fare } = entry.record;
         return activeRules.some(rule => matchesAlertRoute(rule, fare, fare.departDate) && rule.departFrom <= fare.departDate);
       })
-      .sort((a, b) => b.record.fare.observedAt.localeCompare(a.record.fare.observedAt) || compareIds(a.record.id, b.record.id))
+      .sort((a, b) => compareIds(a.record.id, b.record.id))
       .slice(0, limit)
       .map(entry => clone(entry.record));
   }
@@ -377,9 +380,9 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     if (!rule || link?.status !== "linked" || rule.telegramLinkId !== telegramLinkId || link.id !== telegramLinkId) return null;
     const scope = notificationScope(candidate);
     const sentToday = [...this.notifications.values()].filter(({ record }) => record.telegramLinkId === link.id
-      && record.status !== "failed" && record.createdAt.slice(0, 10) === civil(now)).length;
+      && (record.status === "queued" || record.status === "sent") && record.createdAt.slice(0, 10) === civil(now)).length;
     const previous = [...this.notifications.values()].reverse().find(entry => entry.scope === scope
-      && entry.record.alertRuleId === rule.id && entry.record.status !== "failed")?.record;
+      && entry.record.alertRuleId === rule.id && (entry.record.status === "queued" || entry.record.status === "sent"))?.record;
     const reason = notificationDecision({ now, price, score: dealScore, sentToday, maxPerDay: link.maxAlertsPerDay,
       cooldownSeconds: rule.cooldownSeconds,
       previous: previous ? { createdAt: previous.createdAt, price: previous.price, score: previous.dealScore } : undefined });
@@ -389,33 +392,38 @@ export class MemoryMonitoringRepository implements MonitoringRepository {
     const record: NotificationRecord = { id: this.nextId(), ownerId, alertRuleId, telegramLinkId, fareSnapshotId: candidate.fareSnapshotId,
       cashBrl: candidate.cashBrl, miles: candidate.miles, taxesBrl: candidate.taxesBrl, cpmBrl: candidate.cpmBrl,
       price, dealScore, verdict: candidate.verdict, dedupeKey, reason, status: "queued", createdAt: timestamp(now), attempt: 1 };
-    this.notifications.set(record.id, { record, scope });
+    this.notifications.set(record.id, { record, scope, nextAttemptAt: now.getTime() + NOTIFICATION_LEASE_MS });
     rule.lastTriggeredAt = timestamp(now);
     return clone(record);
   }
 
   async claimNotificationRetries(now: Date, limit: number) {
+    const dueAt = (entry: { nextAttemptAt?: number; record: NotificationRecord }) =>
+      entry.nextAttemptAt ?? Date.parse(entry.record.createdAt) + NOTIFICATION_LEASE_MS;
     const due = [...this.notifications.values()].filter(entry => entry.record.status === "queued"
-      && entry.nextAttemptAt !== undefined && entry.nextAttemptAt <= now.getTime())
-      .sort((a, b) => a.nextAttemptAt! - b.nextAttemptAt! || compareIds(a.record.id, b.record.id)).slice(0, limit);
+      && dueAt(entry) <= now.getTime())
+      .sort((a, b) => dueAt(a) - dueAt(b) || compareIds(a.record.id, b.record.id));
     const result: { record: NotificationRecord; snapshot: SnapshotRecord }[] = [];
     for (const entry of due) {
       const { record } = entry;
       const rule = [...this.alerts.values()].find(rule => rule.id === record.alertRuleId);
-      const snapshot = [...this.snapshots.values()].find(row => row.record.id === record.fareSnapshotId)?.record;
-      if (!rule?.isActive || !snapshot || record.attempt >= MAX_NOTIFICATION_ATTEMPTS) {
-        record.status = "failed";
+      const snapshot = [...this.snapshots.values()].find(row => row.active && row.record.id === record.fareSnapshotId)?.record;
+      const link = this.links.get(record.ownerId);
+      if (!rule?.isActive || !snapshot || Date.parse(snapshot.expiresAt) <= now.getTime()
+        || link?.id !== record.telegramLinkId || link.status !== "linked" || record.attempt >= MAX_NOTIFICATION_ATTEMPTS) {
+        record.status = record.attempt >= MAX_NOTIFICATION_ATTEMPTS ? "failed" : "suppressed";
         entry.nextAttemptAt = undefined;
         continue;
       }
       record.attempt++;
       entry.nextAttemptAt = now.getTime() + NOTIFICATION_LEASE_MS;
       result.push({ record: clone(record), snapshot: clone(snapshot) });
+      if (result.length >= limit) break;
     }
     return result;
   }
 
-  async markNotification(ownerId: string, id: string, status: "sent" | "failed", _now: Date, delivery?: NotificationDelivery) {
+  async markNotification(ownerId: string, id: string, status: "sent" | "failed" | "suppressed", _now: Date, delivery?: NotificationDelivery) {
     const entry = this.notifications.get(id);
     if (!entry || entry.record.ownerId !== ownerId || entry.record.status !== "queued"
       || (delivery && entry.record.attempt !== delivery.attempt)) return false;

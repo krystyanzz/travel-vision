@@ -46,7 +46,9 @@ describe("Rotas do Telegram", () => {
     const token = new URL(result.deepLinkUrl).searchParams.get("start");
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(fakes.issue).toHaveBeenCalledWith(owner, tokenHash(token!), new Date(result.expiresAt));
-    expect(await (await unlink(request("DELETE", true))).json()).toEqual({ unlinked: true });
+    const unlinked = await unlink(request("DELETE", true));
+    expect(await unlinked.json()).toEqual({ unlinked: true });
+    expect(unlinked.headers.get("set-cookie")).toContain("tv_owner_session=; Path=/; Max-Age=0");
     expect(fakes.unlink).toHaveBeenCalledExactlyOnceWith(owner);
   });
 

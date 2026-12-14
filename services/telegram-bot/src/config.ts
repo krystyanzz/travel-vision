@@ -5,11 +5,18 @@ export function telegramMode(env: NodeJS.ProcessEnv = process.env): "polling" | 
   return env.TELEGRAM_MODE === "webhook" || (!env.TELEGRAM_MODE && env.NODE_ENV === "production") ? "webhook" : "polling";
 }
 
-export function explorePage(env: NodeJS.ProcessEnv) {
+const defaultOrigin = "https://travel-vision.vercel.app";
+
+export function publicUrl(path: string, base = process.env.APP_BASE_URL): string {
+  let origin = defaultOrigin;
   try {
-    if (!env.APP_BASE_URL) return undefined;
-    return new URL("/explorar", env.APP_BASE_URL).href;
-  } catch {
-    return undefined;
-  }
+    const url = new URL(base || defaultOrigin);
+    if (url.protocol === "https:" && !url.username && !url.password) origin = url.origin;
+  } catch { /* configuração inválida usa a origem pública */ }
+  const resolved = new URL(path, origin);
+  return resolved.origin === origin ? resolved.href : origin + "/explorar";
+}
+
+export function explorePage(env: NodeJS.ProcessEnv) {
+  return publicUrl("/explorar", env.APP_BASE_URL || defaultOrigin);
 }

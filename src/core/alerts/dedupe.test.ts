@@ -37,6 +37,14 @@ it("accepts unreported award seats only for a one-seat alert", async () => {
   const [route] = await repo.routeStates({});
   const rows = (await repo.routeSnapshots(route.id)).filter(row => row.fare.kind === "award")
     .map(row => ({ ...row, fare: { ...row.fare, seatsAvailable: undefined } }));
+  const { evaluateOffer } = await import("./dedupe");
+  const sample = rows[0];
+  if (sample.fare.kind !== "award") throw new Error();
+  for (const program of ["iberia", "british_airways", "qatar", "avios", "smiles"]) {
+    const result = evaluateOffer({ ...oneSeat, programs: ["avios"] },
+      { ...sample, fare: { ...sample.fare, program } }, {}, now);
+    expect(Boolean(result)).toBe(program !== "smiles");
+  }
   const notifications = await evaluateAlertsForSnapshots(rows, repo, now);
   expect(notifications.length).toBeGreaterThan(0);
   expect(notifications.every(record => record.alertRuleId === oneSeat.id)).toBe(true);

@@ -30,10 +30,12 @@ describe("Telegram", () => {
   it("compõe tabela compacta com estilos de ação", () => {
     const card = formatOffers("Melhores ofertas", [{
       label: "GRU → LIS", miles: 50000, taxesBrl: 235, cashBrl: 3800, cpmBrl: 71.3, score: 85, verdict: "MILES",
-      availability: "confirmed",
+      availability: "confirmed", cabin: "business", program: "TAP & <cia>",
     }], [{ text: "Ver oferta", url: "https://example.com", style: "success" },
       { text: "Pausar", callback_data: "pause", style: "danger" }]);
     expect(card.rich.blocks[1]).toMatchObject({ type: "table", is_compact: true });
+    expect(JSON.stringify(card.rich)).toContain("Executiva · TAP & <cia> · Preço confirmado · Resgate disponível");
+    expect(card.fallback).toContain("TAP &amp; &lt;cia&gt;");
     expect(card.fallback).toContain("VALE MILHAS");
     expect(card.fallback).toContain("Preço confirmado");
     expect(card.keyboard?.inline_keyboard[0].map(button => button.style)).toEqual(["success", "danger"]);
@@ -53,7 +55,7 @@ describe("Telegram", () => {
     await new TelegramClient("test", fetcher).setMyCommands(BOT_COMMANDS);
     expect(String(fetcher.mock.calls[0][0])).toMatch(/\/setMyCommands$/);
     const body = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
-    expect(body.commands.map((c: { command: string }) => c.command)).toEqual(["start", "explorar", "alertas", "vi", "promos", "ajuda", "esquecer"]);
+    expect(body.commands.map((c: { command: string }) => c.command)).toEqual(["start", "explorar", "ofertas", "alertas", "vi", "promos", "ajuda", "esquecer"]);
   });
 
   it("atualiza o mesmo rascunho enquanto a interpretação está em andamento", async () => {
@@ -108,12 +110,14 @@ describe("Parser de alertas", () => {
       choices: [{ message: { content: JSON.stringify({ ...draft, minDealScore: 91 }) } }],
     }));
     const env = { PROVIDER_MODE: "live", LLM_PROVIDER: "openai", LLM_API_KEY: "test" };
-    expect((await parseAlert(ambiguousQuery, clock, env, fetcher))?.minDealScore).toBe(91);
+    expect((await parseAlert(ambiguousQuery + " score 91", clock, env, fetcher))?.minDealScore).toBe(91);
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({
       response_format: { json_schema: { strict: true, schema: { additionalProperties: false } } },
     });
     expect(await parseAlert(ambiguousQuery, clock, { ...env, PROVIDER_MODE: "mock" }, fetcher)).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockResolvedValueOnce(response({ choices: [{ message: { content: JSON.stringify({ ...draft, minDealScore: 70 }) } }] }));
+    expect((await parseAlert(ambiguousQuery, clock, env, fetcher))?.minDealScore).toBe(0);
   });
 
   it.each(["gemini", "anthropic"] as const)("interpreta a resposta estruturada de %s quando parseOffline não resolve", async provider => {
@@ -124,7 +128,7 @@ describe("Parser de alertas", () => {
       ? { candidates: [{ content: { parts: [{ text: json }] } }] }
       : { content: [{ type: "text", text: json }] }));
     const env = { PROVIDER_MODE: "live", LLM_PROVIDER: provider, LLM_API_KEY: "test" };
-    expect(await parseAlert(ambiguousQuery, clock, env, fetcher)).toMatchObject({ originIatas: ["VIX"], destinationIatas: ["MIA"],
+    expect(await parseAlert(ambiguousQuery + " score 82", clock, env, fetcher)).toMatchObject({ originIatas: ["VIX"], destinationIatas: ["MIA"],
       maxCashBrl: 2700, minDealScore: 82, directOnly: true });
     const request = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
     if (provider === "anthropic") expect(request.model).toBe("claude-haiku-4-5");
@@ -143,4 +147,50 @@ describe("Parser de alertas", () => {
     expect(miles?.maxMiles).toBe(60000);
     expect(miles?.mode).toBe("award");
   });
+});
+
+it("aplica a política de compra brasileira para todo botão do bot", async () => {
+  const { offerUrl } = await import("./messages");
+  for (const deepLink of ["https://www.aviasales.com/search/", "https://www.voegol.com.br/itineraries",
+    "https://www.voeazul.com.br/br/pt/home/selecao-voo", "https://www.latamairlines.com/br/pt/ofertas-voos",
+    "https://www.flytap.com/booking", "https://www.google.com/travel/flights",
+    "/api/voos/comprar?de=GRU&para=LIS&ida=2027-03-01"]) {
+    const url = offerUrl({ kind: "cash", origin: "GRU", destination: "LIS", cabin: "economy",
+      departDate: "2027-03-01", deepLink, operatingCarriers: [] }, "https://travel.test/");
+    expect(url).toMatch(/^https:\/\/travel\.test\/api\/voos\/comprar\?de=GRU&para=LIS&ida=2027-03-01/);
+  }
+});
+
+it("expande aeroportos e não exige score implícito quando há teto", () => {
+  expect(parseOffline("SAO para BUE até 60k milhas TAP", clock)).toMatchObject({
+    originIatas: ["GRU", "CGH", "VCP"], destinationIatas: ["EZE", "AEP"], programs: ["tap"],
+    maxMiles: 60000, minDealScore: 0,
+  });
+  expect(parseOffline("GRU para LIS até R$ 2500", clock)?.minDealScore).toBe(0);
+  expect(parseOffline("GRU para LIS", clock)?.minDealScore).toBe(70);
+  const lastDay = new Date(+clock + 330 * 86400_000).toISOString().slice(0, 10);
+  expect(parseOffline("GRU para LIS em " + lastDay, clock)?.departFrom).toBe(lastDay);
+  expect(parseOffline("GRU para LIS em " + new Date(+clock + 331 * 86400_000).toISOString().slice(0, 10), clock)).toBeNull();
+  for (const date of ["31/02/2027", "31/02", "31 de fevereiro de 2027", "2027-02-31", "25/12/2027", "dezembro de 2027"]) {
+    expect(parseOffline("GRU para LIS em " + date, clock)).toBeNull();
+  }
+});
+
+it("valida UTF-8 do callback e divide texto sem cortar emoji", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => response({ ok: true }));
+  const client = new TelegramClient("test", fetcher);
+  const text = "a".repeat(4095) + "✈️🌍" + "b".repeat(5000);
+  const keyboard = (size: number) => ({ inline_keyboard: [[{ text: "OK", callback_data: "á".repeat(size) }]] });
+  await expect(client.sendMessage({ chat_id: 1, text, reply_markup: keyboard(33) })).rejects.toThrow(/64/);
+  expect(fetcher).not.toHaveBeenCalled();
+  await client.sendMessage({ chat_id: 1, text, reply_markup: keyboard(32) });
+  const chunks = fetcher.mock.calls.map(call => JSON.parse(String(call[1]?.body)));
+  expect(chunks.every(chunk => chunk.text.length <= 4096)).toBe(true);
+  expect(chunks.map(chunk => chunk.text).join("")).toBe(text);
+  expect(chunks.filter(chunk => chunk.reply_markup)).toHaveLength(1);
+});
+
+it("continua após falha transitória no rascunho", async () => {
+  const client = new TelegramClient("test", async () => response({}, 503));
+  await expect(streamAlert(client, 1, async () => "ok")).resolves.toBe("ok");
 });

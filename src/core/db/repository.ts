@@ -165,7 +165,7 @@ export interface NotificationDelivery {
 }
 export interface NotificationRecord extends NotificationPayload, Pick<NotificationCandidate, "cashBrl" | "miles" | "taxesBrl" | "cpmBrl"> {
   id: string;
-  status: "queued" | "sent" | "failed";
+  status: "queued" | "sent" | "failed" | "suppressed";
   createdAt: string;
   attempt: number;
 }
@@ -191,17 +191,17 @@ export interface MonitoringRepository {
   storeFx(rates: FxObservation[]): Promise<void>;
   listAlerts(ownerId: string, limit: number, cursor?: string): Promise<AlertPage>;
   createAlert(ownerId: string, draft: ParsedAlertDraft, now: Date, activation?: AlertActivation): Promise<AlertRuleDTO>;
-  patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date): Promise<AlertRuleDTO | null>;
-  deleteAlert(ownerId: string, publicId: string): Promise<boolean>;
+  patchAlert(ownerId: string, publicId: string, patch: AlertPatch, now: Date, linkId?: string): Promise<AlertRuleDTO | null>;
+  deleteAlert(ownerId: string, publicId: string, linkId?: string): Promise<boolean>;
   getTelegramLink(ownerId: string): Promise<TelegramLink | null>;
   linkTelegram(ownerId: string, input: TelegramLinkInput): Promise<TelegramLink>;
   unlinkTelegram(ownerId: string): Promise<boolean>;
   matchingAlerts(snapshots: SnapshotRecord[]): Promise<AlertRuleDTO[]>;
   /** Lista snapshots ativos recentes elegíveis a alertas vinculados (usado pelo worker para cobrir gravações de outras instâncias). */
-  recentSnapshotsForActiveAlerts?(since: Date, now: Date, limit?: number): Promise<SnapshotRecord[]>;
+  recentSnapshotsForActiveAlerts?(since: Date, now: Date, limit?: number, afterId?: string): Promise<SnapshotRecord[]>;
   reserveNotification(candidate: NotificationCandidate, now: Date): Promise<NotificationRecord | null>;
   claimNotificationRetries(now: Date, limit: number): Promise<{ record: NotificationRecord; snapshot: SnapshotRecord }[]>;
-  markNotification(ownerId: string, id: string, status: "sent" | "failed", now: Date, delivery?: NotificationDelivery): Promise<boolean>;
+  markNotification(ownerId: string, id: string, status: "sent" | "failed" | "suppressed", now: Date, delivery?: NotificationDelivery): Promise<boolean>;
   pruneStaleData?(now: Date, options?: PruneOptions): Promise<PruneSummary>;
   close(): Promise<void>;
 }
@@ -236,10 +236,10 @@ export function afterCursor(record: SnapshotRecord, cursor?: string): boolean {
     || (record.scoring.dealScore.total === Number(score) && compareIds(record.id, id) > 0);
 }
 const PROGRAM_GROUP_EXPANSIONS: Record<string, readonly string[]> = {
-  avios: ["avios", "iberia", "qatar"],
+  avios: ["avios", "iberia", "british_airways", "qatar", "aerlingus"],
 };
 
-/** Expande grupos de programa (ex.: `avios` → `avios`, `iberia`, `qatar`) preservando o emissor real para exibição. */
+/** Expande grupos de programa (ex.: `avios` → Iberia, British Airways, Qatar e Aer Lingus) preservando o emissor real para exibição. */
 export function expandProgramFilter(programs: readonly string[]): string[] {
   const expanded = new Set<string>();
   for (const program of programs) {

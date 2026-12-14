@@ -1,4 +1,9 @@
 import type { NormalizedFare, ParsedAlertDraft, Verdict, ScoringResult } from "../../../src/core/contracts";
+import { bookingActionForDisplay } from "../../../src/core/search/brazilBookingLinks";
+import { bookingDestination } from "../../../src/core/search/bookingDomains";
+import { cabinSchema, iataSchema } from "../../../src/core/contracts";
+import { isBookableCivilDate } from "../../../src/core/search/query";
+import { publicUrl } from "./config";
 import type { Button, TelegramCard } from "./client";
 
 type AvailabilityLevel = NormalizedFare["availability"];
@@ -13,13 +18,15 @@ const availabilityLabels: Record<AvailabilityLevel, string> = {
   historical: "Referência histórica",
   mock: "Demonstração",
 };
-const cabinLabels = { economy: "Econômica", premium_economy: "Econômica premium", business: "Executiva", first: "Primeira classe" };
+export const cabinLabels = { economy: "Econômica", premium_economy: "Econômica premium", business: "Executiva", first: "Primeira classe" };
 const date = (value: string) => value.split("-").reverse().join("/");
 const brl = (value?: number | null) => value == null ? "—" : money.format(value);
 const escape = (value: string) => value.replace(/[&<>]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]!);
 
 export interface OfferRow {
   label: string;
+  cabin?: keyof typeof cabinLabels;
+  program?: string;
   miles?: number;
   taxesBrl?: number | null;
   cashBrl?: number | null;
@@ -34,14 +41,21 @@ export function offerLabel(offer: { origin: string; destination: string; departD
 }
 
 export function offerRow(
-  offer: ScoringResult & { origin: string; destination: string; departDate: string; availability?: AvailabilityLevel },
+  offer: ScoringResult & { origin: string; destination: string; departDate: string; availability?: AvailabilityLevel; cabin?: OfferRow["cabin"]; program?: string; programName?: string },
 ): OfferRow {
   const { pricing, cpm, dealScore } = offer;
   return {
-    label: offerLabel(offer),
+    label: offerLabel(offer), cabin: offer.cabin, program: offer.programName ?? offer.program,
     miles: pricing.miles, taxesBrl: pricing.taxesBrl, cashBrl: pricing.cashReferenceBrl ?? pricing.cashBrl,
     cpmBrl: cpm.achievedBrl, score: dealScore.total, verdict: cpm.verdict, availability: offer.availability,
   };
+}
+
+export function offerDetails(row: Pick<OfferRow, "cabin" | "program" | "availability" | "miles">) {
+  const status = row.availability && availabilityLabels[row.availability];
+  const award = row.miles == null ? undefined : row.availability === "confirmed"
+    ? "Resgate disponível" : "Sem assento garantido";
+  return [row.cabin && cabinLabels[row.cabin], row.program, status, award].filter(Boolean).join(" · ");
 }
 
 function formatVerticalOffer(row: OfferRow): string {
@@ -52,13 +66,13 @@ function formatVerticalOffer(row: OfferRow): string {
   }
   if (row.cashBrl != null) lines.push("Dinheiro: " + brl(row.cashBrl));
   if (row.cpmBrl != null) lines.push("CPM (R$/milheiro): " + brl(row.cpmBrl));
-  if (row.availability) lines.push("Status: " + escape(availabilityLabels[row.availability]));
+  if (offerDetails(row)) lines.push("Status: " + escape(offerDetails(row)));
   lines.push("Deal Score: " + row.score + "/100 · " + verdictLabels[row.verdict]);
   return lines.join("\n");
 }
 
 export function formatOffers(title: string, offers: OfferRow[], buttons: Button[] = [], note?: string): TelegramCard {
-  const data = offers.map(row => [row.label, row.miles === undefined ? "—"
+  const data = offers.map(row => [[row.label, offerDetails(row)].filter(Boolean).join("\n"), row.miles === undefined ? "—"
     : integer.format(row.miles) + " + " + (row.taxesBrl == null ? "taxas indisponíveis" : brl(row.taxesBrl)),
     brl(row.cashBrl), brl(row.cpmBrl), row.score + "/100", verdictLabels[row.verdict]]);
   const headers = ["Voo", "Milhas + taxas (BRL)", "Dinheiro (BRL)", "CPM (R$/milheiro)", "Deal Score", "Veredito"];
@@ -83,8 +97,34 @@ export function draftSummary(draft: ParsedAlertDraft): string {
     ...(draft.programs.length ? ["Programas: " + draft.programs.map(program => program.replaceAll("_", " ")).join(", ")] : []),
     ...(draft.maxMiles != null ? ["Até " + integer.format(draft.maxMiles) + " milhas"] : []),
     ...(draft.maxCashBrl != null ? ["Até " + brl(draft.maxCashBrl)] : []),
-    "Deal Score mínimo: " + draft.minDealScore + "/100",
+    draft.minDealScore ? "Deal Score mínimo: " + draft.minDealScore + "/100" : "Sem exigência de Deal Score mínimo.",
   ].join("\n");
+}
+
+export function offerUrl(fare: Pick<NormalizedFare, "kind" | "origin" | "destination" | "departDate" | "returnDate" | "cabin" | "operatingCarriers" | "deepLink">, base?: string) {
+  if (fare.kind !== "cash") return publicUrl("/explorar", base);
+  const { url } = bookingActionForDisplay({ ...fare, rawUrl: fare.deepLink, carrier: fare.operatingCarriers[0] });
+  if (url.startsWith("/api/voos/comprar?")) return publicUrl(url, base);
+  return bookingDestination(url)?.url.href ?? publicUrl("/explorar", base);
+}
+
+// Links gerados pela IA não têm contexto de checkout confiável.
+export function filterAssistantLinks(text: string, base?: string, now = new Date()) {
+  return text.replace(/(?:https?:\/\/|www\.|\/api\/voos\/comprar\?)[^\s<>]+|\b(?:[\w-]+\.)+[a-z]{2,}(?:[/?#][^\s<>]*)?/gi,
+    raw => {
+      const value = raw.replace(/[.,;!?)\]]+$/, "");
+      if (!value.startsWith("/api/voos/comprar?")) return bookingDestination(value)?.url.href ?? "";
+      const params = new URLSearchParams(value.slice(value.indexOf("?") + 1));
+      const origin = iataSchema.safeParse(params.get("de"));
+      const destination = iataSchema.safeParse(params.get("para"));
+      const cabin = cabinSchema.safeParse(params.get("cabine") ?? "economy");
+      const departDate = params.get("ida") ?? "";
+      const returnDate = params.get("volta") || undefined;
+      if (!origin.success || !destination.success || origin.data === destination.data || !cabin.success
+        || !isBookableCivilDate(departDate, now) || (returnDate && (returnDate < departDate || !isBookableCivilDate(returnDate, now)))) return "";
+      return offerUrl({ kind: "cash", origin: origin.data, destination: destination.data, cabin: cabin.data,
+        departDate, returnDate, operatingCarriers: [] }, base);
+    }).replace(/\baviasales\b/gi, "");
 }
 
 export function httpsUrl(raw?: string): string | undefined {

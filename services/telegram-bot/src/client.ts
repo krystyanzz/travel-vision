@@ -1,3 +1,4 @@
+import { callbackSecret } from "./callbacks";
 import { setTimeout as delay } from "node:timers/promises";
 import type { InputRichBlockParagraph, InputRichBlockTable, InlineKeyboardButton, Update } from "grammy/types";
 import { z } from "zod";
@@ -38,12 +39,28 @@ export interface BotCommand {
 export const BOT_COMMANDS: BotCommand[] = [
   { command: "start", description: "Vincular chat e ver exemplos" },
   { command: "explorar", description: "Ver melhores ofertas por aeroporto (ex.: /explorar GRU)" },
+  { command: "ofertas", description: "Explorar ofertas por aeroporto ou cidade" },
   { command: "alertas", description: "Listar, pausar ou excluir seus alertas" },
   { command: "vi", description: "Relatar resgate visto (ex.: /vi GRU LIS 20/03/2027 smiles 55k)" },
   { command: "promos", description: "Bônus de transferência ativos (ex.: /promos livelo)" },
   { command: "ajuda", description: "Como tirar dúvidas e criar alertas" },
   { command: "esquecer", description: "Excluir vínculo, alertas e histórico (LGPD)" },
 ];
+
+const maxLength = 4096;
+function bounded(text: string) {
+  const end = text.length > maxLength && /[\uD800-\uDBFF]/.test(text[maxLength - 1]) ? maxLength - 1 : maxLength;
+  return text.slice(0, end);
+}
+
+function validateKeyboard(keyboard?: Keyboard) {
+  for (const row of keyboard?.inline_keyboard ?? []) for (const button of row) {
+    if ("callback_data" in button) {
+      const bytes = Buffer.byteLength(button.callback_data);
+      if (bytes < 1 || bytes > 64) throw new RangeError("callback_data deve ter de 1 a 64 bytes.");
+    }
+  }
+}
 
 export class TelegramClient {
   private blockedUntil = 0;
@@ -52,7 +69,10 @@ export class TelegramClient {
     private readonly wait: (ms: number, signal: AbortSignal) => Promise<void> =
       (ms, signal) => delay(ms, undefined, { signal })) {}
 
+  get signingKey() { return callbackSecret(this.token); }
+
   private async call(method: string, body: object, signal = new AbortController().signal, polling = false): Promise<unknown> {
+    validateKeyboard((body as { reply_markup?: Keyboard }).reply_markup);
     for (let attempt = 0; ; attempt++) {
       const remaining = this.blockedUntil - Date.now();
       if (remaining > 15_000) throw new TelegramApiError(429, Math.ceil(remaining / 1000));
@@ -82,8 +102,18 @@ export class TelegramClient {
     }
   }
 
-  sendMessage(body: { chat_id: number | string; text: string; parse_mode?: "HTML"; reply_markup?: Keyboard }) {
-    return this.call("sendMessage", body);
+  async sendMessage(body: { chat_id: number | string; text: string; parse_mode?: "HTML"; reply_markup?: Keyboard }) {
+    validateKeyboard(body.reply_markup);
+    if (body.text.length <= maxLength) return this.call("sendMessage", body);
+    // Cartões longos passam para texto simples para nunca dividir tags ou entidades.
+    let text = body.parse_mode ? body.text.replace(/<\/?b>/g, "").replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">").replaceAll("&amp;", "&") : body.text;
+    while (text.length > maxLength) {
+      const chunk = bounded(text);
+      await this.call("sendMessage", { chat_id: body.chat_id, text: chunk });
+      text = text.slice(chunk.length);
+    }
+    return this.call("sendMessage", { chat_id: body.chat_id, text, reply_markup: body.reply_markup });
   }
 
   sendRichMessage(body: { chat_id: number | string; rich_message: InputRichMessage; reply_markup?: Keyboard }) {
@@ -91,11 +121,11 @@ export class TelegramClient {
   }
 
   sendMessageDraft(body: { chat_id: number; draft_id: number; text: string }) {
-    return this.call("sendMessageDraft", body);
+    return this.call("sendMessageDraft", { ...body, text: bounded(body.text) });
   }
 
   editMessageText(body: { chat_id: number; message_id: number; text: string; reply_markup?: Keyboard }) {
-    return this.call("editMessageText", body);
+    return this.call("editMessageText", { ...body, text: bounded(body.text) });
   }
 
   answerCallbackQuery(callbackId: string) {
@@ -122,6 +152,9 @@ export class TelegramClient {
   }
 
   async sendCard(chatId: string | number, card: TelegramCard) {
+    if (card.fallback.length > maxLength) {
+      return this.sendMessage({ chat_id: chatId, text: card.fallback, parse_mode: "HTML", reply_markup: card.keyboard });
+    }
     const send = (rich_message: InputRichMessage) =>
       this.sendRichMessage({ chat_id: chatId, rich_message, reply_markup: card.keyboard });
     try {

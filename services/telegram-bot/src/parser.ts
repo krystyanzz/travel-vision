@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { METRO_AREAS } from "../../../src/core/airportsDb";
-import { norm } from "../../../src/core/assistant/lexicon";
+import { isBookableCivilDate, salesEnd } from "../../../src/core/search/query";
+import { MONTHS, norm } from "../../../src/core/assistant/lexicon";
 import { parse } from "../../../src/core/assistant/parse";
 import { cabinSchema, civilDateSchema, dealScoreValueSchema, iataSchema, milesSchema, modeSchema, parsedAlertDraftSchema,
   withinAlertRouteLimit, type ParsedAlertDraft } from "../../../src/core/contracts";
@@ -13,11 +14,11 @@ const regions: Record<string, string[]> = {
   nordeste: ["REC", "FOR", "SSA", "NAT", "MCZ", "JPA", "AJU", "THE", "SLZ"],
 };
 const programNames = {
-  smiles: /\bsmiles\b/, latam_pass: /\blatam(?:[ _]?pass)?\b/,
+  tap: /\btap\b/, smiles: /\bsmiles\b/, latam_pass: /\blatam(?:[ _]?pass)?\b/,
   azul_fidelidade: /\b(?:azul(?:[ _]fidelidade)?|tudo ?azul)\b/,
   aeroplan: /\baeroplan\b/, avios: /\bavios\b/,
 };
-const programs = z.enum(["smiles", "latam_pass", "azul_fidelidade", "aeroplan", "avios"]);
+const programs = z.enum(["smiles", "latam_pass", "azul_fidelidade", "aeroplan", "avios", "tap"]);
 // The providers share a portable JSON Schema subset. Apply domain limits locally.
 const modelSchema = z.strictObject({
   originIatas: z.array(z.string()), destinationIatas: z.array(z.string()),
@@ -29,14 +30,14 @@ const modelSchema = z.strictObject({
 const preferenceSchema = modelSchema.extend({
   originIatas: z.array(iataSchema).max(10), destinationIatas: z.array(iataSchema).max(10),
   departFrom: civilDateSchema.nullable(), departTo: civilDateSchema.nullable(),
-  cabins: z.array(cabinSchema).max(4), programs: z.array(programs).max(5),
+  cabins: z.array(cabinSchema).max(4), programs: z.array(programs).max(6),
   maxCashBrl: z.number().min(0.01).max(9_999_999_999.99).nullable(), maxMiles: milesSchema.nullable(),
   minDealScore: dealScoreValueSchema.nullable(),
 });
 const { $schema: _schema, ...jsonSchema } = z.toJSONSchema(modelSchema, { io: "output" });
 
 const iatas = (code?: string) => code ? METRO_AREAS[code]?.airports ?? [code] : [];
-function monthEnd(value: string) {
+export function monthEnd(value: string) {
   const [year, month] = value.split("-").map(Number);
   return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 }
@@ -51,11 +52,12 @@ function makeDraft(raw: z.infer<typeof preferenceSchema>, now: Date): ParsedAler
   const end = new Date(now);
   end.setUTCDate(end.getUTCDate() + 90);
   const departTo = raw.departTo ?? raw.departFrom ?? end.toISOString().slice(0, 10);
+  if (departFrom > salesEnd(now) || departTo < today) return null;
   const result = parsedAlertDraftSchema.safeParse({
     ...raw, name: originIatas.join(", ") + " → " + destinationIatas.join(", "),
-    originIatas, destinationIatas, departFrom, departTo,
+    originIatas, destinationIatas, departFrom, departTo: departTo > salesEnd(now) ? salesEnd(now) : departTo,
     cabins: raw.cabins.length ? [...new Set(raw.cabins)] : undefined,
-    programs: [...new Set(raw.programs)], minDealScore: raw.minDealScore ?? undefined,
+    programs: [...new Set(raw.programs)], minDealScore: raw.minDealScore ?? (raw.maxCashBrl != null || raw.maxMiles != null ? 0 : 70),
   });
   return result.success ? result.data : null;
 }
@@ -67,7 +69,28 @@ function amount(number: string, scale?: string) {
   return Number(normalized) * (scale ? 1000 : 1);
 }
 
+export function normalizeTravelText(text: string) {
+  return text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3/$2/$1").replace(/\bSAO\b(?!\s+PAULO\b)/g, "São Paulo");
+}
+
+export function invalidAlertDate(text: string, now: Date) {
+  const today = now.toISOString().slice(0, 10);
+  const dates = /\b(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![a-z])|\s+de\s+([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?)\b/g;
+  for (const match of norm(normalizeTravelText(text)).matchAll(dates)) {
+    const day = Number(match[1]);
+    const month = match[2] ? Number(match[2]) : MONTHS[match[4]];
+    if (month === undefined || month < 1 || month > 12 || day < 1 || day > 31) continue;
+    const suffix = "-" + String(month).padStart(2, "0") + "-" + match[1].padStart(2, "0");
+    const year = match[3] ?? match[5];
+    const inferred = now.getUTCFullYear() + Number(suffix < today.slice(4));
+    const iso = (year?.length === 2 ? "20" + year : year ?? inferred) + suffix;
+    if (!isBookableCivilDate(iso, now)) return true;
+  }
+  return false;
+}
+
 export function parseOffline(text: string, now: Date): ParsedAlertDraft | null {
+  if (invalidAlertDate(text, now)) return null;
   const input = norm(text);
   const numPattern = "\\d+(?:[.\\s]\\d{3})*(?:,\\d+)?|\\d+(?:[.,]\\d+)?";
   const cash = input.match(new RegExp(`(?:r\\$\\s*(${numPattern})\\s*(mil|k)?|(${numPattern})\\s*(mil|k)?\\s*reais)\\b`));
@@ -76,7 +99,7 @@ export function parseOffline(text: string, now: Date): ParsedAlertDraft | null {
   const regionMatch = input.match(/\b(?:para|pra|pro|ate|destino)\s+(?:a |o |os )?(europa|eua|estados unidos|nordeste)\b/);
   const region = regionMatch ? regions[regionMatch[1] === "estados unidos" ? "eua" : regionMatch[1]] : undefined;
   const regionText = regionMatch && region ? text.replace(new RegExp(regionMatch[1], "i"), region[0]) : text;
-  const parsed = parse(regionText.replace(/\b\d+(?:[.\s]\d{3})*(?:[.,]\d+)?\s*(?:mil|k)?\s*(?:milhas|pontos)\b/gi, "")
+  const parsed = parse(normalizeTravelText(regionText).replace(/\b\d+(?:[.\s]\d{3})*(?:[.,]\d+)?\s*(?:mil|k)?\s*(?:milhas|pontos)\b/gi, "")
     .replace(/\b(?:deal\s+)?score\s*(?:m[ií]nimo|de|acima de|>=|>)?\s*\d{1,3}\b/gi, ""), { today: now });
   if (parsed.ambiguous.length) return null;
   const selectedPrograms = programs.options.filter(program => programNames[program].test(input));
@@ -135,6 +158,7 @@ type ParserEnv = Record<string, string | undefined>;
 
 export async function parseAlert(text: string, now: Date, env: ParserEnv = process.env, fetcher = fetch) {
   // Parser determinístico roda primeiro (<1ms, zero cota); só aciona LLM quando houver ambiguidade ou lacuna.
+  if (invalidAlertDate(text, now)) return null;
   const offline = parseOffline(text, now);
   if (offline) return offline;
   const provider = providerSchema.safeParse(env.LLM_PROVIDER);
@@ -146,6 +170,7 @@ export async function parseAlert(text: string, now: Date, env: ParserEnv = proce
       + Object.entries(regions).map(([name, codes]) => name + "=" + codes.join(",")).join("; ")
       + ". Use [] para rota, cabine ou programas ausentes; use null para datas e limites ausentes. "
       + "Para embarque no mês inteiro informe início e fim. Converta '60 mil milhas' para 60000. "
+      + "A venda vai até " + salesEnd(now) + ". Use null para minDealScore se não houver score explícito. "
       + "Use both quando ambas as modalidades servirem. Informe qualquer dado desconhecido como ausente.";
     try {
       const { url, headers, body } = modelRequest(provider.data, env.LLM_MODEL?.trim() || defaults[provider.data], key, prompt, text);
@@ -155,7 +180,10 @@ export async function parseAlert(text: string, now: Date, env: ParserEnv = proce
         const output = outputSchemas[provider.data].safeParse(await response.json());
         if (output.success && output.data) {
           const parsed = preferenceSchema.safeParse(JSON.parse(output.data));
-          const draft = parsed.success && makeDraft(parsed.data, now);
+          if (!parsed.success) return null;
+          const preferences = parsed.data;
+          if (!/\b(?:score|pontuacao|nota)\b/.test(norm(text))) preferences.minDealScore = null;
+          const draft = makeDraft(preferences, now);
           if (draft) return draft;
         }
       }

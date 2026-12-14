@@ -94,7 +94,7 @@ export interface CommunityReportsStore {
   upsert(report: StoredCommunityReport): Promise<{ report: StoredCommunityReport; deduplicated: boolean }>;
   findByIdempotency(reporterHash: string, idempotencyKeyHash: string, now: Date): Promise<StoredCommunityReport | null>;
   listActive(filter: CommunityReportsFilter, now: Date): Promise<StoredCommunityReport[]>;
-  getReceiptHash(id: string): Promise<string | null>;
+  getReceiptHash(id: string, reporterHashes?: string[]): Promise<string | null>;
   /** Apaga somente se o `receiptHash` ainda corresponder (proteção contra corrida). */
   deleteById(id: string, receiptHash: string): Promise<boolean>;
   /** Exclusão em cascata por hashes de colaborador (ex.: `/esquecer` no Telegram). */
@@ -163,8 +163,9 @@ export class MemoryCommunityReportsStore implements CommunityReportsStore {
       .map(cloneReport);
   }
 
-  async getReceiptHash(id: string) {
-    return this.byId.get(id)?.receiptHash ?? null;
+  async getReceiptHash(id: string, reporterHashes?: string[]) {
+    const report = this.byId.get(id);
+    return report && (!reporterHashes || reporterHashes.includes(report.reporterHash)) ? report.receiptHash : null;
   }
 
   async deleteById(id: string, receiptHash: string) {
@@ -338,10 +339,11 @@ export class PostgresCommunityReportsStore implements CommunityReportsStore {
     return rows.map(rowToReport);
   }
 
-  async getReceiptHash(id: string) {
+  async getReceiptHash(id: string, reporterHashes?: string[]) {
     const { rows } = await this.pool.query<{ receipt_hash: string }>(
-      `SELECT receipt_hash FROM community_award_reports WHERE id = $1::uuid`,
-      [id],
+      `SELECT receipt_hash FROM community_award_reports WHERE id = $1::uuid
+        AND ($2::text[] IS NULL OR reporter_hash = ANY($2::text[]))`,
+      [id, reporterHashes ?? null],
     );
     return rows[0]?.receipt_hash ?? null;
   }
@@ -642,9 +644,10 @@ export async function deleteCommunityReport(
   id: string,
   receiptToken: string,
   store: CommunityReportsStore,
+  reporterHashes?: string[],
 ): Promise<DeleteCommunityReportOutcome> {
   const candidateHash = hashReceiptToken(receiptToken);
-  const storedHash = await store.getReceiptHash(id);
+  const storedHash = await store.getReceiptHash(id, reporterHashes);
   if (storedHash === null) {
     // Mantém trabalho equivalente ao caminho autorizado para não vazar existência por tempo.
     safeEqualHex(candidateHash, candidateHash);
@@ -663,7 +666,11 @@ export async function deleteCommunityReportsForClient(
   now: Date,
   rotationMs = COMMUNITY_REPORTER_ROTATION_MS,
 ): Promise<number> {
-  if (!store.deleteByReporterHashes) return 0;
+  if (!store.deleteByReporterHashes) throw new Error("Exclusão por autor indisponível.");
+  return store.deleteByReporterHashes(communityReporterHashes(clientFingerprint, secret, now, rotationMs));
+}
+
+export function communityReporterHashes(clientFingerprint: string, secret: string, now: Date, rotationMs = COMMUNITY_REPORTER_ROTATION_MS) {
   const currentHash = computeReporterHash(clientFingerprint, secret, now, rotationMs);
   const previousHash = computeReporterHash(
     clientFingerprint,
@@ -671,8 +678,7 @@ export async function deleteCommunityReportsForClient(
     new Date(now.getTime() - rotationMs),
     rotationMs,
   );
-  const hashes = currentHash === previousHash ? [currentHash] : [currentHash, previousHash];
-  return store.deleteByReporterHashes(hashes);
+  return currentHash === previousHash ? [currentHash] : [currentHash, previousHash];
 }
 
 // ---------------------------------------------------------------------------

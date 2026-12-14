@@ -1,17 +1,24 @@
+import { TelegramState } from "./state";
+import type { CommunityReportCreateInput } from "../../../src/core/contracts/communityReports";
+import { submitCommunityReport, CommunityReportsUnavailable, deleteCommunityReportsForClient, PostgresCommunityReportsStore, resolveCommunitySecret } from "../../../src/core/awards/community";
 import { Pool, type PoolClient } from "pg";
 import { parsedAlertDraftSchema, type ParsedAlertDraft } from "../../../src/core/contracts";
 import { requireWorkerUrl, verifyWorkerRole } from "../../../src/core/db/workerRole";
 import { consentWindow, type BotStore, type ChatLink } from "./store";
 
 export class PostgresBotStore implements BotStore {
+  readonly state: TelegramState;
   private readonly api: Pool;
   private readonly lookup: Pool;
 
-  constructor(env: NodeJS.ProcessEnv) {
+  onForget?: BotStore["onForget"];
+
+  constructor(private readonly env: NodeJS.ProcessEnv) {
     const workerUrl = requireWorkerUrl(env);
     const options = { max: 2, connectionTimeoutMillis: 5000 };
     this.api = new Pool({ ...options, connectionString: env.DATABASE_URL });
     this.lookup = new Pool({ ...options, connectionString: workerUrl, statement_timeout: 5000 });
+    this.state = new TelegramState(this.lookup, env.TELEGRAM_BOT_TOKEN);
     for (const pool of [this.api, this.lookup]) {
       pool.on("error", () => console.error("Conexão PostgreSQL ociosa do bot encerrada."));
     }
@@ -53,6 +60,14 @@ export class PostgresBotStore implements BotStore {
     }, true);
   }
 
+  async cancelPairing(hash: string, now: Date) {
+    const owner = await this.pairingOwner(hash, now);
+    if (owner) await this.scoped(owner, async db => {
+      await db.query("UPDATE telegram_links SET link_token_hash = NULL, link_token_expires_at = NULL WHERE owner_id = $1 AND link_token_hash = $2",
+        [owner, hash]);
+    }, true);
+  }
+
   async pairingOwner(hash: string, now: Date) {
     await this.verifyWorkerRole();
     const { rows: [row] } = await this.lookup.query<{ ownerId: string }>(
@@ -67,13 +82,15 @@ export class PostgresBotStore implements BotStore {
           const result = await db.query("UPDATE telegram_links SET status = 'linked', telegram_chat_id = $2,"
             + " telegram_username = NULL, consent_accepted_at = $3, link_token_hash = NULL, link_token_expires_at = NULL"
             + " WHERE owner_id = $1 AND link_token_hash = $4 AND link_token_expires_at > $3"
-            + " AND (status <> 'linked' OR telegram_chat_id = $2)", [ownerId, chatId, now, hash]);
+            + " AND (telegram_chat_id IS NULL OR telegram_chat_id = $2)"
+            + " AND NOT EXISTS (SELECT 1 FROM telegram_links t WHERE t.owner_id = $1 AND t.telegram_chat_id <> $2)", [ownerId, chatId, now, hash]);
           return Boolean(result.rowCount);
         }
         // Standalone owners originate in the bot. Re-consent may reactivate a revoked link for the same chat.
         const updated = await db.query("UPDATE telegram_links SET status = 'linked', consent_accepted_at = $3"
           + " WHERE id = (SELECT id FROM telegram_links WHERE owner_id = $1 AND telegram_chat_id = $2"
-          + " ORDER BY (status = 'linked') DESC, id LIMIT 1)", [ownerId, chatId, now]);
+          + " ORDER BY (status = 'linked') DESC, id LIMIT 1)"
+          + " AND NOT EXISTS (SELECT 1 FROM telegram_links t WHERE t.owner_id = $1 AND t.telegram_chat_id <> $2)", [ownerId, chatId, now]);
         if (updated.rowCount) return true;
         const result = await db.query("INSERT INTO telegram_links (owner_id, status, telegram_chat_id, consent_accepted_at)"
           + " SELECT $1, 'linked', $2, $3 WHERE NOT EXISTS (SELECT 1 FROM telegram_links WHERE owner_id = $1)"
@@ -103,16 +120,45 @@ export class PostgresBotStore implements BotStore {
     });
   }
 
-  async unlink(ownerId: string, chat?: ChatLink) {
-    return this.scoped(ownerId, async db => {
-      if (chat) {
-        const guard = await db.query("SELECT 1 FROM telegram_links WHERE owner_id = $1 AND id = $2 AND telegram_chat_id = $3 FOR UPDATE",
-          [ownerId, chat.id, chat.chatId]);
-        if (!guard.rowCount) return false;
-      }
-      const deleted = await db.query("DELETE FROM telegram_links WHERE owner_id = $1", [ownerId]);
-      return Boolean(deleted.rowCount);
+  async saveReport(link: ChatLink, input: CommunityReportCreateInput, now: Date) {
+    return this.scoped(link.ownerId, async db => {
+      const { rowCount } = await db.query(`SELECT id FROM telegram_links
+        WHERE owner_id = $1 AND id = $2 AND telegram_chat_id = $3 AND status = 'linked' FOR UPDATE`,
+        [link.ownerId, link.id, link.chatId]);
+      if (!rowCount) throw new CommunityReportsUnavailable();
+      return submitCommunityReport(input, {
+        store: new PostgresCommunityReportsStore(db), clientFingerprint: "telegram:" + link.chatId,
+        secret: resolveCommunitySecret(this.env), now,
+      });
     }, true);
+  }
+
+  async unlink(ownerId: string, chat?: ChatLink) {
+    if (chat && (!chat.chatId || chat.ownerId !== ownerId)) return false;
+    const removed = await this.scoped(ownerId, async db => {
+      const params = [ownerId, chat?.id ?? null, chat?.chatId ?? null];
+      const scope = "owner_id = $1 AND ($2::bigint IS NULL OR (id = $2 AND telegram_chat_id = $3::bigint))";
+      const { rows } = await db.query<{ chat: string | null }>(
+        "SELECT telegram_chat_id::text AS chat FROM telegram_links WHERE " + scope + " ORDER BY id FOR UPDATE", params);
+      const reports = new PostgresCommunityReportsStore(db);
+      let communitySecret: string | null = null;
+      try {
+        communitySecret = resolveCommunitySecret(this.env);
+      } catch {
+        communitySecret = null;
+      }
+      for (const row of rows) {
+        if (!row.chat) continue;
+        if (communitySecret) {
+          await deleteCommunityReportsForClient("telegram:" + row.chat, communitySecret, reports, new Date());
+        }
+        await this.state.forget(row.chat);
+      }
+      await db.query("DELETE FROM telegram_links WHERE " + scope, params);
+      return rows;
+    }, true);
+    for (const row of removed) if (row.chat) this.onForget?.(row.chat);
+    return removed.length > 0;
   }
 
   async saveDraft(link: ChatLink, draft: ParsedAlertDraft, now: Date) {

@@ -118,7 +118,8 @@ it("keeps live snapshots valid for the collection cycle", async () => {
   await new MonitoringWorker(repo, { cash, award: mock.award }, { now, horizonDays: 9, datesPerRun: 2, dateStepDays: 2 }).runOnce();
   const rows = (await repo.routeSnapshots(route.id)).filter(row => row.fare.kind === "cash");
   expect(rows).toHaveLength(2);
-  expect(rows.every(row => row.expiresAt === "2026-11-25T03:00:00.000Z")).toBe(true);
+  // Nove dias, duas datas por execução. O passo alterna as colunas sem pular dias.
+  expect(rows.every(row => row.expiresAt === "2026-11-25T05:00:00.000Z")).toBe(true);
 });
 
 it("skips unconfigured award provider cleanly without PROVIDER_ERROR and defers nextAwardRefreshAt by 24h", async () => {
@@ -508,4 +509,21 @@ it("keeps the cheapest fare when a monthly batch repeats the same offer at two p
   const cash = (await repo.routeSnapshots(route.id)).filter(snapshot => snapshot.fare.kind === "cash");
   expect(cash).toHaveLength(1);
   expect(cash[0].fare.kind === "cash" && cash[0].fare.price.amount).toBe(400);
+});
+
+it("cobre todas as datas da janela mesmo com passo de sete dias", async () => {
+  const repo = new MemoryMonitoringRepository();
+  let current = new Date("2027-01-01T12:00:00Z");
+  const now = () => current;
+  const mock = new MockFlightProvider({}, now);
+  const days = new Set<string>();
+  const fetchFares = mock.award.fetchFares.bind(mock.award);
+  mock.award.fetchFares = query => { days.add(query.departDate); return fetchFares(query); };
+  await repo.ensureRoutes([{ origin: "GRU", destination: "LIS", cabin: "economy" }], now());
+  const worker = new MonitoringWorker(repo, mock, { now, horizonDays: 14, datesPerRun: 4, dateStepDays: 7 });
+  for (let i = 0; i < 4; i++) {
+    await worker.runOnce();
+    current = new Date(+current + 3600_000);
+  }
+  expect(days.size).toBe(14);
 });
