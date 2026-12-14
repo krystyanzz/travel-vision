@@ -3,21 +3,9 @@
    Search-first professionalism (Economilha) + Aero-Tech / Linear / Raycast
    - 3 clear surface tiers (--pd-bg / --pd-surface / --pd-elevated)
    - Strict 4px / 8px spacing scale & single unified 1280px container
-   - Tabular financial numerals & surgical Border Beam (single focal point)
+   - Tabular financial numerals
    - Zero backend impact · Light & Dark parity · Native Mobile (390x844)
    ========================================================================== */
-
-@property --pd-beam-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes pd-beam-spin {
-  to {
-    --pd-beam-angle: 360deg;
-  }
-}
 
 /* ---------- 1. Unified Tokens (3 Surface Tiers + 4px/8px Scale) ---------- */
 :root {
@@ -44,7 +32,7 @@
   --pd-border-strong: rgba(255, 255, 255, 0.15);
   --pd-text: #f4f4f5;
   --pd-muted: #a1a1aa;
-  --pd-subtle: #71717a;
+  --pd-subtle: #94949e;
 
   /* Brand Accent (Aviation Sky) + Semantic Savings Accent (Emerald) */
   --pd-accent: #38bdf8;
@@ -110,7 +98,7 @@
   --pd-border-strong: rgba(9, 9, 11, 0.16);
   --pd-text: #09090b;
   --pd-muted: #52525b;
-  --pd-subtle: #71717a;
+  --pd-subtle: #62626b;
 
   /* WCAG AA >= 5.4:1 on white and elevated light surfaces */
   --pd-accent: #0369a1;
@@ -422,65 +410,11 @@ select.input:focus-visible {
   gap: var(--pd-s-2) var(--pd-s-6);
 }
 
-/* ---------- 4. Surgical Border Beam (Single Focal Point Only) ---------- */
-.pd-beam {
-  position: relative;
-  isolation: isolate;
-}
-
-@media (min-width: 769px) {
-  .pd-beam::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: conic-gradient(
-      from var(--pd-beam-angle),
-      transparent 0deg,
-      transparent 245deg,
-      rgba(56, 189, 248, 0.65) 295deg,
-      rgba(52, 211, 153, 0.55) 330deg,
-      transparent 360deg
-    );
-    -webkit-mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    pointer-events: none;
-    z-index: 2;
-    animation: pd-beam-spin 9s linear infinite;
-  }
-
-  :root[data-theme="light"] .pd-beam::before {
-    background: conic-gradient(
-      from var(--pd-beam-angle),
-      transparent 0deg,
-      transparent 250deg,
-      rgba(2, 132, 199, 0.55) 300deg,
-      rgba(5, 150, 105, 0.45) 335deg,
-      transparent 360deg
-    );
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pd-beam::before {
-    animation: none;
-    background: linear-gradient(135deg, var(--pd-accent-border), transparent 55%, var(--pd-savings-border));
-  }
-}
-
 /* ---------- 5. NEW HOME HERO (Desktop >= 769px — Search-First Precision Dark) ---------- */
 .pd-hero {
   position: relative;
   overflow: visible;
-  padding: var(--pd-s-8) 0 var(--pd-s-6);
-  border-bottom: 1px solid var(--pd-border);
+  padding: var(--pd-s-8) 0 var(--pd-s-3);
   background: var(--pd-bg);
 }
 
@@ -497,7 +431,7 @@ select.input:focus-visible {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.3;
+  opacity: 0.18;
   -webkit-mask-image: radial-gradient(ellipse 84% 78% at 50% 42%, #000 32%, transparent 96%);
   mask-image: radial-gradient(ellipse 84% 78% at 50% 42%, #000 32%, transparent 96%);
 }
@@ -510,22 +444,6 @@ select.input:focus-visible {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-.pd-hero-radial {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(640px 280px at 50% -40px, rgba(56, 189, 248, 0.11), transparent 72%),
-    radial-gradient(480px 240px at 82% 20%, rgba(16, 185, 129, 0.06), transparent 72%);
-}
-
-:root[data-theme="light"] .pd-hero-radial {
-  background:
-    radial-gradient(640px 280px at 50% -40px, rgba(2, 132, 199, 0.08), transparent 72%),
-    radial-gradient(480px 240px at 82% 20%, rgba(5, 150, 105, 0.05), transparent 72%);
 }
 
 .pd-hero-inner {
@@ -541,28 +459,6 @@ select.input:focus-visible {
   max-width: 780px;
 }
 
-.pd-hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pd-s-2);
-  width: fit-content;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--pd-surface);
-  border: 1px solid var(--pd-border);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--pd-muted);
-}
-
-.pd-hero-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--pd-savings);
-  box-shadow: 0 0 0 3px var(--pd-savings-bg);
-}
-
 .pd-hero-title {
   margin: 0;
   font-family: var(--font-display);
@@ -571,10 +467,6 @@ select.input:focus-visible {
   line-height: 1.08;
   letter-spacing: -0.035em;
   color: var(--pd-text);
-}
-
-.pd-hero-title .accent-text {
-  color: var(--pd-accent);
 }
 
 .pd-hero-lead {
@@ -591,15 +483,7 @@ select.input:focus-visible {
   border: 1px solid var(--pd-border-strong);
   border-radius: var(--pd-radius-xl);
   padding: 28px 32px;
-  box-shadow:
-    0 20px 50px -28px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-:root[data-theme="light"] .pd-hero-search-shell {
-  box-shadow:
-    0 18px 40px -24px rgba(9, 9, 11, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 6%);
 }
 
 /* Override legacy home-search-switcher inside the new shell */
@@ -816,54 +700,6 @@ a.chip.is-on {
 }
 
 /* Compact precision trust & shortcuts bar below the search shell */
-.pd-hero-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--pd-s-4);
-  padding-top: var(--pd-s-2);
-}
-
-.pd-hero-stat {
-  display: flex;
-  align-items: center;
-  gap: var(--pd-s-3);
-  padding: var(--pd-s-3) var(--pd-s-4);
-  background: var(--pd-surface);
-  border: 1px solid var(--pd-border);
-  border-radius: var(--pd-radius-md);
-}
-
-.pd-hero-stat-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  border-radius: var(--pd-radius-sm);
-  background: var(--pd-accent-tint);
-  color: var(--pd-accent);
-}
-
-.pd-hero-stat-icon.is-savings {
-  background: var(--pd-savings-bg);
-  color: var(--pd-savings);
-}
-
-.pd-hero-stat strong {
-  display: block;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--pd-text);
-  line-height: 1.3;
-}
-
-.pd-hero-stat > div > span {
-  display: block;
-  font-size: 0.8125rem;
-  color: var(--pd-muted);
-  line-height: 1.35;
-}
-
 /* ---------- 6. Below-the-Fold Home Sections (Desktop >= 769px) ---------- */
 @media (min-width: 769px) {
   .d-home-page .section {
@@ -871,7 +707,7 @@ a.chip.is-on {
   }
 
   .d-home-page .today-deals {
-    padding-top: var(--pd-s-10);
+    padding-top: var(--pd-s-6);
     padding-bottom: var(--pd-s-10);
     border-bottom: 1px solid var(--pd-border);
   }
@@ -999,8 +835,7 @@ a.chip.is-on {
 
 /* ---------- 7. Native Mobile Polish (<= 768px) ---------- */
 @media (max-width: 768px) {
-  .pd-hero-paths,
-  .pd-hero-meta {
+  .pd-hero-paths {
     display: none;
   }
 
@@ -1068,10 +903,6 @@ a.chip.is-on {
     padding-bottom: var(--pd-s-6);
   }
 
-  .m-df-hero-aura {
-    background: radial-gradient(360px 200px at 50% 0%, rgba(56, 189, 248, 0.12), transparent 72%);
-  }
-
   .m-df-origin-row {
     justify-content: flex-start;
     align-items: center;
@@ -1079,8 +910,7 @@ a.chip.is-on {
     margin-bottom: var(--pd-s-4);
   }
 
-  .m-df-origin-pill,
-  .m-df-kicker-tag {
+  .m-df-origin-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1423,4 +1253,37 @@ a.chip.is-on {
     min-height: 44px;
     flex-shrink: 0;
   }
+}
+
+/* Área interativa mínima para ações e controles de formulário. */
+:root { --tv-target: 36px; }
+@media (max-width: 768px) {
+  :root { --tv-target: 44px; }
+}
+:is(.page, .pd-hero, .d-home-page, .site-header, .mobile-sheet, .tv-explore-shell)
+  :is(.btn, .chip, .trip-type button, .home-search-tab, .ui-select-trigger, .swap-btn, .trip-price-details summary, .xp-controls button,
+       .flex-seg-btn, .flex-custom-toggle, .month-query, .month-bar) {
+  min-height: var(--tv-target);
+}
+.search-page .trip-price-details summary {
+  display: flex;
+  align-items: center;
+}
+
+.search-page .search-form-v3 :is(.ui-select-trigger, .search-submit) { min-height: 52px; }
+.search-page .trip-card .result-top .badge { font-size: .8125rem; }
+.search-page .results-head .modality {
+  border: 0;
+  background: none;
+  padding: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.search-page .results-head .modality-status { font-size: .8125rem; }
+
+.date-field .date-steps button,
+.date-pop .date-nav {
+  min-width: var(--tv-target);
+  min-height: var(--tv-target);
 }

@@ -6,7 +6,12 @@ import type { FlightQuery } from "./flights";
 const IATA = /^[A-Z]{3}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CABINS: (Cabin | "any")[] = ["any", "economy", "premium_economy", "business", "first"];
-const MAX_HORIZON_DAYS = 370;
+export const SALES_HORIZON_DAYS = 330;
+export const SALES_WINDOW_MESSAGE = `Escolha uma data entre hoje e os próximos ${SALES_HORIZON_DAYS} dias. Após esse prazo, a venda pode ainda não ter começado.`;
+
+export function salesEnd(today = new Date()): string {
+  return new Date(today.getTime() + SALES_HORIZON_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
 
 /** Verifica se `AAAA-MM-DD` é uma data civil real no calendário gregoriano (rejeita 2027-02-30, etc.). */
 export function isValidCivilDate(value: string): boolean {
@@ -16,15 +21,12 @@ export function isValidCivilDate(value: string): boolean {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-/** Verifica se a data civil existe e está dentro do horizonte comprável (hoje até +370 dias). */
+/** Verifica se a data civil existe e está dentro do horizonte comprável (janela de venda). */
 export function isBookableCivilDate(value: string, today: Date = new Date()): boolean {
   if (!isValidCivilDate(value)) return false;
   const todayIso = today.toISOString().slice(0, 10);
   if (value < todayIso) return false;
-  const maxDate = new Date(Date.parse(`${todayIso}T12:00:00Z`) + MAX_HORIZON_DAYS * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  return value <= maxDate;
+  return value <= salesEnd(today);
 }
 
 export function parseFlightQuery(
@@ -38,13 +40,14 @@ export function parseFlightQuery(
   const departDate = (p.get("ida") ?? "").trim();
   if (!isValidCivilDate(departDate)) return { ok: false, error: "Data de ida inválida." };
   if (!isBookableCivilDate(departDate, today)) {
-    return { ok: false, error: "Escolha uma data de ida entre hoje e os próximos 12 meses." };
+    return { ok: false, error: SALES_WINDOW_MESSAGE };
   }
   const returnDate = (p.get("volta") ?? "").trim() || null;
   if (returnDate) {
-    if (!isValidCivilDate(returnDate) || !isBookableCivilDate(returnDate, today)) {
+    if (!isValidCivilDate(returnDate)) {
       return { ok: false, error: "Data de volta inválida." };
     }
+    if (!isBookableCivilDate(returnDate, today)) return { ok: false, error: SALES_WINDOW_MESSAGE };
     if (returnDate < departDate) return { ok: false, error: "A volta deve ser depois da ida." };
   }
   const cabin = (p.get("cabine") ?? "any") as Cabin | "any";

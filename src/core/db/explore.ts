@@ -1,7 +1,8 @@
+import { salesEnd } from "../search/query";
 import type { ExploreQuery, ExploreResponse, FareKind, FxRates, ProviderCapabilities, ProviderStatus } from "../contracts";
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
 import { priceHistory } from "../scheduler/history";
-import { resolveBrazilianPartnerAction } from "../search/brazilBookingLinks";
+import { bookingActionForDisplay } from "../search/brazilBookingLinks";
 import { afterCursor, compareRank, matchesScore, type HistorySample, type MonitoringRepository,
   type RouteState, type SnapshotQuery, type SnapshotRecord } from "./repository";
 
@@ -73,7 +74,7 @@ function formatOffer(record: SnapshotRecord, samples: HistorySample[]) {
   const id = Number(record.id);
   const deepLink =
     fare.kind === "cash"
-      ? resolveBrazilianPartnerAction({
+      ? bookingActionForDisplay({
           rawUrl: fare.deepLink,
           origin: fare.origin,
           destination: fare.destination,
@@ -100,7 +101,7 @@ export async function exploreCached(repo: MonitoringRepository, synthetic: boole
   const today = now.toISOString().slice(0, 10);
   // Sem departFrom explícito, evita exibir voos de hoje que podem já ter fechado check-in ou falhar na confirmação da Busca.
   const minBookableDate = query.departFrom ? today : new Date(now.getTime() + DAY_MS).toISOString().slice(0, 10);
-  const request = { ...query, synthetic, today: minBookableDate };
+  const request = { ...query, departTo: query.departTo ?? salesEnd(now), synthetic, today: minBookableDate };
   const fx = await repo.latestFx(now, synthetic);
   const [page, routes] = await Promise.all([
     query.userCpmCostBrl === undefined ? repo.listSnapshots(request) : rescoredPage(repo, request, fx, now),

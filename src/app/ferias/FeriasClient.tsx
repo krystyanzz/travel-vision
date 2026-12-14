@@ -1,5 +1,6 @@
 "use client";
 
+import { SALES_HORIZON_DAYS } from "@/core/search/query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -509,6 +510,10 @@ export function FeriasClient() {
         />
       )}
 
+      {data?.days.some(day => day.status === "ainda_nao_a_venda") && (
+        <p role="status">Parte do período está fora da janela de venda. Consideramos apenas viagens com ida e volta nos próximos {SALES_HORIZON_DAYS} dias.</p>
+      )}
+      {data?.coverageWarning && <p role="status">{data.coverageWarning}</p>}
       {data && (
         isInitialFlexLoading(data.windows.length > 0, collecting?.state ?? "idle") ? (
           <div className="flex-results">
@@ -553,9 +558,9 @@ export function FeriasClient() {
           </section>
 
           {data.windows.length > 0 && (
-            <section className="card" aria-label="As 5 melhores janelas">
+            <section className="card" aria-label={data.windows.length === 1 ? "A melhor janela encontrada" : "Melhores janelas encontradas"}>
               <div className="flex-section-head">
-                <h2>As {data.windows.length} melhores janelas do período</h2>
+                <h2>{data.windows.length === 1 ? "A melhor janela encontrada" : `As ${data.windows.length} melhores janelas encontradas`}</h2>
               </div>
               <ol className="flex-top">
                 {data.windows.map((w, i) => (
@@ -729,7 +734,7 @@ function BestWindow({
             <path d="M18 10.6 11.4 12l-2.1 5.2-1.6.3 1-5.1-4.1.7-1.4 1.9-1.1.2.6-3.1-.6-3.1 1.1.2 1.4 1.9 4.1.7-1-5.1 1.6.3 2.1 5.2 6.6 1.4c.7.2.7 1.2 0 1.4Z" />
           </svg>
           <span className="flex-best-iata">{data.query.destination}</span>
-          <span className="flex-best-tag">Melhor janela</span>
+          <span className="flex-best-tag">Menor preço encontrado entre os dias consultados</span>
         </div>
         <h2>
           {shortLabel(best.departDate)} → {shortLabel(best.returnDate)} <span className="muted">· {best.days} dias</span>
@@ -744,6 +749,7 @@ function BestWindow({
       </div>
       <div className="flex-best-price">
         <span className="price">{brl(best.totalBrl)}</span>
+        <span className="muted">Cobertura de {Math.round(data.coverage * 100)}% dos dias do período</span>
         <span className="muted">ida e volta, por adulto</span>
         <Link className="btn btn-primary" href={`/busca?de=${data.query.origin}&para=${data.query.destination}&ida=${best.departDate}&volta=${best.returnDate}`}>
           Ver voos e preço de agora
@@ -803,8 +809,8 @@ function MonthChart(p: { months: FlexMonth[]; selected: string | null; onSelect:
                   {cheapest && <span className="month-bar-label">{brl(price)}</span>}
                 </button>
               ) : m.status === "ainda_nao_a_venda" ? (
-                <span className="month-empty is-not-on-sale" title="As companhias ainda não abriram as vendas para este mês">
-                  ainda não à venda
+                <span className="month-empty is-not-on-sale" title="A viagem completa fica fora da janela de venda consultada">
+                  fora da janela
                 </span>
               ) : (
                 <span className="month-empty">
@@ -876,7 +882,9 @@ function Heatmap({
                     aria-label={`Sair ${shortLabel(d.date)}, volta ${shortLabel(d.best.returnDate)}, ${brl(d.best.totalBrl)}`}
                     title={`Sai ${shortLabel(d.date)} → volta ${shortLabel(d.best.returnDate)} (${d.best.days} dias): ${brl(d.best.totalBrl)}`}
                     onClick={() => onSelectDay(d.date)}
-                  />
+                  >
+                    {Number(d.date.slice(-2))}
+                  </button>
                 ) : (
                   <span
                     key={d.date}

@@ -1,3 +1,4 @@
+import { SALES_HORIZON_DAYS } from "@/core/search/query";
 import type { Cabin, ParsedAlertDraft } from "@/core/contracts";
 import type { AssistantReply } from "@/core/assistant/reply";
 
@@ -97,7 +98,7 @@ export function buildAssistantAlertDraft(reply: AssistantReply, now = new Date()
   if (!origin || !destination || origin === destination) return null;
 
   const today = now.toISOString().slice(0, 10);
-  const maxDate = addDays(today, 330);
+  const maxDate = addDays(today, SALES_HORIZON_DAYS);
 
   let departFrom = today;
   let departTo = addDays(today, 90);
@@ -205,7 +206,7 @@ export function buildFlexAlertDraft(input: FlexAlertInput, now = new Date()): As
   if (!/^\d{4}-\d{2}$/.test(input.fromMonth) || !/^\d{4}-\d{2}$/.test(input.toMonth)) return null;
 
   const today = now.toISOString().slice(0, 10);
-  const maxDate = addDays(today, 330);
+  const maxDate = addDays(today, SALES_HORIZON_DAYS);
   const start = `${input.fromMonth}-01`;
   const end = monthEnd(input.toMonth >= input.fromMonth ? input.toMonth : input.fromMonth);
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fetchExplore } from "@/lib/exploreApi";
 import { useMedia } from "./ui/Sheet";
+import { homeBreakEven } from "./homeFare";
 import { useSavedMilheiro } from "./userMilheiro";
 import { defaultMonitorOrigin, readRememberedOrigin, type MetroOrigins } from "./exploreState";
 import { localCivilDate } from "./format";
@@ -47,7 +48,7 @@ async function fetchSilentGeoOrigin(signal: AbortSignal): Promise<GeoOriginPaylo
 
 /**
  * Origem lembrada pela busca (mesma chave de useHomeAirport), só lida no navegador, dentro de efeito.
- * Código de cidade (SAO, RIO, BHZ) vira o aeroporto principal: /api/explore só aceita aeroporto.
+ * Código de cidade (SAO, RIO, BHZ) vira o aeroporto principal para definir a origem inicial.
  */
 function rememberedOrigin(metros: MetroOrigins): string | null {
   return defaultMonitorOrigin({ urlOrigins: null, remembered: readRememberedOrigin(), metros })?.airport ?? null;
@@ -56,7 +57,6 @@ function rememberedOrigin(metros: MetroOrigins): string | null {
 export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
   const isDesktop = useMedia("(min-width: 769px)");
   const { savedMilheiro } = useSavedMilheiro();
-  const cpmRef = savedMilheiro ?? 25;
   const [state, setState] = useState<State>({ status: "loading", origin: null, originCity: null });
   const [attempt, setAttempt] = useState(0);
 
@@ -210,44 +210,44 @@ export function TodayDeals({ metroOrigins }: { metroOrigins: MetroOrigins }) {
           {state.status === "ready" && state.cards.length > 0 && (
             <>
               <ul className="today-deals-grid">
-                {state.cards.map(card => (
-                  <li key={card.destination}>
-                    <Link href={card.href} className="today-deals-card">
-                      <span className="m-bp-top" aria-hidden="true">
-                        <span className="m-bp-route mono" translate="no">
-                          <strong>{card.origin}</strong>
-                          <span className="m-bp-line">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                              <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" />
-                            </svg>
+                {state.cards.map((card) => {
+                  const estimate = homeBreakEven(card.cashBrl, card.origin, card.destination, Boolean(card.returnDate), savedMilheiro);
+                  return (
+                    <li key={card.destination}>
+                      <Link href={card.href} className="today-deals-card">
+                        <span className="m-bp-top" aria-hidden="true">
+                          <span className="m-bp-route mono" translate="no">
+                            <strong>{card.origin}</strong>
+                            <span className="m-bp-line">
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5Z" />
+                              </svg>
+                            </span>
+                            <strong>{card.destination}</strong>
                           </span>
-                          <strong>{card.destination}</strong>
+                          <span className="m-bp-trip">{card.tripLabel}</span>
                         </span>
-                        <span className="m-bp-trip">{card.tripLabel}</span>
-                      </span>
-                      <span className="today-deals-place">
-                        <strong>{card.city}</strong>
-                        {card.country && <small className="muted">{card.country}</small>}
-                      </span>
-                      <span className="today-deals-route muted">
-                        {card.routeLabel} · {card.cabinLabel} · {card.tripLabel}
-                      </span>
-                      <span className="today-deals-price">{card.priceLabel}</span>
-                      <span className="today-deals-date">
-                        <span className="visually-hidden">Data: </span>
-                        {card.dateLabel}
-                      </span>
-                      {card.milesLabel ? (
-                        <span className="today-deals-miles">{card.milesLabel}</span>
-                      ) : (
-                        <span className="today-deals-miles">
-                          Equilíbrio: até {Math.max(1, Math.round(card.cashBrl / cpmRef))}k milhas
+                        <span className="today-deals-place">
+                          <strong>{card.city}</strong>
+                          {card.country && <small className="muted">{card.country}</small>}
                         </span>
-                      )}
-                      {card.upgradeLabel && <span className="today-deals-upgrade">{card.upgradeLabel}</span>}
-                    </Link>
-                  </li>
-                ))}
+                        <span className="today-deals-route muted">
+                          {card.routeLabel} · {card.cabinLabel} · {card.tripLabel}
+                        </span>
+                        <span className="today-deals-price">{card.priceLabel}</span>
+                        <span className="today-deals-date">
+                          <span className="visually-hidden">Data: </span>
+                          {card.dateLabel}
+                        </span>
+                        {estimate && (
+                          <span className="today-deals-miles" title={estimate.basis}>Equilíbrio estimado: {estimate.label}</span>
+                        )}
+                        {card.milesLabel && <span className="today-deals-upgrade">{card.milesLabel}</span>}
+                        {card.upgradeLabel && <span className="today-deals-upgrade">{card.upgradeLabel}</span>}
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
               {synthetic && (
                 <p className="today-deals-note muted">Preços de demonstração: ainda não são tarifas reais.</p>

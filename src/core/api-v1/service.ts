@@ -66,6 +66,20 @@ export interface ServiceOptions {
   now?: Date;
   trackDemand?: boolean;
   capabilities?: ProviderCapabilities;
+  appBaseUrl?: string;
+}
+
+const DEFAULT_PUBLIC_BASE_URL = "https://travel-vision.vercel.app";
+
+function absolutizeDeepLink(link: string | undefined, appBaseUrl?: string): string | undefined {
+  if (!link || !link.startsWith("/")) return link;
+  const rawBase = appBaseUrl?.trim() || process.env.APP_BASE_URL?.trim() || DEFAULT_PUBLIC_BASE_URL;
+  try {
+    const resolved = new URL(link, rawBase);
+    return resolved.protocol === "https:" || resolved.protocol === "http:" ? resolved.href : link;
+  } catch {
+    return new URL(link, DEFAULT_PUBLIC_BASE_URL).href;
+  }
 }
 
 export async function queryAvailability(
@@ -92,6 +106,7 @@ export async function queryAvailability(
 
   const items: V1AvailabilityOffer[] = response.items.map((item) => ({
     ...item,
+    deepLink: absolutizeDeepLink(item.deepLink, options.appBaseUrl),
     transferOptions:
       item.kind === "award" ? transferOptionsForProgram(item.program, item.pricing.miles ?? null) : [],
   }));

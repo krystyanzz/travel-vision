@@ -1,3 +1,4 @@
+import { SALES_HORIZON_DAYS } from "@/core/search/query";
 import type { Cabin, ExploreQuery, NormalizedAwardFare, NormalizedCashFare, NormalizedFare, ProviderFetchResult,
   ProviderQuery, ProviderStatus } from "../contracts";
 import { DAY_MS, DealScoringEngine } from "../cpm/engine";
@@ -115,7 +116,7 @@ export class LiveSearchCoordinator {
   }
 
   private premiumDates(today: string, options: LiveSearchOptions): string[] {
-    const horizon = addDays(today, 330);
+    const horizon = addDays(today, SALES_HORIZON_DAYS);
     if (options.departFrom) {
       const start = options.departFrom < today ? today : options.departFrom;
       const end = options.departTo ?? addDays(start, 30);

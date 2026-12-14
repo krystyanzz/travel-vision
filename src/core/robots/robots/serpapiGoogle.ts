@@ -232,6 +232,10 @@ export const serpapiGoogleRobot: Robot = {
 
 const BOOKING_CACHE_TTL = 6 * 3_600_000;
 
+export type BookingResolution =
+  | { status: "OK"; options: SerpBookingOption[] }
+  | { status: "NO_RESULTS" | "UNAVAILABLE" | "QUOTA" | "PROVIDER_ERROR" };
+
 /**
  * Resolve as opções diretas de compra (`booking_options`) para um `booking_token`
  * retornado pela SerpAPI, com cache em disco de 6 h e respeito ao teto diário.
@@ -242,20 +246,24 @@ export async function resolveSerpBookingOptions(input: {
   destination: string;
   departDate: string;
   returnDate?: string | null;
-}): Promise<SerpBookingOption[]> {
+}): Promise<BookingResolution> {
   const key = process.env.SERPAPI_API_KEY;
-  if (!key || !input.bookingToken) return [];
+  if (!key || !input.bookingToken) return { status: "UNAVAILABLE" };
 
   const hash = createHash("sha256").update(input.bookingToken).digest("hex").slice(0, 20);
   const file = path.join(cacheDir(), `booking-${hash}.json`);
   try {
     const hit = JSON.parse(await readFile(file, "utf8")) as { at: number; options: SerpBookingOption[] };
     if (Date.now() - hit.at < BOOKING_CACHE_TTL && Array.isArray(hit.options)) {
-      return hit.options;
+      return { status: "OK", options: hit.options };
     }
   } catch {}
 
-  if (!(await reserve())) return [];
+  try {
+    if (!(await reserve())) return { status: "QUOTA" };
+  } catch {
+    return { status: "PROVIDER_ERROR" };
+  }
 
   const qs = new URLSearchParams({
     engine: "google_flights",
@@ -272,19 +280,27 @@ export async function resolveSerpBookingOptions(input: {
   if (input.returnDate) qs.set("return_date", input.returnDate);
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12_000);
-    const res = await fetch(`${API}?${qs}`, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return [];
-    const json = (await res.json().catch(() => ({}))) as SerpResponse;
-    const options = Array.isArray(json.booking_options) ? json.booking_options : [];
-    if (options.length) {
+    const res = await fetch(`${API}?${qs}`, { signal: AbortSignal.timeout(12_000) });
+    if (res.status === 429) return { status: "QUOTA" };
+    if (!res.ok) return { status: "PROVIDER_ERROR" };
+    const json = (await res.json()) as SerpResponse;
+    if (json.error) {
+      if (/no results/i.test(json.error) || /hasn't returned any results/i.test(json.error)) {
+        return { status: "NO_RESULTS" };
+      }
+      return { status: "PROVIDER_ERROR" };
+    }
+    if (!Array.isArray(json.booking_options)) return { status: "PROVIDER_ERROR" };
+    const options = json.booking_options;
+    if (!options.length) return { status: "NO_RESULTS" };
+    try {
       await mkdir(cacheDir(), { recursive: true });
       await writeFile(file, JSON.stringify({ at: Date.now(), options }));
+    } catch {
+      // A cache write failure must not discard a usable checkout.
     }
-    return options;
+    return { status: "OK", options };
   } catch {
-    return [];
+    return { status: "PROVIDER_ERROR" };
   }
 }

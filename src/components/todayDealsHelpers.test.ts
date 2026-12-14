@@ -107,7 +107,7 @@ describe("pickTodayDeals", () => {
       routeLabel: "GRU → LIS",
       cabinLabel: "Econômica",
       tripLabel: "só ida",
-      href: "/explorar?origins=GRU&destinations=LIS",
+      href: "/busca?de=GRU&para=LIS&ida=2027-03-10&cabine=economy",
       isSynthetic: false,
     });
     expect(card.priceLabel.replace(/\s/g, " ")).toBe("R$ 3.150");
@@ -119,6 +119,7 @@ describe("pickTodayDeals", () => {
     );
     expect(sameYear.dateLabel).toBe("05 de dez – 12 de dez");
     expect(sameYear.tripLabel).toBe("ida e volta");
+    expect(sameYear.href).toContain("volta=" + sameYear.returnDate);
   });
 
   it("labels the miles reference as a typical range, like the Explorar card", () => {

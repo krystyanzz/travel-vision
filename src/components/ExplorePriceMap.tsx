@@ -21,6 +21,9 @@ export function ExplorePriceMap({ groups, active, onSelect, onOpen }: {
   onOpen: (group: DestinationGroup) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const [reserved, setReserved] = useState({ top: 72, bottom: 0 });
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [size, setSize] = useState({ width: 700, height: 560 });
   const [view, setView] = useState(initialView);
@@ -55,6 +58,17 @@ export function ExplorePriceMap({ groups, active, onSelect, onOpen }: {
     })) };
   }, [groups, size]);
   const selected = groups.find(g => g.destination === picked);
+  useEffect(() => {
+    const measure = () => setReserved({
+      top: (controls.current?.offsetHeight ?? 52) + 20,
+      bottom: preview.current ? preview.current.offsetHeight + 24 : 0,
+    });
+    const observer = new ResizeObserver(measure);
+    if (controls.current) observer.observe(controls.current);
+    if (preview.current) observer.observe(preview.current);
+    measure();
+    return () => observer.disconnect();
+  }, [selected]);
   const sortedRoutes = [...chart.routes].sort((a, b) => Number(b.g.destination === active) - Number(a.g.destination === active));
   const { width, height } = size;
   const offsetX = width / 2 * (1 - view.zoom) + view.x;
@@ -81,8 +95,11 @@ export function ExplorePriceMap({ groups, active, onSelect, onOpen }: {
     if (anchorX < -20 || anchorX > width + 20 || anchorY < -20 || anchorY > height + 20) return [];
     for (const [dx, dy] of CANDIDATE_OFFSETS) {
       const cx = Math.max(72, Math.min(width - 72, anchorX + dx));
-      const cy = Math.max(26, Math.min(height - 26, anchorY + dy));
-      if (occupied.every((p) => Math.abs(p.x - cx) > 136 || Math.abs(p.y - cy) > 46)) {
+      const top = reserved.top + 24;
+      const bottom = height - reserved.bottom - 24;
+      if (bottom < top) continue;
+      const cy = Math.max(top, Math.min(bottom, anchorY + dy));
+      if (occupied.every((p) => Math.abs(p.x - cx) > 142 || Math.abs(p.y - cy) > 46)) {
         occupied.push({ x: cx, y: cy });
         return [{ g, anchorX, anchorY, left: cx, top: cy, nudged: Math.hypot(cx - anchorX, cy - anchorY) > 22 }];
       }
@@ -130,10 +147,10 @@ export function ExplorePriceMap({ groups, active, onSelect, onOpen }: {
         {g.destination} · {g.bestAward ? (g.bestAward.pricing.miles! / 1000).toLocaleString("pt-BR")+"k mi" : formatBrl(g.bestCash?.pricing.cashBrl,true)}
       </button>
     ))}
-    <div className="xp-controls"><button aria-label="Aproximar" onClick={() => zoom(1.35)}>+</button>
+    <div ref={controls} className="xp-controls"><button aria-label="Aproximar" onClick={() => zoom(1.35)}>+</button>
       <button aria-label="Afastar" onClick={() => zoom(1/1.35)}>−</button>
       <button onClick={() => setView(initialView)}>Centralizar</button></div>
-    {selected && <div className="xp-preview"><strong>{selected.city}</strong><span>{selected.origin} → {selected.destination}</span>
+    {selected && <div ref={preview} className="xp-preview"><strong>{selected.city}</strong><span>{selected.origin} → {selected.destination}</span>
       <button onClick={() => onOpen(selected)}>Ver detalhes →</button></div>}
   </div>;
 }

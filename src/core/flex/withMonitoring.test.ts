@@ -152,3 +152,12 @@ describe("Monitoring Neon overlay for /ferias and /calendario (Sprint B2)", () =
     expect(prices["2027-01-20"]).toBe(499);
   });
 });
+
+it("avisa quando as férias usam apenas o cache local por indisponibilidade do monitor", async () => {
+  const repo = new MemoryMonitoringRepository();
+  repo.dailyLowestCash = async () => { throw new Error("monitor indisponível"); };
+  const result = await flexSearchWithMonitoring(openStore(":memory:"), {
+    origin: "GRU", destination: "EZE", fromMonth: "2027-02", toMonth: "2027-02", minDays: 4, maxDays: 7,
+  }, { repo, today: "2026-12-01" });
+  expect(result.coverageWarning).toContain("Cobertura parcial");
+});

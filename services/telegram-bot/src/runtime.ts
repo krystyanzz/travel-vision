@@ -27,8 +27,23 @@ async function initialize() {
       .catch(() => console.error("Falha ao consultar retentativas do Telegram.")), 30_000);
     retries.unref();
   }
+  const publicBase = httpsUrl(explorePage(env)) ?? "https://travel-vision.vercel.app/explorar";
+  const resolveBotDeepLink = (link?: string) => {
+    if (!link || !link.startsWith("/")) return link;
+    try {
+      return new URL(link, publicBase).href;
+    } catch {
+      return link;
+    }
+  };
   const handle = client && token ? createBot({ client, repo, store, secret: env.TELEGRAM_CALLBACK_SECRET?.trim() || createHmac("sha256", token).update("travel-vision:telegram-callback").digest("hex"), wake, appBase: explorePage(env), capabilities,
-    explore: origin => exploreCached(repo, synthetic, { origins: [origin], mode: "both", limit: 5 }, new Date(), false, capabilities),
+    explore: async origin => {
+      const res = await exploreCached(repo, synthetic, { origins: [origin], mode: "both", limit: 5 }, new Date(), false, capabilities);
+      return {
+        ...res,
+        items: res.items.map(item => ({ ...item, deepLink: resolveBotDeepLink(item.deepLink) })),
+      };
+    },
   }) : null;
   return { client, handle, store, async close() {
     clearInterval(retries);

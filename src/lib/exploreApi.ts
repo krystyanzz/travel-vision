@@ -3,6 +3,8 @@ import type { AlertRuleDTO, Cabin, ExploreResponse, ParsedAlertDraft, Verdict } 
 export interface ExploreFilters {
   origins: string[];
   destinations: string[];
+  departFrom?: string;
+  departTo?: string;
   cabin: Cabin | "";
   mode: "both" | "award" | "cash";
   programs: string[];
@@ -25,6 +27,8 @@ export type ExploreFetchOutcome =
 
 export function buildExploreSearchParams(filters: ExploreFilters): URLSearchParams {
   const params = new URLSearchParams();
+  if (filters.departFrom) params.set("departFrom", filters.departFrom);
+  if (filters.departTo) params.set("departTo", filters.departTo);
   if (filters.origins.length > 0) params.set("origins", filters.origins.join(","));
   if (filters.destinations.length > 0) params.set("destinations", filters.destinations.join(","));
   if (filters.cabin) params.set("cabin", filters.cabin);

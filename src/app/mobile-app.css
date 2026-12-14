@@ -1301,20 +1301,6 @@ html {
     overflow: hidden;
   }
 
-  .m-df-hero-aura {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background:
-      radial-gradient(ellipse 92% 62% at 50% -6%, rgba(14, 165, 233, 0.22), rgba(14, 165, 233, 0.05) 56%, transparent 82%);
-  }
-
-  :root[data-theme="light"] .m-df-hero-aura {
-    background:
-      radial-gradient(ellipse 92% 58% at 50% -6%, rgba(2, 132, 199, 0.13), rgba(2, 132, 199, 0.03) 54%, transparent 82%);
-  }
-
   .m-df-hero-inner {
     position: relative;
     z-index: 2;
@@ -1345,23 +1331,6 @@ html {
     cursor: pointer;
   }
 
-  .m-df-origin-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 999px;
-    background: var(--accent);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 65%, transparent);
-  }
-
-  .m-df-kicker-tag {
-    padding: 6px 11px;
-    border-radius: 999px;
-    background: var(--m-accent-tint);
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-    font: 650 0.8125rem/1 var(--font-display);
-    color: var(--accent);
-  }
-
   .m-df-h1 {
     margin: 0 0 8px;
     font-family: var(--font-display);
@@ -1370,10 +1339,6 @@ html {
     line-height: 1.06;
     letter-spacing: -0.035em;
     color: var(--text);
-  }
-
-  .m-df-accent {
-    color: var(--accent);
   }
 
   .m-df-lead {
@@ -1422,12 +1387,12 @@ html {
     height: 44px;
     border: 0;
     border-radius: 999px;
-    background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%);
-    color: #ffffff;
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
     display: grid;
     place-items: center;
     cursor: pointer;
-    box-shadow: 0 6px 16px rgba(2, 132, 199, 0.36);
+    box-shadow: none;
   }
 
   .m-df-chips {
@@ -1659,7 +1624,7 @@ html {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 32px;
+    min-height: 44px;
     padding: 4px 9px;
     border-radius: 999px;
     border: 1px solid rgba(148, 163, 184, 0.42);
@@ -1669,7 +1634,7 @@ html {
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+    box-shadow: none;
   }
 
   .m-df-pin.is-active {
@@ -1677,12 +1642,11 @@ html {
     background: #0ea5e9;
     border-color: #e0f2fe;
     color: #03141f;
-    transform: translate(-50%, -50%) scale(1.06);
-    box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.26), 0 8px 22px rgba(14, 165, 233, 0.46);
+    box-shadow: none;
   }
 
   .m-df-pin-iata {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     opacity: 0.82;
     font-weight: 750;
   }

@@ -111,6 +111,7 @@ export interface Trip {
 }
 
 export interface SearchResponse {
+  coverageWarning?: string;
   query: FlightQuery;
   legs: LegResult[];
   /** Opções completas (só ida, ou ida e volta), já com preço total. */

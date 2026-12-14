@@ -1,3 +1,4 @@
+import { fareSearchHref } from "./homeFare";
 // Cartões de "Ofertas de hoje" na home: só tarifas reais devolvidas por /api/explore.
 // A referência em milhas é a faixa típica do catálogo (nunca disponibilidade) ou um resgate encontrado para a mesma viagem (trecho, data e sentido).
 import type { Cabin, FareItem } from "@/core/contracts";
@@ -14,6 +15,7 @@ export interface TodayDealCard {
   country?: string;
   cashBrl: number;
   departDate: string;
+  returnDate?: string;
   priceLabel: string;
   dateLabel: string;
   routeLabel: string;
@@ -132,7 +134,6 @@ export function pickTodayDeals(
     .map(fare => {
       const place = airportSummary(fare.destination);
       const cashBrl = cashOf(fare)!;
-      const params = new URLSearchParams({ origins: fare.origin, destinations: fare.destination });
       const { milesLabel, upgradeLabel } = milesLabels(fare, awards);
       return {
         destination: fare.destination,
@@ -141,6 +142,7 @@ export function pickTodayDeals(
         country: place?.country ? countries.of(place.country) : undefined,
         cashBrl,
         departDate: fare.departDate,
+        returnDate: fare.returnDate,
         priceLabel: formatBrl(cashBrl, true),
         dateLabel: dateLabel(fare, opts.today),
         routeLabel: `${fare.origin} → ${fare.destination}`,
@@ -148,7 +150,7 @@ export function pickTodayDeals(
         tripLabel: fare.returnDate ? "ida e volta" : "só ida",
         milesLabel,
         upgradeLabel,
-        href: `/explorar?${params.toString()}`,
+        href: fareSearchHref(fare),
         isSynthetic: fare.isSynthetic,
       };
     });

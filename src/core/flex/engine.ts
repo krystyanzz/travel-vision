@@ -1,3 +1,4 @@
+import { SALES_HORIZON_DAYS } from "../search/query";
 // Férias flexíveis: dado um período e uma faixa de duração, acha as janelas de
 // viagem mais baratas. Função pura: recebe só preços reais (já em BRL) e devolve
 // as janelas, o melhor de cada dia e de cada mês, e a cobertura dos dados.
@@ -72,6 +73,7 @@ export interface FlexMonth {
 }
 
 export interface FlexResult {
+  coverageWarning?: string;
   query: FlexQuery;
   windows: FlexWindow[];
   days: FlexDay[];
@@ -81,7 +83,7 @@ export interface FlexResult {
 }
 
 /** As companhias abrem as vendas com cerca de 11 meses de antecedência. */
-export const SALES_HORIZON_DAYS = 330;
+export { SALES_HORIZON_DAYS };
 /** Janelas do top 5 precisam começar com pelo menos esta distância entre si. */
 const MIN_GAP_DAYS = 3;
 
@@ -148,6 +150,7 @@ export function computeWindows(
 ): FlexResult {
   const months = monthRange(query.fromMonth, query.toMonth);
   const horizon = addDays(today, SALES_HORIZON_DAYS);
+  const lastDeparture = addDays(horizon, -query.minDays);
   const allDates = months.flatMap(datesOfMonth);
   const allowedDay = (d: string) => !query.weekdays?.length || query.weekdays.includes(weekday(d));
   const okStops = (s: number | null) => !query.directOnly || s === 0;
@@ -163,9 +166,9 @@ export function computeWindows(
     return m;
   };
   const out = cheapest(data.outbound.filter((f) => okStops(f.stops)), (f) => f.date);
-  const back = cheapest(data.inbound.filter((f) => okStops(f.stops)), (f) => f.date);
+  const back = cheapest(data.inbound.filter((f) => f.date <= horizon && okStops(f.stops)), (f) => f.date);
 
-  const departDates = allDates.filter((d) => d >= today && d <= horizon);
+  const departDates = allDates.filter((d) => d >= today && d <= lastDeparture);
   const bestBack = bestReturnPerDay(departDates, back, query.minDays, query.maxDays);
 
   // melhor janela por dia de saída
@@ -199,7 +202,7 @@ export function computeWindows(
     const slack = rt.approxDuration ? 1 : 0;
     if (days < query.minDays - slack || days > query.maxDays + slack) continue;
     if (query.directOnly && (rt.stops !== 0 || (rt.returnStops != null && rt.returnStops !== 0))) continue;
-    if (rt.departDate < today || rt.departDate > horizon) continue;
+    if (rt.departDate < today || rt.departDate > horizon || rt.returnDate > horizon) continue;
     if (!departDates.includes(rt.departDate)) continue;
     offer({
       departDate: rt.departDate,
@@ -217,7 +220,7 @@ export function computeWindows(
 
   const days: FlexDay[] = allDates.map((d) => {
     if (d < today) return { date: d, status: "passado", best: null };
-    if (d > horizon) return { date: d, status: "ainda_nao_a_venda", best: null };
+    if (d > lastDeparture) return { date: d, status: "ainda_nao_a_venda", best: null };
     if (!allowedDay(d)) return { date: d, status: "fora_do_filtro", best: null };
     const best = bestByDay.get(d) ?? null;
     return { date: d, status: best ? "ok" : "sem_dado", best };

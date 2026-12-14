@@ -72,7 +72,7 @@ describe("origem padrão do monitor", () => {
 
   it("toda cidade lembrada vira uma origem que a consulta de ofertas aceita", () => {
     // regressão: origins=SAO era recusado (400) e o cliente via "Confira os filtros informados"
-    expect(exploreQuerySchema.safeParse({ origins: "SAO" }).success).toBe(false);
+    expect(exploreQuerySchema.parse({ origins: "SAO" }).origins).toEqual(["GRU", "CGH", "VCP"]);
     for (const code of Object.keys(METRO_AREAS)) {
       const origin = monitorOrigin(code);
       expect(origin, code).not.toBeNull();

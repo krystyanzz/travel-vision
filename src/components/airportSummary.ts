@@ -4,12 +4,14 @@
  */
 export interface AirportSummary {
   city: string;
+  name?: string;
   country: string;
   lat?: number;
   lon?: number;
 }
 
 const AIRPORTS: Record<string, AirportSummary> = {
+  SAW: { city: "Istambul", name: "Sabiha Gökçen", country: "TR", lat: 40.8986, lon: 29.3092 },
   SAO: { city: "São Paulo", country: "BR", lat: -23.431, lon: -46.47 },
   GRU: { city: "São Paulo", country: "BR", lat: -23.431, lon: -46.47 },
   CGH: { city: "São Paulo", country: "BR", lat: -23.628, lon: -46.655 },

@@ -7,7 +7,7 @@ import { RoutePair } from "@/components/AirportInput";
 import { createQueryGate, type AppliedQuery } from "@/components/appliedQuery";
 import { cashBreakEvenNote, parseUserCpm, type CashBreakEvenNote } from "@/components/cashBreakEven";
 import { DateRangeField, shortLabel } from "@/components/DatePicker";
-import { ago, AvailabilityBadge, dateTime, FreshBadge, money, OpportunityBadge } from "@/components/FareBadges";
+import { ago, AvailabilityBadge, dateTime, money } from "@/components/FareBadges";
 import { brl, brl2, duration, int, toDecimalInput } from "@/components/format";
 import { ProgramMatches, UnreviewedNote } from "@/components/PartnerExplorer";
 import { PartnerLink } from "@/components/PartnerLink";
@@ -26,9 +26,9 @@ import { airportSummary } from "@/components/airportSummary";
 import { benchmarkForProgram } from "@/core/cpm/benchmarks";
 import type { ProgramMatch } from "@/core/partners/partners";
 import { calendarLevels } from "@/core/pricing";
-import { resolveBrazilianPartnerAction, sanitizeBrazilianSeller } from "@/core/search/brazilBookingLinks";
+import { bookingActionForDisplay, sanitizeBrazilianSeller } from "@/core/search/brazilBookingLinks";
 import type { Modality, SearchResponse, Trip, TripLeg } from "@/core/search/flights";
-import { isBookableCivilDate, isValidCivilDate } from "@/core/search/query";
+import { SALES_WINDOW_MESSAGE, isBookableCivilDate, isValidCivilDate } from "@/core/search/query";
 import { CABIN_LABEL, type Cabin } from "@/core/types";
 
 // Busca consolidada: dinheiro e milhas de todas as fontes conectadas, só com
@@ -146,6 +146,11 @@ function formFromParams(p: URLSearchParams): Form {
   };
 }
 
+function returnDateError(date: string): string {
+  if (!date) return "Escolha a data de volta, ou mude para só ida.";
+  return isBookableCivilDate(date) ? "A volta não pode ser anterior à ida." : SALES_WINDOW_MESSAGE;
+}
+
 export function SearchClient() {
   const params = useSearchParams();
   const router = useRouter();
@@ -250,12 +255,12 @@ export function SearchClient() {
       return;
     }
     if (!form.departDate || !isBookableCivilDate(form.departDate)) {
-      setFieldError({ field: "departDate", message: "Escolha uma data de ida válida entre hoje e os próximos 12 meses." });
+      setFieldError({ field: "departDate", message: SALES_WINDOW_MESSAGE });
       setMobileFormOpen(true);
       return;
     }
     if (form.roundTrip && (!form.returnDate || !isBookableCivilDate(form.returnDate) || form.returnDate < form.departDate)) {
-      setFieldError({ field: "returnDate", message: "Escolha uma data de volta válida, ou mude para só ida." });
+      setFieldError({ field: "returnDate", message: returnDateError(form.returnDate) });
       setMobileFormOpen(true);
       return;
     }
@@ -296,14 +301,14 @@ export function SearchClient() {
     if (!form.departDate || !isBookableCivilDate(form.departDate)) {
       setFieldError({
         field: "departDate",
-        message: form.departDate ? "Escolha uma data de ida entre hoje e os próximos 12 meses." : "Escolha a data de ida.",
+        message: form.departDate ? SALES_WINDOW_MESSAGE : "Escolha a data de ida.",
       });
       setMobileFormOpen(true);
       focusField("busca-ida");
       return;
     }
     if (form.roundTrip && (!form.returnDate || !isBookableCivilDate(form.returnDate) || form.returnDate < form.departDate)) {
-      setFieldError({ field: "returnDate", message: "Escolha a data de volta, ou mude para só ida." });
+      setFieldError({ field: "returnDate", message: returnDateError(form.returnDate) });
       setMobileFormOpen(true);
       focusField("busca-volta");
       return;
@@ -693,7 +698,7 @@ export function SearchClient() {
 
       {data && ida && (
         <>
-          <section className="results-head card" aria-label="Resumo da busca">
+          <section className={trips.length ? "results-head card has-trips" : "results-head card"} aria-label="Resumo da busca">
             <div className="results-head-top">
               <div>
                 <h2>
@@ -711,6 +716,14 @@ export function SearchClient() {
                 </p>
               </div>
               <div className="results-head-actions">
+                <button
+                  type="button"
+                  className={`search-mobile-filter-trigger btn btn-secondary btn-sm${activeSearchFilterCount > 0 ? " is-active" : ""}`}
+                  onClick={() => setMobileFiltersOpen(true)}
+                  aria-expanded={mobileFiltersOpen}
+                >
+                  Filtros{activeSearchFilterCount > 0 ? ` (${activeSearchFilterCount})` : ""}
+                </button>
                 {searchWatchDraft && (
                   <button
                     type="button"
@@ -718,12 +731,12 @@ export function SearchClient() {
                     onClick={() => setWatchOpen(true)}
                   >
                     <TelegramIcon size={14} />
-                    Me avise sobre esta rota
+                    Criar alerta
                   </button>
                 )}
                 {data.onDemand && (
                   <button type="button" className="btn btn-ghost btn-sm" onClick={refreshNow} disabled={loading || !!refreshing?.running}>
-                    Atualizar agora
+                    Atualizar
                   </button>
                 )}
               </div>
@@ -736,17 +749,7 @@ export function SearchClient() {
             <ModalitySummary modalities={data.modalities} confirmingCash={confirmingTariff} />
           </section>
 
-          <div className="search-mobile-filters-bar">
-            <button
-              type="button"
-              className={`btn btn-secondary btn-sm${activeSearchFilterCount > 0 ? " is-active" : ""}`}
-              onClick={() => setMobileFiltersOpen(true)}
-              aria-expanded={mobileFiltersOpen}
-            >
-              Filtros{activeSearchFilterCount > 0 ? ` (${activeSearchFilterCount})` : ""}
-            </button>
-          </div>
-
+          {data.coverageWarning && <p role="status">{data.coverageWarning}</p>}
           <div className="search-layout">
             <aside className="card filters" aria-label="Filtros">
               {renderFilterFields()}
@@ -847,6 +850,7 @@ export function SearchClient() {
           {mobileFiltersOpen ? (
             <Sheet id="mobile-search-filters" label="Filtros" onClose={() => setMobileFiltersOpen(false)}>
               <div className="filters search-mobile-sheet-filters">
+                <ModalitySummary modalities={data.modalities} confirmingCash={confirmingTariff} />
                 {renderFilterFields()}
                 <div className="search-mobile-sheet-actions">
                   <button type="button" className="btn btn-primary" onClick={() => setMobileFiltersOpen(false)}>
@@ -1012,11 +1016,9 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
     <article className="card trip-card">
       <div className="trip-main">
         <div className="result-top">
-          <span className={`badge ${t.kind === "cash" ? "" : "badge-program"}`}>{t.kind === "cash" ? "Dinheiro" : t.programName}</span>
-          {t.back && <span className="badge">{two ? "2 bilhetes só de ida" : "Bilhete único ida e volta"}</span>}
+          {t.kind === "award" && <strong>{t.programName}</strong>}
+          {t.back && <span>{two ? "2 bilhetes separados" : "Bilhete único"}</span>}
           <AvailabilityBadge value={t.availability} />
-          {t.recent && <FreshBadge />}
-          {t.opportunity && <OpportunityBadge />}
         </div>
         <LegRow leg={t.out} label={t.back ? "Ida" : undefined} />
         {t.back && <LegRow leg={t.back} label="Volta" />}
@@ -1051,7 +1053,7 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
             )}
             {[...new Set(t.offers.map((o) => sanitizeBrazilianSeller(o.seller)).filter(Boolean))].length > 0 && (
               <div className="muted price-note">
-                vendido por {[...new Set(t.offers.map((o) => sanitizeBrazilianSeller(o.seller)).filter(Boolean))].join(" e ")}
+                Fonte: {[...new Set(t.offers.map((o) => sanitizeBrazilianSeller(o.seller)).filter(Boolean))].join(" e ")}
               </div>
             )}
             <div className="muted price-note">
@@ -1080,7 +1082,7 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
               const leg = two ? (i === 0 ? t.out : t.back ?? t.out) : t.out;
               const returnDate = two ? null : (t.back?.date ?? null);
               const cabin = (leg.cabin && leg.cabin in CABIN_LABEL ? leg.cabin : "economy") as Cabin;
-              const br = resolveBrazilianPartnerAction({
+              const br = bookingActionForDisplay({
                 rawUrl: o.url,
                 origin: leg.origin,
                 destination: leg.destination,
@@ -1090,11 +1092,7 @@ function TripCard({ t, userCpm, breakEven }: { t: Trip; userCpm: number | null; 
                 carrier: leg.carrier,
                 carrierName: leg.carrierName,
               });
-              const buttonLabel = two
-                ? i === 0
-                  ? `Comprar ida · ${br.targetName}`
-                  : `Comprar volta · ${br.targetName}`
-                : br.label;
+              const buttonLabel = two ? br.label + (i === 0 ? " · ida" : " · volta") : br.label;
               return (
                 <PartnerLink key={o.key} className="btn btn-primary btn-sm" href={br.url}>
                   {buttonLabel}

@@ -1,9 +1,12 @@
+import { parseStrictHttpsUrl } from "./bookingDomains";
 import {
   bookingAffiliateTarget,
-  resolveDirectPurchaseFallback,
+  resolveBrazilianPartnerAction,
   type BrazilianBookingInput,
   type BrazilianPartnerAction,
 } from "./brazilBookingLinks";
+
+export { parseStrictHttpsUrl };
 
 /**
  * Camada de links de afiliado (Skyscanner via Impact.com, Decolar, Travelpayouts marker/SubID).
@@ -22,35 +25,6 @@ const MAX_TEMPLATE_LENGTH = 2048;
 const MAX_WRAPPED_LENGTH = 8192;
 const SUB_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const MARKER = /^[A-Za-z0-9_.-]{1,64}$/;
-/** Hostname DNS válido (sem IP literal, sem `localhost`, com TLD alfabético). */
-const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-/** Sufixos de redes internas/privadas ou reservados (RFC 6761/6762/8375 e convenções corporativas), nunca públicos. */
-const INTERNAL_SUFFIXES = new Set([
-  "local", "localhost", "localdomain", "internal", "intranet", "private", "lan", "home", "corp", "arpa",
-  "test", "invalid", "example", "onion", "home.arpa",
-]);
-
-function isInternalHostname(hostname: string): boolean {
-  const labels = hostname.split(".");
-  return INTERNAL_SUFFIXES.has(labels.at(-1) ?? "") || INTERNAL_SUFFIXES.has(labels.slice(-2).join("."));
-}
-
-/** Valida uma URL absoluta estritamente `https:` em host público, sem credenciais nem porta customizada. */
-export function parseStrictHttpsUrl(raw: string | null | undefined): URL | null {
-  const value = raw?.trim();
-  if (!value || value.length > MAX_WRAPPED_LENGTH || /[\s\u0000-\u001f\u007f\\]/.test(value)) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password || (parsed.port && parsed.port !== "443")) return null;
-  if (!value.toLowerCase().startsWith("https://")) return null;
-  if (!HOSTNAME.test(parsed.hostname) || isInternalHostname(parsed.hostname)) return null;
-  return parsed;
-}
-
 /**
  * Embrulha `targetUrl` num link de rastreamento de afiliado.
  * - Template com `{url}` (exatamente uma vez, dentro da query string): substitui pelo destino codificado.
@@ -58,6 +32,7 @@ export function parseStrictHttpsUrl(raw: string | null | undefined): URL | null 
  * Retorna `null` quando o template ou o destino não são HTTPS estritos — o chamador mantém o link original.
  */
 export function wrapAffiliateUrl(targetUrl: string, templateOrBase: string | null | undefined): string | null {
+  if (!bookingAffiliateTarget(targetUrl)) return null;
   const target = parseStrictHttpsUrl(targetUrl);
   const template = templateOrBase?.trim();
   if (!target || !template || template.length > MAX_TEMPLATE_LENGTH) return null;
@@ -115,11 +90,11 @@ export function applyAffiliateTracking(action: BrazilianPartnerAction, env: Affi
 }
 
 /**
- * Resolve o link de saída (servidor): mesma prioridade brasileira de `resolveDirectPurchaseFallback`
+ * Resolve o link de saída (servidor): mesma prioridade brasileira de `resolveBrazilianPartnerAction`
  * (cia direta → Decolar → Skyscanner BR) com o wrapper de afiliado aplicado quando configurado e válido.
  */
 export function resolveOutboundBookingUrl(input: BrazilianBookingInput, env: AffiliateEnv = {}): BrazilianPartnerAction {
-  return applyAffiliateTracking(resolveDirectPurchaseFallback(input), env);
+  return applyAffiliateTracking(resolveBrazilianPartnerAction(input), env);
 }
 
 /** SubID limpo (`[a-zA-Z0-9_-]{1,32}`) ou `undefined` quando ausente/inválido. */

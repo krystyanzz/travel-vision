@@ -47,6 +47,10 @@ describe("/api/deals fallback when history P50 is not yet accumulated (A1)", () 
         fare,
         scoring,
         expiresAt: "2026-12-08T12:00:00Z",
+      }, {
+        routeId: route.id, fingerprint: "fp-2", scoring,
+        fare: { ...fare, sourceKey: "tp:gru-rec-2", departDate: "2027-01-16" },
+        expiresAt: "2026-12-08T12:00:00Z",
       }],
       invalidate: [],
       updates: {
@@ -64,7 +68,7 @@ describe("/api/deals fallback when history P50 is not yet accumulated (A1)", () 
     const defaulted = await exploreWithDefaultDealFallback(
       repo,
       false,
-      { mode: "both", limit: 5, minDealScore: 70 },
+      { mode: "both", limit: 1, minDealScore: 70 },
       NOW,
       false,
       LIVE_CASH_CAPS,
@@ -73,14 +77,20 @@ describe("/api/deals fallback when history P50 is not yet accumulated (A1)", () 
     expect(defaulted.items).toHaveLength(1);
     expect(defaulted.items[0].pricing.cashBrl).toBe(420);
     expect(defaulted.query.minDealScore).toBeUndefined();
-    expect(defaulted.pagination.hasMore).toBe(false);
-    expect(defaulted.pagination.nextCursor).toBeNull();
+    expect(defaulted.pagination.hasMore).toBe(true);
+    expect(defaulted.minimumRelaxed).toBe(true);
+    expect(defaulted.pagination.nextCursor).toBeTruthy();
+    const second = await exploreWithDefaultDealFallback(repo, false,
+      { mode: "both", limit: 1, minDealScore: 70, cursor: defaulted.pagination.nextCursor! },
+      NOW, false, LIVE_CASH_CAPS, true);
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0].id).not.toBe(defaulted.items[0].id);
 
     // Explicit ?minDealScore=70 must NOT fall back
     const explicit = await exploreWithDefaultDealFallback(
       repo,
       false,
-      { mode: "both", limit: 5, minDealScore: 70 },
+      { mode: "both", limit: 1, minDealScore: 70 },
       NOW,
       false,
       LIVE_CASH_CAPS,

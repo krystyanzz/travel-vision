@@ -116,7 +116,7 @@ function cities(): Map<string, PlaceRef[]> {
   }
   for (const [k, gw] of Object.entries(COUNTRY_GATEWAYS)) {
     const r = ref(gw.code);
-    if (r && !m.has(k)) m.set(k, [r]); // país citado: o principal aeroporto internacional dele
+    if (r) m.set(k, [r]); // país citado: o principal aeroporto internacional dele
   }
   cityIndex = m;
   return m;

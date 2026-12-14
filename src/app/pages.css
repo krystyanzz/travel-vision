@@ -2000,8 +2000,8 @@
   margin-bottom: var(--space-3);
 }
 .date-nav {
-  width: 36px;
-  height: 36px;
+  width: var(--tv-target);
+  height: var(--tv-target);
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--bg-elev);
@@ -2932,7 +2932,7 @@
 }
 .month-bar {
   position: relative;
-  width: min(34px, 70%);
+  width: var(--tv-target);
   border: 0;
   border-radius: 4px 4px 0 0;
   background: color-mix(in srgb, var(--accent) 45%, var(--surface-strong));
@@ -3067,7 +3067,7 @@
 /* mapa de calor: uma cor, mais forte = mais barato; cinza = sem preço; hachurado = ainda não à venda */
 .heatmap {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 292px), 1fr));
   gap: var(--space-3);
 }
 .heat-month {
@@ -3085,8 +3085,35 @@
 }
 .heat-grid {
   display: grid;
-  grid-template-columns: repeat(7, 16px);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
+}
+.heat-grid .heat-day {
+  width: 100%;
+  height: var(--tv-target);
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--pd-text);
+}
+@media (max-width: 768px) {
+  .heatmap { grid-template-columns: minmax(0, 1fr); }
+  .heat-grid { gap: 2px; }
+  .heat-month { padding-inline: 0; }
+}
+:root[data-theme="light"] .heat-grid .heat-day.lv4 {
+  color: white;
+}
+:root[data-theme="light"] .heat-grid .heat-day.lv3 {
+  background: color-mix(in srgb, var(--accent) 48%, white);
+}
+:root[data-theme="light"] .heat-grid .heat-day.lv2 {
+  background: color-mix(in srgb, var(--accent) 31%, white);
+}
+:root[data-theme="light"] .heat-grid .heat-day.lv1 {
+  background: color-mix(in srgb, var(--accent) 15%, white);
+}
+:root[data-theme="dark"] .heat-grid .heat-day:is(.lv4, .lv3) {
+  color: #09090b;
 }
 .heat-day {
   display: inline-block;
@@ -3102,7 +3129,7 @@
   transition: transform 120ms var(--ease), box-shadow 120ms var(--ease);
 }
 .heat-day.is-clickable:hover {
-  transform: scale(1.18);
+  outline: 2px solid var(--pd-text);
 }
 .heat-day.is-picked {
   outline: 2px solid var(--text);
@@ -4633,7 +4660,7 @@ a.today-deals-card:focus-visible {
 }
 
 /* Filtros da /busca no mobile: voos primeiro + botão Filtros abrindo Sheet */
-.search-mobile-filters-bar {
+.search-page .search-mobile-filter-trigger {
   display: none;
 }
 .search-mobile-sheet-filters {
@@ -4646,11 +4673,8 @@ a.today-deals-card:focus-visible {
   border-top: 1px solid var(--border);
 }
 @media (max-width: 959px) {
-  .search-mobile-filters-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: var(--space-4);
+  .search-page .search-mobile-filter-trigger {
+    display: inline-flex;
   }
   .search-layout > .filters {
     display: none;
@@ -4976,7 +5000,7 @@ a.today-deals-card:focus-visible {
   .search-mobile-summary-copy span { font-size: .8125rem; }
   .search-page:has(.search-mobile-summary) .page-bar-sub { display: none; }
   .results-head-top { gap: 6px; }
-  .search-page :is(.results-head .btn, .search-mobile-summary .btn, .search-mobile-filters-bar .btn, .trip-actions .btn) { min-height: 44px; }
+  .search-page :is(.results-head .btn, .search-mobile-summary .btn, .search-mobile-filter-trigger, .trip-actions .btn) { min-height: 44px; }
   .search-page .results-head .modality { padding-block: 6px; }
   .search-page .results-head .modality-status,
   .search-page :is(.trip-card .badge, .carrier-mark, .leg-line span, .calendar-dow, .calendar-legend .badge) {
@@ -5284,4 +5308,62 @@ a.today-deals-card:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
   .simulator-page .transfer-fields > .field:last-child { grid-column: 1 / -1; }
+}
+
+/* A rota compacta e a barra de ações dividem um único cabeçalho no celular. */
+.search-page .trip-card .result-top {
+  color: var(--pd-muted);
+  font-size: .875rem;
+  gap: 8px;
+}
+.search-page .trip-card .result-top .badge {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0;
+}
+.search-page .sort-tabs { box-shadow: none; }
+@media (max-width: 768px) {
+  .search-page:has(.search-mobile-summary) .page-bar {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .search-page:has(.search-mobile-summary) .results-head.has-trips .results-head-top > div:first-child,
+  .search-page .results-head.has-trips .modality-summary { display: none; }
+  .search-page .results-head.card {
+    margin: 8px 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .search-page .results-head-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .search-page .results-head-actions .btn {
+    font-size: .8125rem;
+    padding-inline: 4px;
+    white-space: normal;
+    min-height: 44px;
+  }
+  .search-page .search-layout, .search-page .search-layout > .stack {
+    margin-top: 0;
+    gap: 12px;
+  }
+  .search-page .sort-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .search-page .sort-tabs:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-page .sort-tabs button {
+    padding: 8px 4px;
+    text-align: center;
+    align-items: center;
+    font-size: .8125rem;
+    min-height: 44px;
+  }
+  .search-page .sort-value { display: none; }
 }

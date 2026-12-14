@@ -14,11 +14,11 @@ export const metadata: Metadata = {
 export const revalidate = 3600;
 
 const OFFICIAL_PROMO_LINKS: { id: string; label: string; url: string; note: string }[] = [
-  { id: "smiles", label: "Smiles", url: "https://www.smiles.com.br/promocoes", note: "Promoções de transferência e compra de milhas GOL" },
-  { id: "latam_pass", label: "LATAM Pass", url: "https://latampass.latam.com/pt_br/promocoes", note: "Campanhas oficiais de transferência bonificada" },
-  { id: "azul_fidelidade", label: "Azul Fidelidade", url: "https://www.voeazul.com.br/br/pt/programa-fidelidade/promocoes", note: "Bônus de transferência de pontos e clube" },
-  { id: "livelo", label: "Livelo", url: "https://www.livelo.com.br/ganhe-pontos/promocoes", note: "Transferências bonificadas para programas aéreos" },
-  { id: "esfera", label: "Esfera", url: "https://www.esfera.com.vc/promocoes", note: "Campanhas oficiais Santander Esfera" },
+  { id: "smiles", label: "Smiles", url: "https://www.smiles.com.br/portal/home", note: "Promoções de transferência e compra de milhas GOL" },
+  { id: "latam_pass", label: "LATAM Pass", url: "https://latampass.latam.com/br/pt", note: "Campanhas oficiais de transferência bonificada" },
+  { id: "azul_fidelidade", label: "Azul Fidelidade", url: "https://www.voeazul.com.br/br/pt/programa-fidelidade", note: "Bônus de transferência de pontos e clube" },
+  { id: "livelo", label: "Livelo", url: "https://www.livelo.com.br/", note: "Transferências bonificadas para programas aéreos" },
+  { id: "esfera", label: "Esfera", url: "https://www.esfera.com.vc/", note: "Campanhas oficiais Santander Esfera" },
 ];
 
 export default function RadarPage() {

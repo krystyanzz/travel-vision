@@ -1,5 +1,6 @@
 "use client";
 
+import { SALES_HORIZON_DAYS, salesEnd } from "@/core/search/query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Sheet, useMedia, useAnchorClamp } from "./ui/Sheet";
@@ -64,8 +65,10 @@ export function DateRangeField(props: Props) {
   const popRef = useRef<HTMLDivElement>(null);
   const focusDay = useRef<string | null>(null);
   useAnchorClamp(popRef, ref, Boolean(open) && !narrow);
-  const months = narrow ? [view] : [view, shiftMonth(view, 1)];
   const today = todayIso();
+  const lastDay = salesEnd(new Date(today));
+  const lastMonth = lastDay.slice(0, 7);
+  const months = narrow || view >= lastMonth ? [view] : [view, shiftMonth(view, 1)];
   const minMonth = today.slice(0, 7);
 
   // fecha e devolve o foco ao botão da data (teclado e leitor de tela não ficam "perdidos")
@@ -104,7 +107,7 @@ export function DateRangeField(props: Props) {
   const [loadingPrices, setLoadingPrices] = useState(false);
   const asked = useRef(new Set<string>());
   useEffect(() => {
-    if (!IATA.test(p.origin) || !IATA.test(p.destination) || p.origin === p.destination) {
+    if (!IATA.test(p.origin) || !IATA.test(p.destination) || p.origin === p.destination || view < minMonth || view > lastMonth) {
       setPrices({ ida: {}, volta: {} });
       return;
     }
@@ -132,7 +135,7 @@ export function DateRangeField(props: Props) {
       alive = false;
       clearTimeout(t);
     };
-  }, [monthsKey, p.origin, p.destination, p.roundTrip]);
+  }, [monthsKey, p.origin, p.destination, p.roundTrip, view, minMonth, lastMonth]);
 
   const dayMap = open === "volta" ? prices.volta : prices.ida;
   const cheapCut = useMemo(() => {
@@ -143,7 +146,7 @@ export function DateRangeField(props: Props) {
   function openAt(which: "ida" | "volta") {
     setDraft({ departDate: props.departDate, returnDate: props.returnDate });
     const day = (which === "volta" && p.returnDate) || p.departDate || "";
-    setView((day || today).slice(0, 7));
+    setView((!day || day < today ? today : day > lastDay ? lastDay : day).slice(0, 7));
     focusDay.current = day || null;
     setOpen(which);
   }
@@ -177,6 +180,7 @@ export function DateRangeField(props: Props) {
     e.preventDefault();
     const min = open === "volta" && p.departDate ? p.departDate : today;
     if (next < min) next = min;
+    if (next > lastDay) next = lastDay;
     const m = next.slice(0, 7);
     if (months.includes(m)) {
       popRef.current?.querySelector<HTMLButtonElement>(`.date-day[data-date="${next}"]`)?.focus();
@@ -208,7 +212,7 @@ export function DateRangeField(props: Props) {
   // um único dia entra na ordem do Tab (o selecionado ou o primeiro disponível)
   const visibleMin = open === "volta" && p.departDate ? p.departDate : today;
   const selected = open === "volta" ? p.returnDate || p.departDate : p.departDate;
-  const tabDay = selected && selected >= visibleMin && months.includes(selected.slice(0, 7)) ? selected : visibleMin.slice(0, 7) >= months[0] ? visibleMin : `${months[0]}-01`;
+  const tabDay = selected && selected >= visibleMin && selected <= lastDay && months.includes(selected.slice(0, 7)) ? selected : visibleMin.slice(0, 7) >= months[0] ? visibleMin : `${months[0]}-01`;
 
   const rangeEnd = open === "volta" && hover && hover >= p.departDate ? hover : p.returnDate;
 
@@ -219,7 +223,7 @@ export function DateRangeField(props: Props) {
               ‹
             </button>
             <strong>{open === "ida" ? "Quando você vai?" : "Quando você volta?"}</strong>
-            <button type="button" className="date-nav" aria-label="Próximo mês" onClick={() => setView(shiftMonth(view, 1))}>
+            <button type="button" className="date-nav" aria-label="Próximo mês" disabled={months.includes(lastMonth)} onClick={() => setView(shiftMonth(view, 1))}>
               ›
             </button>
           </div>
@@ -229,6 +233,7 @@ export function DateRangeField(props: Props) {
                 key={m}
                 month={m}
                 today={today}
+                maxDay={lastDay}
                 minDay={open === "volta" && p.departDate ? p.departDate : today}
                 start={p.departDate}
                 end={p.roundTrip ? rangeEnd : ""}
@@ -242,7 +247,9 @@ export function DateRangeField(props: Props) {
           </div>
           <div className="date-pop-foot">
             <span className="muted date-pop-note">
-              {loadingPrices ? (
+              {months.includes(lastMonth) ? (
+                `Janela de venda de ${SALES_HORIZON_DAYS} dias, até ${shortLabel(lastDay)}.`
+              ) : loadingPrices ? (
                 <>
                   <span className="live-dot" aria-hidden /> Buscando os preços destes meses…
                 </>
@@ -277,7 +284,7 @@ export function DateRangeField(props: Props) {
           onStep={(n) => {
             if (!p.departDate) return;
             const d = addDaysIso(p.departDate, n);
-            if (d < today) return;
+            if (d < today || d > lastDay) return;
             p.onChange({ departDate: d, returnDate: p.returnDate && p.returnDate < d ? "" : p.returnDate });
           }}
         />
@@ -294,7 +301,7 @@ export function DateRangeField(props: Props) {
             onStep={(n) => {
               if (!p.returnDate) return;
               const d = addDaysIso(p.returnDate, n);
-              if (d < p.departDate) return;
+              if (d < p.departDate || d > lastDay) return;
               p.onChange({ departDate: p.departDate, returnDate: d });
             }}
           />
@@ -375,6 +382,7 @@ function MonthGrid(p: {
   month: string;
   today: string;
   minDay: string;
+  maxDay: string;
   start: string;
   end: string;
   prices: Record<string, number>;
@@ -399,7 +407,7 @@ function MonthGrid(p: {
         ))}
         {cells.map((d, i) => {
           if (!d) return <span key={`e${i}`} />;
-          const disabled = d < p.minDay;
+          const disabled = d < p.minDay || d > p.maxDay;
           const isStart = d === p.start;
           const isEnd = !!p.end && d === p.end;
           const inRange = !!p.end && d > p.start && d < p.end;

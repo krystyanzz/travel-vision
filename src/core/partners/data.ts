@@ -38,7 +38,7 @@ export const AIRLINE_NAMES: Record<string, string> = {
   IB: "Iberia", AZ: "ITA Airways", BA: "British Airways", ET: "Ethiopian Airlines", NH: "All Nippon Airways",
   DL: "Delta Air Lines", AS: "Alaska Airlines", OS: "Austrian Airlines", CX: "Cathay Pacific", AY: "Finnair",
   JL: "Japan Airlines", LH: "Lufthansa", QF: "Qantas", RJ: "Royal Jordanian", LX: "SWISS", EY: "Etihad Airways",
-  UA: "United Airlines", VS: "Virgin Atlantic", JJ: "LATAM Brasil", "2Z": "Voepass", H2: "SKY Airline", JA: "JetSMART",
+  OB: "Boliviana de Aviación", UA: "United Airlines", VS: "Virgin Atlantic", JJ: "LATAM Brasil", "2Z": "Voepass", H2: "SKY Airline", JA: "JetSMART",
   WJ: "JetSMART Argentina", "2F": "Azul Conecta",
   NI: "Portugália", FR: "Ryanair", U2: "easyJet", VY: "Vueling", EI: "Aer Lingus", S4: "Azores Airlines", SN: "Brussels Airlines",
   LO: "LOT", SK: "SAS", A3: "Aegean", EW: "Eurowings", W6: "Wizz Air", AT: "Royal Air Maroc", DT: "TAAG", KQ: "Kenya Airways",
@@ -56,7 +56,7 @@ export const LOYALTY_PROGRAMS: LoyaltyProgram[] = [
   },
   {
     id: "latampass", name: "LATAM Pass", ownerAirline: "LA", alliance: null,
-    officialPartnersUrl: "https://latampass.latam.com/pt_br/companhias-aereas-parceiras",
+    officialPartnersUrl: "https://latampass.latam.com/br/pt",
     howToRedeem: "Voos LATAM no site (preço dinâmico). Parceiras pela tabela fixa via Central de Vendas (WhatsApp); não aparecem no buscador comum.",
     partnersReviewed: true,
   },

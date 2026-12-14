@@ -1,3 +1,4 @@
+import { fareSearchHref, homeBreakEven } from "./homeFare";
 import { airport } from "@/core/airportsDb";
 import type { ExploreResponse } from "@/core/contracts";
 import { airlineName } from "@/core/partners/partners";
@@ -28,6 +29,7 @@ export interface MobileRadarDeal {
   stopsLabel: string | null;
   breakEvenMiles: number | null;
   breakEvenLabel: string | null;
+  basis?: string;
   href: string;
   isSynthetic: boolean;
 }
@@ -51,31 +53,11 @@ export interface MobileRadarMapLayout {
 
 const MONTHS_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
-/** Custo médio conservador de referência para estimativa rápida do ponto de equilíbrio (R$/milheiro). */
-const REF_CPM_BRL = 25;
-
 function shortPtDate(iso: string): string {
   const m = Number(iso.slice(5, 7));
   const d = Number(iso.slice(8, 10));
   if (!m || !d) return iso;
   return `${String(d).padStart(2, "0")} ${MONTHS_PT[m - 1] ?? ""}`;
-}
-
-function estimateBreakEvenMiles(cashBrl: number, origin: string, destination: string): number | null {
-  if (!(cashBrl > 0)) return null;
-  const orig = airport(origin);
-  const dest = airport(destination);
-  const domestic = orig?.country === "BR" && dest?.country === "BR";
-  const estTaxes = domestic ? 55 : 280;
-  const net = cashBrl - estTaxes;
-  if (net <= 0) return null;
-  const raw = (net / REF_CPM_BRL) * 1000;
-  return Math.max(1000, Math.round(raw / 1000) * 1000);
-}
-
-function formatMilesShort(miles: number): string {
-  const k = Math.round(miles / 1000);
-  return `até ${k}k milhas`;
 }
 
 function regionBucket(code: string): "BR" | "SA" | "NA" | "EU" | "OTHER" {
@@ -97,6 +79,7 @@ export function buildMobileRadarDeals(
   origin: string,
   today: string,
   maxPins = 5,
+  saved: number | null = null,
 ): MobileRadarDeal[] {
   const upperOrigin = origin.trim().toUpperCase();
   const valid = items.filter(
@@ -157,7 +140,7 @@ export function buildMobileRadarDeals(
     const carrier = item.operatingCarriers[0] ? airlineName(item.operatingCarriers[0]) : null;
     const stopsLabel =
       item.stops === 0 ? "Direto" : item.stops != null ? `${item.stops} escala${item.stops > 1 ? "s" : ""}` : null;
-    const breakEvenMiles = estimateBreakEvenMiles(cashBrl, item.origin, item.destination);
+    const estimate = homeBreakEven(item.pricing.cashBrl!, item.origin, item.destination, !!item.returnDate, saved);
 
     return {
       id: `${item.origin}-${item.destination}-${item.departDate}`,
@@ -166,13 +149,14 @@ export function buildMobileRadarDeals(
       originCity: origInfo?.city ?? item.origin,
       destinationCity: destInfo?.city ?? item.destination,
       departDate: item.departDate,
-      shortDate: shortPtDate(item.departDate),
+      shortDate: item.returnDate ? shortPtDate(item.departDate) + " – " + shortPtDate(item.returnDate) : shortPtDate(item.departDate) + " · só ida",
       cashBrl,
       carrierName: carrier,
       stopsLabel,
-      breakEvenMiles,
-      breakEvenLabel: breakEvenMiles ? formatMilesShort(breakEvenMiles) : null,
-      href: `/busca?de=${encodeURIComponent(item.origin)}&para=${encodeURIComponent(item.destination)}&ida=${encodeURIComponent(item.departDate)}`,
+      breakEvenMiles: estimate?.miles ?? null,
+      breakEvenLabel: estimate?.label ?? null,
+      basis: estimate?.basis,
+      href: fareSearchHref(item),
       isSynthetic: item.isSynthetic,
     };
   });
@@ -226,16 +210,11 @@ function buildLandPaths(width: number, height: number): string[] {
 
 const PIN_OFFSETS: readonly [number, number][] = [
   [0, 0],
-  [0, -32],
-  [0, 32],
-  [54, -22],
-  [-54, -22],
-  [54, 22],
-  [-54, 22],
-  [0, -64],
-  [0, 64],
-  [92, 0],
-  [-92, 0],
+  [0, -48], [0, 48],
+  [124, 0], [-124, 0],
+  [0, -96], [0, 96],
+  [124, -48], [-124, -48],
+  [124, 48], [-124, 48],
 ];
 
 /**
@@ -262,7 +241,7 @@ export function projectRadarMap(
     occupied.push({ x: hub.x, y: Math.min(height - 20, hub.y + 22) });
   }
 
-  const padX = 52;
+  const padX = 64;
   const padTop = 24;
   const padBottom = 38;
   const pins: MobileRadarPin[] = [];
@@ -282,18 +261,19 @@ export function projectRadarMap(
     const ctrlY = Math.round(Math.max(8, midY - lift) * 10) / 10;
     const arcPath = `M ${startX} ${startY} Q ${ctrlX} ${ctrlY} ${x} ${y}`;
 
-    let labelX = Math.max(padX, Math.min(width - padX, x));
-    let labelY = Math.max(padTop, Math.min(height - padBottom, y));
-    for (const [dx, dy] of PIN_OFFSETS) {
-      const cx = Math.max(padX, Math.min(width - padX, x + dx));
-      const cy = Math.max(padTop, Math.min(height - padBottom, y + dy));
-      const clear = occupied.every((p) => Math.abs(p.x - cx) >= 92 || Math.abs(p.y - cy) >= 34);
-      if (clear) {
-        labelX = cx;
-        labelY = cy;
-        break;
-      }
+    const clear = (cx: number, cy: number) =>
+      occupied.every(p => Math.abs(p.x - cx) >= 124 || Math.abs(p.y - cy) >= 48);
+    const candidates = PIN_OFFSETS.map(([dx, dy]) => ({
+      labelX: Math.max(padX, Math.min(width - padX, x + dx)),
+      labelY: Math.max(padTop, Math.min(height - padBottom, y + dy)),
+    }));
+    // As demais ofertas continuam acessíveis pela lista abaixo do mapa.
+    for (let cy = padTop; cy <= height - padBottom; cy += 48) {
+      candidates.push({ labelX: padX, labelY: cy }, { labelX: width - padX, labelY: cy });
     }
+    const position = candidates.find(p => clear(p.labelX, p.labelY));
+    if (!position) continue;
+    const { labelX, labelY } = position;
     occupied.push({ x: labelX, y: labelY });
 
     pins.push({

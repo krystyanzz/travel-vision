@@ -31,7 +31,7 @@ function evidenceTag(offer: AwardOfferV2): { text: string; tone: "live" | "commu
       tone: "community",
     };
   }
-  return { text: "Tabela oficial", tone: "chart" };
+  return { text: "Faixa de referência", tone: "chart" };
 }
 
 function milesDisplay(offer: AwardOfferV2): string {

@@ -1,3 +1,4 @@
+import { SALES_WINDOW_MESSAGE } from "../../../core/search/query";
 import { exploreQuerySchema, type ErrorResponse, type ExploreQuery, type ExploreResponse,
   type ProviderCapabilities } from "../../../core/contracts";
 import { exploreCached } from "../../../core/db/explore";
@@ -48,11 +49,12 @@ export async function exploreWithDefaultDealFallback(
   usedDefaultMinimum: boolean,
 ): Promise<ExploreResponse> {
   const response = await exploreCached(repo, synthetic, filters, now, trackDemand, capabilities);
-  if (usedDefaultMinimum && !filters.cursor && filters.minDealScore !== undefined && response.items.length === 0) {
+  if (usedDefaultMinimum && filters.minDealScore !== undefined && response.items.length === 0
+      && (!filters.cursor || Number(filters.cursor.split(":")[0]) < filters.minDealScore)) {
     const fallback = await exploreCached(repo, synthetic, { ...filters, minDealScore: undefined }, now, false, capabilities);
     return {
       ...fallback,
-      pagination: { ...fallback.pagination, hasMore: false, nextCursor: null },
+      minimumRelaxed: true,
     };
   }
   return response;
@@ -63,7 +65,10 @@ export async function respondExplore(request: Request, defaultMinimum?: number) 
   const usedDefaultMinimum = raw.minDealScore === undefined && defaultMinimum !== undefined;
   if (usedDefaultMinimum) raw.minDealScore = String(defaultMinimum);
   const query = exploreQuerySchema.safeParse(raw);
-  if (!query.success) return failure("VALIDATION_ERROR", "Confira os filtros da busca.", 400);
+  if (!query.success) {
+    const dateIssue = query.error.issues.some(issue => ["departFrom", "departTo"].includes(String(issue.path[0])));
+    return failure("VALIDATION_ERROR", dateIssue ? SALES_WINDOW_MESSAGE : "Confira os filtros da busca e a ordem das datas.", 400);
+  }
   try {
     const { repo, synthetic, wake, ensureLiveSearch, capabilities } = await monitoringRuntime();
     const now = new Date();

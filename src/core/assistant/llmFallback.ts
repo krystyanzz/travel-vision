@@ -1,3 +1,4 @@
+import { SALES_HORIZON_DAYS } from "@/core/search/query";
 import { z } from "zod";
 import { place } from "../airportsDb";
 import { PT_LABELS } from "./lexicon";
@@ -172,7 +173,7 @@ function defaultModel(provider: string): string {
 
 function maxHorizonDate(todayIso: string): string {
   const dt = new Date(`${todayIso}T00:00:00Z`);
-  dt.setUTCDate(dt.getUTCDate() + 370);
+  dt.setUTCDate(dt.getUTCDate() + SALES_HORIZON_DAYS);
   return dt.toISOString().slice(0, 10);
 }
 

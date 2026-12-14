@@ -62,6 +62,6 @@ export async function searchWithMonitoringAwards(
     ]);
     return mergeMonitoringAwardsIntoSearch(base, snapshotsByRoute.flat(), fx, capabilities, now);
   } catch {
-    return base;
+    return { ...base, coverageWarning: "Cobertura parcial. Não foi possível consultar todas as fontes de tarifas." };
   }
 }

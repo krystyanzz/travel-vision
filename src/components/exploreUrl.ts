@@ -1,7 +1,7 @@
 // Chaves que pertencem aos filtros do monitor de ofertas (buildExploreSearchParams). As demais
 // (de = origem da malha, telegram = painel aberto) e a âncora (#mapa) pertencem a outras partes da página.
 const MONITOR_KEYS = [
-  "origins", "destinations", "cabin", "mode", "programs", "directOnly", "userCpmCostBrl", "minSeats", "maxMiles",
+  "origins", "destinations", "departFrom", "departTo", "cabin", "mode", "programs", "directOnly", "userCpmCostBrl", "minSeats", "maxMiles",
   "minDealScore", "verdict", "simulateError", "cursor", "limit",
 ];
 

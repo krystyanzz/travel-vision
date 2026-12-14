@@ -60,6 +60,19 @@ CITY_ALIASES.pequim = "PEK";
  * sempre avisado no "Considerei…" para o cliente trocar de cidade se quiser.
  */
 export const COUNTRY_GATEWAYS: Record<string, { code: string; name: string }> = {
+  argentina: { code: "EZE", name: "Argentina" },
+  chile: { code: "SCL", name: "Chile" },
+  uruguai: { code: "MVD", name: "Uruguai" },
+  paraguai: { code: "ASU", name: "Paraguai" },
+  peru: { code: "LIM", name: "Peru" },
+  colombia: { code: "BOG", name: "Colômbia" },
+  bolivia: { code: "VVI", name: "Bolívia" },
+  equador: { code: "UIO", name: "Equador" },
+  venezuela: { code: "CCS", name: "Venezuela" },
+  noruega: { code: "OSL", name: "Noruega" },
+  suecia: { code: "ARN", name: "Suécia" },
+  dinamarca: { code: "CPH", name: "Dinamarca" },
+  polonia: { code: "WAW", name: "Polônia" },
   suica: { code: "ZRH", name: "Suíça" },
   portugal: { code: "LIS", name: "Portugal" },
   espanha: { code: "MAD", name: "Espanha" },

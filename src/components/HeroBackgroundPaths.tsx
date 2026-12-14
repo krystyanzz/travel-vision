@@ -24,7 +24,6 @@ const ROUTE_NODES = [
 export function HeroBackgroundPaths() {
   return (
     <div className="pd-hero-bg-clip" aria-hidden="true">
-      <div className="pd-hero-radial" />
       <div className="pd-hero-paths">
         <svg
           viewBox="0 0 1440 520"

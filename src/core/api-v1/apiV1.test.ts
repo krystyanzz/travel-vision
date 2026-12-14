@@ -199,6 +199,24 @@ describe("API v1 — Availability, Calendar & Routes Services", () => {
     return repo;
   }
 
+  it("returns absolute https deepLink for cash fares without raw provider url", async () => {
+    const repo = await seedRepo();
+    const res = await queryAvailability(
+      repo,
+      {
+        origins: ["SAO"],
+        destinations: ["EUR"],
+        cabin: "business",
+        mode: "cash",
+        limit: 25,
+      },
+      { synthetic: false, now: NOW, appBaseUrl: "https://travel-vision.vercel.app" },
+    );
+
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].deepLink).toMatch(/^https:\/\/travel-vision\.vercel\.app\/api\/voos\/comprar\?/);
+  });
+
   it("returns availability enriched with Brazilian bank transfer paths and CPM verdict", async () => {
     const repo = await seedRepo();
     const res = await queryAvailability(

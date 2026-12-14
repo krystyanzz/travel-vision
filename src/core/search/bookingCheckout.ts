@@ -1,3 +1,4 @@
+import { bookingDestination } from "./bookingDomains";
 import type { Cabin } from "../types";
 import { FOREIGN_SELLER_PATTERNS } from "./brazilBookingLinks";
 
@@ -52,18 +53,8 @@ export function buildDirectCheckoutPath(input: {
 
 /** Garante que o destino do checkout é uma URL HTTPS externa válida (nunca javascript:, data: ou host interno). */
 export function isSafeCheckoutUrl(rawUrl: string | undefined): rawUrl is string {
-  if (!rawUrl) return false;
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    if (!host || host === "localhost" || host.endsWith(".local") || /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  const destination = bookingDestination(rawUrl);
+  return !!destination && (destination.seller !== "Google Voos" || destination.url.pathname === "/travel/clk/f");
 }
 
 /** Valida formato plausível de `booking_token` da SerpAPI antes de gastar cota externa. */
@@ -87,9 +78,11 @@ export function pickBestBookingOption(
 
   const candidates: (SelectedCheckout & { price: number })[] = [];
   for (const opt of options) {
+    if (!opt) continue;
     const side = opts.roundTrip ? opt.together : (opt.together ?? opt.departing);
     if (!side?.booking_request || !isSafeCheckoutUrl(side.booking_request.url)) continue;
-    const bookWith = side.book_with?.trim() || "Companhia aérea";
+    if (side.booking_request.post_data != null && typeof side.booking_request.post_data !== "string") continue;
+    const bookWith = typeof side.book_with === "string" && side.book_with.trim() || "Companhia aérea";
     const isAirline = Boolean(side.airline);
     const isBlockedForeignOta = !isAirline && FOREIGN_SELLER_PATTERNS.some((p) => p.test(bookWith));
     if (isBlockedForeignOta) continue;
@@ -229,9 +222,20 @@ export function renderAutoSubmitCheckoutHtml(input: {
       ${fields}
       <button type="submit" class="btn">Ir para a compra na ${safeSeller}</button>
     </form>
-    <a class="alt" href="${safeFallback}" rel="noopener noreferrer">Abrir site direto</a>
+    <a class="alt" href="${safeFallback}" rel="noopener noreferrer">Pesquisar esta viagem</a>
   </main>
   <script>document.getElementById("checkout-form").submit();</script>
 </body>
 </html>`;
+}
+
+export function renderBookingFallback(url: string, reason: string): string {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confira a tarifa · Travel Vision</title>
+<style>body{color-scheme:light dark;background:Canvas;color:CanvasText;font:1rem/1.6 system-ui;margin:12vh auto;padding:24px;max-width:34rem}
+h1{font-size:1.5rem}a{display:inline-block;background:#006499;color:white;padding:12px 20px;border-radius:12px}</style></head>
+<body><main><h1>Confira a tarifa novamente</h1><p>${escapeHtml(reason)}</p>
+<p>Pesquise as mesmas datas no parceiro. O voo e o preço podem mudar.</p>
+<a rel="noreferrer sponsored" href="${escapeHtml(url)}">Pesquisar esta viagem</a></main></body></html>`;
 }

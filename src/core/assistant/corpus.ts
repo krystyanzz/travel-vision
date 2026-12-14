@@ -202,7 +202,7 @@ export const CORPUS: [string, Expect, string?][] = [
   ["quero levar minha familia pra orlando nas ferias de janeiro por 2 semanas", { i: "ferias", d: "MCO", jan: "2027-01-01..2027-01-31", dur: "13-16" }],
   ["tem voo direto de vitoria pra são paulo amanhã de manhã?", { i: "buscar", o: "VIX", d: "SAO", ida: "2026-11-06", dir: true }],
   ["me mostra o melhor preço pra Tóquio no ano que vem", { i: "ferias", d: "TYO", per: "2027-01..2027-12" }],
-  ["partindo de Campinas pro Chile em agosto", { i: "buscar", o: "VCP", d: null, falta: "destino" }],
+  ["partindo de Campinas pro Chile em agosto", { i: "buscar", o: "VCP", d: "SCL" }],
   ["viagem de 5 dias pra Buenos Aires em maio gastando até 2.500", { i: "ferias", d: "BUE", dur: "5-5", teto: 2500 }],
   ["menor preço pra lisboa em março", { i: "ferias", d: "LIS", per: "2027-03..2027-03" }],
 

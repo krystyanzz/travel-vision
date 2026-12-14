@@ -73,6 +73,10 @@ describe("bookingCheckout — checkout direto da passagem", () => {
 
   it("rejeita URLs inseguras (javascript:, http:, localhost)", () => {
     expect(isSafeCheckoutUrl("https://www.google.com/travel/clk/f")).toBe(true);
+    for (const url of ["https://loja.com.br", "https://www.voegol.com.br.fake.com.br/", "https://www.google.com/redirect",
+      "https://user@www.decolar.com/", "https://[::1]/", "https://www.decolar.com:444/"]) {
+      expect(isSafeCheckoutUrl(url)).toBe(false);
+    }
     expect(isSafeCheckoutUrl("javascript:alert(1)")).toBe(false);
     expect(isSafeCheckoutUrl("http://www.google.com/travel/clk/f")).toBe(false);
     expect(isSafeCheckoutUrl("https://localhost/foo")).toBe(false);

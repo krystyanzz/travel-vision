@@ -790,6 +790,15 @@ O custo pessoal recalcula o CPM, o veredito e o score em até três páginas de 
 
 Retorna o mesmo formato de `items` + `pagination` + `cache` de `/api/explore`, pré-ordenado por `dealScore DESC, id ASC` e focado em oportunidades prontas para destaque na UI e no comando `/explorar <IATA>` do Telegram.
 
+O campo opcional `minimumRelaxed: true` sinaliza que o corte padrão do feed foi flexibilizado. A paginação usa `hasMore` e o cursor da consulta efetivamente retornada. Um corte explícito não é flexibilizado.
+
+#### Regras compartilhadas com a busca e as férias
+
+- `/api/explore` aceita cidades como `BUE`, expande os aeroportos antes da consulta e elimina duplicatas. `departFrom` e `departTo` são datas civis inclusivas.
+- A janela vai de hoje até 330 dias. Nas férias contam apenas as combinações em que a volta também cabe nesse prazo. Se o monitoramento falhar, `/api/voos` e `/api/ferias` podem retornar `coverageWarning` junto com os dados locais.
+- Na apresentação, `checkout` tenta comprar uma tarifa específica, `search` abre uma pesquisa e `portal` abre o site institucional. Se o token de compra falhar, `/api/voos/comprar` retorna HTML com motivo, pesquisa alternativa e cabeçalho `X-TV-Booking`.
+- O Assistente aceita texto e contexto opcional ou um pedido já interpretado para atualização. Corpos inválidos retornam HTTP 400.
+
 ### 8.4 Parser de Alerta em Linguagem Natural — `POST /api/alerts/parse-nl`
 
 **Request:**

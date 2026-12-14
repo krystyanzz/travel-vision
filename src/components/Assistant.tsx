@@ -166,8 +166,14 @@ export function Assistant({ initialQuery }: { initialQuery?: string } = {}) {
     const plan = originChangePlan(previous, code);
     if (plan.kind === "reask") await send(plan.text, { origin: code, keepDraft: true });
     else if (plan.kind === "rebuild" && previous) {
-      const origin = await placeRef(plan.code);
-      await ask(rebuildOriginText(origin), { parsed: withOrigin(previous, origin) });
+      const hasOtherGap =
+        previous.missing.some((m) => m !== "origem") || previous.ambiguous.some((a) => a.field !== "origem");
+      if (hasOtherGap) {
+        await send(`e saindo de ${plan.code}`, { origin: plan.code, keepDraft: true });
+      } else {
+        const origin = await placeRef(plan.code);
+        await ask(rebuildOriginText(origin), { parsed: withOrigin(previous, origin) });
+      }
     }
   };
 

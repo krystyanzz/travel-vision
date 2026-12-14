@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { brl, brl2, int, parseDecimalInput, toDecimalInput } from "@/components/format";
 import {
   breakEvenSentence,
+  comparatorCost,
   rangeFitSentence,
   readSimulatorScenario,
   reviewedLabel,
@@ -94,7 +95,7 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
   const [bonus, setBonus] = useState<string | null>(null);
   const promoBonus = route ? bonuses[`${route.from}>${route.to}`] ?? 0 : 0;
   const bonusValue = bonus ?? String(promoBonus);
-  const transfer = route
+  const transfer = route && num(points) > 0 && num(srcCost) > 0
     ? simulateTransfer({ points: num(points), sourceCostPerThousand: num(srcCost), ratio: route.ratio, bonusPercent: num(bonusValue) })
     : null;
 
@@ -125,11 +126,7 @@ export function SimulatorClient({ scenario = null }: { scenario?: SimulatorScena
   const cpmFromScenario = scenario ? scenarioCpm(scenario) : null;
   const [myCost, setMyCost] = useState<string | null>(cpmFromScenario ? toDecimalInput(cpmFromScenario.cpmBrl) : null);
   const usingSavedMilheiro = myCost === null && !cpmFromScenario && savedMilheiro != null;
-  const myCostValue =
-    myCost ??
-    (usingSavedMilheiro
-      ? toDecimalInput(savedMilheiro)
-      : toDecimalInput(transfer?.costPerThousand ?? 20));
+  const myCostValue = comparatorCost(myCost, savedMilheiro, transfer?.costPerThousand);
   const myCostIsBenchmark = cpmFromScenario?.basis === "benchmark" && myCost === toDecimalInput(cpmFromScenario.cpmBrl);
   const isSavedValue = (value: number | null) =>
     value != null && savedMilheiro != null && Math.abs(savedMilheiro - value) < 0.01;

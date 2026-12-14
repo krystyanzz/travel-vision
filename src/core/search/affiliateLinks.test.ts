@@ -107,6 +107,7 @@ describe("wrapAffiliateUrl", () => {
   });
 
   it("recusa destinos não HTTPS", () => {
+    expect(wrapAffiliateUrl("https://loja.com.br/x", IMPACT)).toBeNull();
     expect(wrapAffiliateUrl("http://www.decolar.com/x", IMPACT)).toBeNull();
     expect(wrapAffiliateUrl("javascript:alert(1)", IMPACT)).toBeNull();
   });
@@ -126,7 +127,7 @@ describe("resolveOutboundBookingUrl / applyAffiliateTracking", () => {
   it("embrulha Skyscanner BR (cabines premium) com o tracking Impact", () => {
     const input = { ...trip, cabin: "business" as const };
     const action = resolveOutboundBookingUrl(input, env);
-    expect(action.label).toBe("Comprar no Skyscanner BR");
+    expect(action.label).toBe("Pesquisar esta viagem");
     expect(new URL(action.url).searchParams.get("u")).toBe(buildSkyscannerBrUrl(input));
   });
 
@@ -137,7 +138,7 @@ describe("resolveOutboundBookingUrl / applyAffiliateTracking", () => {
     expect(new URL(action.url).searchParams.get("to")).toBe(buildDecolarUrl(trip));
   });
 
-  it.each(["G3", "LA", "AD", "CM", "TP"])("preserva o link direto da companhia aérea %s", carrier => {
+  it.each(["CM"])("preserva o link direto da companhia aérea %s", carrier => {
     const input = { ...trip, carrier };
     expect(resolveOutboundBookingUrl(input, env)).toEqual(resolveDirectPurchaseFallback(input));
   });
@@ -148,9 +149,9 @@ describe("resolveOutboundBookingUrl / applyAffiliateTracking", () => {
   });
 
   it("não aplica wrapper de um parceiro ao outro nem a hosts desconhecidos", () => {
-    const decolar = { url: buildDecolarUrl(trip), label: "Comprar na Decolar", targetName: "Decolar" };
+    const decolar = { kind: "search" as const, url: buildDecolarUrl(trip), label: "Comprar na Decolar", targetName: "Decolar" };
     expect(applyAffiliateTracking(decolar, { SKYSCANNER_AFFILIATE_BASE_URL: IMPACT })).toEqual(decolar);
-    const other = { url: "https://www.skyscanner.com.br.evil.example.com/x", label: "x", targetName: "x" };
+    const other = { kind: "search" as const, url: "https://www.skyscanner.com.br.evil.example.com/x", label: "x", targetName: "x" };
     expect(applyAffiliateTracking(other, env)).toEqual(other);
   });
 });

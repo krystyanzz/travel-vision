@@ -2,7 +2,7 @@
 //
 // ATENÇÃO — DADO DE REFERÊNCIA, NÃO É DISPONIBILIDADE AO VIVO:
 // - Nunca é gravado em `fare_snapshots`, nunca vira linha da tabela de ofertas e nunca é apresentado
-//   como assento disponível. A UI sempre rotula como "Tabela oficial de referência".
+//   como assento disponível. A UI diferencia tabela de referência e portal do programa.
 // - As faixas são valores típicos de um trecho só de ida por passageiro, revisados em `lastReviewed`,
 //   e mudam sem aviso (tabelas dinâmicas, períodos peak/off-peak, promoções). Confira sempre a fonte oficial.
 // - Paridades de transferência são as padrão sem bônus; `ratio: null` significa "conferir no app do banco".
@@ -58,7 +58,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     typicalMilesFrom: 42_500, typicalMilesTo: 68_000, estimatedTaxesBrl: 1_500, pricing: "distance_chart",
     transferPartnersBr: [withRatio(ESFERA, "2:1"), withRatio(LIVELO, "3,5:1")],
     highlight: "Tabela por distância com datas off-peak: um dos menores custos em Executiva direta Brasil–Europa. A Iberia cobra sobretaxa de combustível.",
-    officialSourceUrl: "https://www.iberia.com/br/iberia-plus/", lastReviewed: "2026-11",
+    officialSourceUrl: "https://www.iberia.com/br/iberia-club/", lastReviewed: "2026-11",
   },
   {
     id: "qatar-gru-doh-business", kind: "reference_table",
@@ -166,7 +166,7 @@ export const SWEET_SPOTS: readonly SweetSpot[] = [
     typicalMilesFrom: 110_000, typicalMilesTo: 300_000, estimatedTaxesBrl: 600, pricing: "dynamic",
     transferPartnersBr: [LIVELO, ESFERA, ITAU, C6],
     highlight: "Azul Business direta de Viracopos; o Clube Azul e transferências bonificadas são o caminho para baixar o custo.",
-    officialSourceUrl: "https://www.voeazul.com.br/br/pt/azul-fidelidade", lastReviewed: "2026-11",
+    officialSourceUrl: "https://www.voeazul.com.br/br/pt/programa-fidelidade", lastReviewed: "2026-11",
   },
 ];
 

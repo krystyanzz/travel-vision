@@ -116,3 +116,13 @@ describe("searchWithMonitoringAwards round-trip (E1)", () => {
     expect(result.trips[0].offers).toHaveLength(2);
   });
 });
+
+it("sinaliza cobertura parcial em vez de confundir falha do monitor com busca vazia", async () => {
+  const repo = new MemoryMonitoringRepository();
+  repo.routeStates = async () => { throw new Error("monitor indisponível"); };
+  const store = openStore(":memory:");
+  const result = await searchWithMonitoringAwards(store, {
+    origin: "GRU", destination: "EZE", departDate: "2027-02-10", returnDate: null, cabin: "economy",
+  }, { repo, now: NOW });
+  expect(result.coverageWarning).toContain("Cobertura parcial");
+});

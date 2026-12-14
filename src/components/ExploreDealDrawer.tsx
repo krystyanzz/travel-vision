@@ -98,7 +98,7 @@ function BreakEvenPanel({ view }: { view: BreakEvenView }) {
                 rel="noopener noreferrer"
                 className="tv-breakeven-ref-link"
               >
-                Ver tabela oficial<span className="visually-hidden"> (abre em nova aba)</span>
+                Consultar o programa<span className="visually-hidden"> (abre em nova aba)</span>
               </a>
             </p>
           </div>
@@ -114,7 +114,7 @@ function BreakEvenPanel({ view }: { view: BreakEvenView }) {
                 rel="noopener noreferrer"
                 className="tv-breakeven-ref-link"
               >
-                Ver tabela oficial<span className="visually-hidden"> (abre em nova aba)</span>
+                Consultar o programa<span className="visually-hidden"> (abre em nova aba)</span>
               </a>
             </p>
           </details>

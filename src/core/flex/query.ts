@@ -1,3 +1,4 @@
+import { SALES_WINDOW_MESSAGE, salesEnd } from "../search/query";
 import type { FlexQuery } from "./engine";
 
 // Validação do pedido de Férias flexíveis (vem da URL). Sem dependência de servidor.
@@ -32,6 +33,10 @@ export function parseFlexQuery(p: URLSearchParams, today = new Date()): { ok: tr
   const maxDays = Number(p.get("max") ?? minDays);
   if (!Number.isInteger(minDays) || !Number.isInteger(maxDays) || minDays < 1 || maxDays > MAX_DAYS || maxDays < minDays) {
     return { ok: false, error: `Duração inválida: de 1 a ${MAX_DAYS} dias, com o mínimo menor ou igual ao máximo.` };
+  }
+
+  if (fromMonth > lastDepartureMonth(minDays, today)) {
+    return { ok: false, error: SALES_WINDOW_MESSAGE + " A volta também precisa caber nesse prazo." };
   }
 
   const teto = p.get("teto");
@@ -72,4 +77,9 @@ export function flexMonths(q: Pick<FlexQuery, "fromMonth" | "toMonth">): string[
     }
   }
   return out;
+}
+
+/** Último mês em que a viagem pode começar e ainda ter uma volta dentro da janela. */
+export function lastDepartureMonth(minDays: number, today = new Date()): string {
+  return new Date(Date.parse(salesEnd(today)) - minDays * 86_400_000).toISOString().slice(0, 7);
 }

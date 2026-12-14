@@ -11,7 +11,7 @@ function TelegramFloatingPopupInner() {
   const fabRef = useRef<HTMLButtonElement>(null);
 
   // /explorar e /busca já têm botões contextuais dedicados ("Alertas no Telegram" / "Me avise sobre esta rota").
-  if (path === "/explorar" || path === "/busca") return null;
+  if (path === "/" || path === "/explorar" || path === "/busca") return null;
 
   function closeSheet() {
     setSheetOpen(false);

@@ -2488,21 +2488,17 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 }
 .explore-page .tv-explore-shell article.xp-card[data-active="true"] {
   border-color: var(--pd-accent-border);
-  box-shadow: 0 0 0 3px var(--pd-accent-tint);
+  box-shadow: none;
 }
-.explore-page .tv-explore-shell article.xp-card.pd-beam.is-best {
-  border-color: var(--pd-border-strong);
-}
-
 /* Topo "boarding pass": selo de cabine único e sem repetição abaixo */
 .explore-page .tv-explore-shell article.xp-card > .m-xp-bp-top {
   padding-bottom: var(--pd-s-3);
   border-bottom: 1px dashed var(--pd-border-strong);
 }
 .explore-page .tv-explore-shell article.xp-card .m-bp-trip {
-  padding: 3px var(--pd-s-3);
-  background: var(--pd-elevated);
-  border: 1px solid var(--pd-border);
+  padding: 0;
+  background: none;
+  border: 0;
   color: var(--pd-text);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -2521,19 +2517,6 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 }
 .explore-page .tv-explore-shell article.xp-card > header h2 {
   margin: var(--pd-s-1) 0 0;
-}
-.explore-page .tv-explore-shell .xp-best-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 0 var(--pd-s-2);
-  border-radius: 999px;
-  background: var(--pd-accent-tint);
-  border: 1px solid var(--pd-accent-border);
-  color: var(--xp-link);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
 }
 /* header + itinerário agrupados (Lei da Proximidade): gap de 12px vira 4px */
 .explore-page .tv-explore-shell article.xp-card > .xp-itinerary {
@@ -2940,4 +2923,15 @@ details[open] > .tv-ref-summary .tv-ref-title::before {
 .explore-page .tv-explore-shell .tv-seat-badge {
   font-size: 0.8125rem;
   min-height: 24px;
+}
+
+.xp-period { margin: 0 0 16px; padding: 0; border: 0; display: grid; gap: 12px; min-width: 0; }
+.xp-period legend { font-weight: 600; margin-bottom: 8px; }
+.xp-period label { display: grid; gap: 4px; font-size: 14px; }
+.xp-period input { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+.xp-controls, .xp-preview { max-width: calc(100% - 32px); }
+.xp-pin { max-width: 140px; font-size: 13px; }
+
+.explore-page .tv-explore-shell :is(.xp-segment button, .tv-active-chip) {
+  min-height: var(--tv-target);
 }

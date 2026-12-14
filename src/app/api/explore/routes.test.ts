@@ -154,3 +154,9 @@ it("filters awards by minimum seats and exposes safe provider capabilities", asy
     expect((await explore(get("/explore?" + invalid))).status).toBe(400);
   }
 });
+
+it("expande a região metropolitana antes de consultar", async () => {
+  const response = await explore(get("/explore?destinations=BUE,EZE"));
+  expect(response.status).toBe(200);
+  expect((await response.json()).query.destinations).toEqual(["EZE", "AEP"]);
+});

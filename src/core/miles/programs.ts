@@ -44,7 +44,7 @@ export interface TransferRoute {
 const REVIEWED = "2026-11-30";
 const LIVELO_URL = "https://www.livelo.com.br";
 const ESFERA_URL = "https://www.esfera.com.vc";
-const C6_URL = "https://www.c6bank.com.br/atomos/";
+const C6_URL = "https://www.c6bank.com.br/";
 const ITAU_URL = "https://www.itau.com.br/cartoes/";
 
 export const TRANSFER_ROUTES: TransferRoute[] = [

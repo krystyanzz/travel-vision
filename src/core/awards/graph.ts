@@ -63,7 +63,7 @@ interface ExtraPartnerEdge {
 }
 
 const CHART_REVIEWED = "2026-12-09";
-const TAP_STAR_URL = "https://www.flytap.com/pt-br/miles-and-go/usar-milhas/voos-parceiros";
+const TAP_STAR_URL = "https://www.flytap.com/pt-br/miles-and-go";
 const AVIOS_URL = "https://www.iberia.com/br/iberia-club/";
 const AEROPLAN_URL = "https://www.aircanada.com/ca/en/aco/home/aeroplan/partners.html";
 const AA_PARTNERS_URL = "https://www.aa.com/i18n/aadvantage-program/miles/partners/airline/airline-partners.jsp";

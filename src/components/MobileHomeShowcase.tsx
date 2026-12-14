@@ -1,17 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useSavedMilheiro } from "./userMilheiro";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { FareItem } from "@/core/contracts";
 import { fetchExplore } from "@/lib/exploreApi";
 import { Assistant } from "./Assistant";
 import { defaultMonitorOrigin, readRememberedOrigin, type MetroOrigins } from "./exploreState";
 import { brl, localCivilDate } from "./format";
-import { homeCopy } from "./homeCopy";
 import {
   buildMobileRadarDeals,
   MOBILE_HOME_HUBS,
   projectRadarMap,
-  type MobileRadarDeal,
 } from "./mobileHomeRadar";
 import { QuickSearch } from "./QuickSearch";
 import { TelegramConnectSheet } from "./TelegramConnect";
@@ -25,9 +25,9 @@ const QUICK_PROMPTS = [
 ] as const;
 
 type RadarState =
-  | { status: "loading"; deals: MobileRadarDeal[] }
-  | { status: "ready"; deals: MobileRadarDeal[] }
-  | { status: "error"; deals: MobileRadarDeal[] };
+  | { status: "loading"; items: FareItem[] }
+  | { status: "ready"; items: FareItem[] }
+  | { status: "error"; items: FareItem[] };
 
 /**
  * Home Mobile (<= 768px): Direção D + F — Cinema de Aviação (Dreamliner full-bleed + busca Liquid Glass)
@@ -35,13 +35,10 @@ type RadarState =
  * Invisível no desktop (>= 769px); preserva o menu inferior de 5 abas intacto.
  */
 export function MobileHomeShowcase({
-  awardLive = false,
   metroOrigins = {},
 }: {
-  awardLive?: boolean;
   metroOrigins?: MetroOrigins;
 }) {
-  const copy = homeCopy(awardLive);
   const isMobile = useMedia("(max-width: 768px)");
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState("GRU");
@@ -49,7 +46,8 @@ export function MobileHomeShowcase({
   const [assistantSheetQuery, setAssistantSheetQuery] = useState<string | null>(null);
   const [datesSheetOpen, setDatesSheetOpen] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
-  const [radar, setRadar] = useState<RadarState>({ status: "loading", deals: [] });
+  const { savedMilheiro } = useSavedMilheiro();
+  const [radar, setRadar] = useState<RadarState>({ status: "loading", items: [] });
   const [selectedDest, setSelectedDest] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -84,7 +82,7 @@ export function MobileHomeShowcase({
   useEffect(() => {
     if (!isMobile) return;
     const controller = new AbortController();
-    setRadar((prev) => ({ status: "loading", deals: prev.deals }));
+    setRadar((prev) => ({ status: "loading", items: prev.items }));
     fetchExplore(
       {
         origins: [origin],
@@ -103,27 +101,33 @@ export function MobileHomeShowcase({
       .then((outcome) => {
         if (controller.signal.aborted) return;
         if (!outcome.ok) {
-          setRadar({ status: "error", deals: [] });
+          setRadar({ status: "error", items: [] });
           return;
         }
-        const today = localCivilDate(new Date());
-        const deals = buildMobileRadarDeals(outcome.data.items, origin, today, 5);
-        setRadar({ status: "ready", deals });
-        setSelectedDest((prev) =>
-          prev && deals.some((d) => d.destination === prev) ? prev : (deals[0]?.destination ?? null),
-        );
+        setRadar({ status: "ready", items: outcome.data.items });
       })
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === "AbortError") return;
-        setRadar({ status: "error", deals: [] });
+        setRadar({ status: "error", items: [] });
       });
     return () => controller.abort();
   }, [isMobile, origin]);
 
-  const mapLayout = useMemo(() => projectRadarMap(origin, radar.deals, 340, 260), [origin, radar.deals]);
-  const topDeal = radar.deals[0] ?? null;
+  const deals = useMemo(
+    () => buildMobileRadarDeals(radar.items, origin, localCivilDate(new Date()), 5, savedMilheiro),
+    [radar.items, origin, savedMilheiro],
+  );
+
+  useEffect(() => {
+    setSelectedDest((prev) =>
+      prev && deals.some((d) => d.destination === prev) ? prev : (deals[0]?.destination ?? null),
+    );
+  }, [deals]);
+
+  const mapLayout = useMemo(() => projectRadarMap(origin, deals, 340, 260), [origin, deals]);
+  const topDeal = deals[0] ?? null;
   const activeDeal =
-    radar.deals.find((d) => d.destination === selectedDest) ?? topDeal;
+    deals.find((d) => d.destination === selectedDest) ?? topDeal;
 
   function submitQuery(raw?: string) {
     const target = (raw ?? query).trim();
@@ -140,7 +144,6 @@ export function MobileHomeShowcase({
     <div className="m-home-showcase m-df-home" data-testid="mobile-home-showcase">
       {/* 1. HERO ATMOSFÉRICO LIMPO: busca rápida + menor tarifa real (sem avião no fundo) */}
       <section className="m-df-hero" aria-labelledby="m-df-title">
-        <div className="m-df-hero-aura" aria-hidden="true" />
 
         <div className="container m-df-hero-inner">
           <div className="m-df-origin-row">
@@ -150,22 +153,16 @@ export function MobileHomeShowcase({
               onClick={() => setOriginSheetOpen(true)}
               aria-label={`Aeroporto de saída: ${origin}. Toque para trocar`}
             >
-              <span className="m-df-origin-dot" aria-hidden="true" />
               <span>Saindo de</span>
               <strong className="mono" translate="no">{origin}</strong>
               <svg width="12" height="12" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path d="M5 7.5 10 12.5 15 7.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            <span className="m-df-kicker-tag">
-              {awardLive ? "Dinheiro + milhas" : "Preços reais"}
-            </span>
           </div>
 
-          <h1 id="m-df-title" className="m-df-h1">
-            Para onde o seu <span className="m-df-accent">próximo voo</span> leva?
-          </h1>
-          <p className="m-df-lead">{copy.desktopLead}</p>
+          <h1 id="m-df-title" className="m-df-h1">Para onde você quer viajar?</h1>
+          <p className="m-df-lead">Compare passagens em reais e milhas.</p>
 
           <form
             className="m-df-search"
@@ -221,7 +218,7 @@ export function MobileHomeShowcase({
           {topDeal ? (
             <Link href={topDeal.href} className="m-df-peek" data-testid="mobile-home-top-deal">
               <div className="m-df-peek-left">
-                <span className="m-df-peek-k">Menor preço de {topDeal.origin}</span>
+                <span className="m-df-peek-k">{topDeal.isSynthetic ? "Demonstração" : "Menor preço de " + topDeal.origin}</span>
                 <strong className="m-df-peek-route">
                   {topDeal.destinationCity} <span className="m-df-peek-iata mono" translate="no">({topDeal.destination})</span>
                 </strong>
@@ -232,7 +229,7 @@ export function MobileHomeShowcase({
               <div className="m-df-peek-right">
                 <strong className="m-df-peek-price mono">{brl(topDeal.cashBrl)}</strong>
                 {topDeal.breakEvenLabel ? (
-                  <span className="m-df-peek-eq">Equilíbrio: {topDeal.breakEvenLabel}</span>
+                  <span className="m-df-peek-eq" title={topDeal.basis}>Equilíbrio estimado<br />{topDeal.breakEvenLabel}</span>
                 ) : null}
               </div>
             </Link>
@@ -390,7 +387,7 @@ export function MobileHomeShowcase({
                       </span>
                       {activeDeal.breakEvenLabel ? (
                         <span className="m-df-sel-eq">
-                          Equilíbrio: {activeDeal.breakEvenLabel} · faixa estimada
+                          Equilíbrio: {activeDeal.breakEvenLabel} · {activeDeal.basis}
                         </span>
                       ) : null}
                     </div>
@@ -403,9 +400,9 @@ export function MobileHomeShowcase({
                   </div>
 
                   {/* Alternativa acessível em lista horizontal para seleção rápida com o polegar */}
-                  {radar.deals.length > 1 ? (
+                  {deals.length > 1 ? (
                     <div className="m-df-dest-rail" role="tablist" aria-label="Destinos no radar">
-                      {radar.deals.map((deal) => {
+                      {deals.map((deal) => {
                         const active = activeDeal.destination === deal.destination;
                         return (
                           <button

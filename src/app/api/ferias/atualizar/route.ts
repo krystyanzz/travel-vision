@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { feriasCacheKey, getSharedSearchCache } from "@/core/db/searchCache";
 import type { FlexResult } from "@/core/flex/engine";
-import { flexMonths, parseFlexQuery } from "@/core/flex/query";
+import { flexMonths, lastDepartureMonth, parseFlexQuery } from "@/core/flex/query";
 import { flexSearchWithMonitoring } from "@/core/flex/withMonitoring";
 import { checkRateLimitAsync, clientIpFromRequest } from "@/core/http/rateLimit";
 import { policyBlock, refreshRoute } from "@/core/robots/engine";
@@ -26,7 +26,8 @@ export async function POST(req: Request) {
   const parsed = parseFlexQuery(sp);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const q = parsed.query;
-  const allMonths = flexMonths(q);
+  const lastMonth = lastDepartureMonth(q.minDays);
+  const allMonths = flexMonths(q).filter(month => month <= lastMonth);
   const singleMonth = sp.get("mes");
   if (singleMonth !== null && (!MONTH.test(singleMonth) || !allMonths.includes(singleMonth))) {
     return NextResponse.json({ error: "Mês solicitado inválido ou fora do período." }, { status: 400 });

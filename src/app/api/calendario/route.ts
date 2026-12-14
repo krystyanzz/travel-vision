@@ -1,3 +1,4 @@
+import { SALES_WINDOW_MESSAGE, salesEnd } from "@/core/search/query";
 import { NextResponse } from "next/server";
 import { calendarioCacheKey, getSharedSearchCache } from "@/core/db/searchCache";
 import { refreshRoute } from "@/core/robots/engine";
@@ -7,7 +8,7 @@ import { dayPricesWithMonitoring } from "@/core/search/monitoringCalendar";
 
 // Menor preço real por dia (só ida), nos dois sentidos, combinando cache compartilhado Neon + monitoramento + robôs.
 const IATA = /^[A-Z]{3}$/;
-const MONTH = /^\d{4}-\d{2}$/;
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 
 interface CalendarPayload {
   ida: Record<string, number>;
@@ -18,10 +19,16 @@ export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
   const de = (p.get("de") ?? "").toUpperCase();
   const para = (p.get("para") ?? "").toUpperCase();
-  const meses = (p.get("meses") ?? "").split(",").filter((m) => MONTH.test(m)).slice(0, 3);
-  if (!IATA.test(de) || !IATA.test(para) || de === para || !meses.length) {
+  const requested = (p.get("meses") ?? "").split(",").filter((m) => MONTH.test(m)).slice(0, 3);
+  if (!IATA.test(de) || !IATA.test(para) || de === para || !requested.length) {
     return NextResponse.json({ error: "Parâmetros inválidos" }, { status: 400 });
   }
+
+  const now = new Date();
+  const first = now.toISOString().slice(0, 7);
+  const last = salesEnd(now).slice(0, 7);
+  const meses = requested.filter(month => month >= first && month <= last);
+  if (!meses.length) return NextResponse.json({ error: SALES_WINDOW_MESSAGE }, { status: 400 });
 
   const store = defaultStore();
   const cache = getSharedSearchCache();

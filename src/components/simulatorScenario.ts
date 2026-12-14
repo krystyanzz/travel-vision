@@ -1,3 +1,4 @@
+import { toDecimalInput } from "./format";
 import type { BreakEven } from "@/core/cpm/breakEven";
 import { PROGRAMS } from "@/core/miles/programs";
 import { estimateSweetSpotCost, SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
@@ -143,4 +144,11 @@ export function rangeFitSentence(range: { from: number; to: number }, be: BreakE
   if (fit === "all") return `Toda a faixa típica (${miles(range.from)}–${miles(range.to)} milhas) compensaria.`;
   if (fit === "part" && be.kind === "ceiling") return `Só o começo da faixa típica compensaria: até ${miles(be.miles)} milhas.`;
   return `A faixa típica começa em ${miles(range.from)} milhas, acima do equilíbrio: pagar em dinheiro tende a valer mais.`;
+}
+
+/** Apenas o valor digitado no comparador pode declarar milhas gratuitas. */
+export function comparatorCost(entered: string | null, saved: number | null, transfer?: number | null): string {
+  if (entered !== null) return entered;
+  const inherited = saved ?? transfer;
+  return inherited != null && inherited > 0 && Number.isFinite(inherited) ? toDecimalInput(inherited) : "";
 }

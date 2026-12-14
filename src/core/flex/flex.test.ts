@@ -111,6 +111,8 @@ describe("Férias flexíveis: fontes, pedido e carregamento", () => {
   it("valida o pedido da URL", async () => {
     const { parseFlexQuery } = await import("./query");
     const now = new Date("2026-11-05T12:00:00Z");
+    expect(parseFlexQuery(new URLSearchParams("de=GRU&para=EZE&de_mes=2030-01"), now))
+      .toMatchObject({ ok: false, error: expect.stringContaining("330") });
     const ok = parseFlexQuery(new URLSearchParams("de=vix&para=mad&de_mes=2027-01&ate_mes=2027-12&min=14&max=21&direto=1&dias=5,6"), now);
     expect(ok).toMatchObject({ ok: true, query: { origin: "VIX", destination: "MAD", minDays: 14, maxDays: 21, directOnly: true, weekdays: [5, 6] } });
     expect(parseFlexQuery(new URLSearchParams("de=VIX&para=MAD&de_mes=2027-01&ate_mes=2028-02"), now).ok).toBe(false); // mais de 12 meses

@@ -1,5 +1,7 @@
 "use client";
 
+import { salesEnd } from "@/core/search/query";
+
 import {
   useMemo,
   useCallback,
@@ -359,8 +361,21 @@ function readInitialFilters(params: URLSearchParams): ExploreFilters {
     .map((p) => p.trim().toLowerCase())
     .filter((p) => PROGRAM_OPTIONS.some((opt) => opt.id === p));
 
+  const nowLocal = new Date();
+  const localToday = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
+  const rawDepartFrom = params.get("departFrom") || undefined;
+  const rawDepartTo = params.get("departTo") || undefined;
+  const departTo = rawDepartTo && rawDepartTo >= localToday ? rawDepartTo : undefined;
+  const departFrom = rawDepartFrom
+    ? rawDepartFrom < localToday
+      ? (departTo ? localToday : undefined)
+      : rawDepartFrom
+    : undefined;
+
   return {
     ...DEFAULT_FILTERS,
+    departFrom,
+    departTo: departFrom && departTo && departTo < departFrom ? undefined : departTo,
     origins,
     destinations,
     cabin,
@@ -415,6 +430,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
   const groups = useMemo(() => groupOffersByDestination(items), [items]);
   const cabinStripRef = useRef<HTMLDivElement>(null);
 
+  const displayedKey = useRef("");
   const loadExplore = useCallback(async (nextFilters: ExploreFilters, append = false, allowMissRetry = true) => {
     abortRef.current?.abort();
     if (missTimerRef.current) {
@@ -433,6 +449,11 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
     setHttpError(null);
 
     const filterKey = exploreFiltersKey(nextFilters);
+    if (displayedKey.current !== filterKey) {
+      setItems([]);
+      setResponse(null);
+      displayedKey.current = filterKey;
+    }
     try {
       const outcome = await fetchExplore(nextFilters, controller.signal);
       if (controller.signal.aborted) return;
@@ -667,6 +688,11 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
 
   // Chips ativos exibidos SOMENTE quando algum filtro está selecionado
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
+    ...(["departFrom", "departTo"] as const).flatMap(key => {
+      const date = filters[key];
+      return date ? [{ key, label: (key === "departFrom" ? "A partir de " : "Até ") + date.split("-").reverse().join("/"),
+        onRemove: () => setFilters(prev => ({ ...prev, [key]: undefined })) }] : [];
+    }),
     ...filters.origins.map((code) => ({
       key: `orig-${code}`,
       label: `Saindo de ${code}`,
@@ -737,12 +763,28 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
 
   const showDevCorner =
     process.env.NODE_ENV !== "production" && cache?.isSynthetic === true;
-  const moreCount =
+  const periodCount = filters.departFrom || filters.departTo ? 1 : 0;
+  const periodFields = (
+    <fieldset className="xp-period">
+      <legend>Período de partida</legend>
+      <label>De
+        <input className="input" type="date" min={new Date().toISOString().slice(0, 10)} max={filters.departTo || salesEnd()}
+          value={filters.departFrom ?? ""} onChange={e => { const value = e.currentTarget.value;
+            setFilters(prev => ({ ...prev, departFrom: value || undefined })); }} />
+      </label>
+      <label>Até
+        <input className="input" type="date" min={filters.departFrom || new Date().toISOString().slice(0, 10)} max={salesEnd()}
+          value={filters.departTo ?? ""} onChange={e => { const value = e.currentTarget.value;
+            setFilters(prev => ({ ...prev, departTo: value || undefined })); }} />
+      </label>
+    </fieldset>
+  );
+  const moreCount = periodCount +
     (filters.mode !== "both" ? 1 : 0) +
     (filters.directOnly ? 1 : 0) +
     (filters.minSeats != null ? 1 : 0) +
     (filters.maxMiles != null ? 1 : 0);
-  const mobileFilterCount = countExploreSheetFilters(filters);
+  const mobileFilterCount = countExploreSheetFilters(filters) + periodCount;
   const mobileOriginSummary =
     filters.origins.length === 1
       ? filters.origins[0]
@@ -981,7 +1023,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
         {/* Mais filtros */}
         <FilterPopover {...sheetEvents}
           label="Mais filtros"
-          onClear={() => setFilters(prev => ({ ...prev, mode: "both", directOnly: false, minSeats: null, maxMiles: null }))}
+          onClear={() => setFilters(prev => ({ ...prev, mode: "both", directOnly: false, minSeats: null, maxMiles: null, departFrom: undefined, departTo: undefined }))}
           activeCount={moreCount}
           align="end"
           testId="popover-more"
@@ -989,7 +1031,8 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
           {() => (
             <div className="tv-pop-body tv-pop-more">
               <div className="tv-pop-group">
-                <span className="tv-pop-title">Modalidade</span>
+                {periodFields}
+              <span className="tv-pop-title">Modalidade</span>
                 <div className="tv-pop-seg" role="radiogroup" aria-label="Modalidade">
                   {MODE_CHOICES.map((opt) => (
                     <button
@@ -1140,11 +1183,13 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
       ) : null}
 
       {showErrorBanner ? <div className="tv-error-banner" role="alert">
-        <strong>{isValidationError ? "Confira os filtros informados" : isUnauthorizedError ? "Entre para continuar" : "Não foi possível atualizar as tarifas agora."}</strong>
+        <strong>{isValidationError ? httpError?.message : isUnauthorizedError ? "Entre para continuar" : "Não foi possível atualizar as tarifas agora."}</strong>
         <button className="btn btn-secondary" onClick={isValidationError ? resetFilters : () => void loadExplore(appliedFilters)}>Tentar novamente</button>
       </div> : null}
       {empty && <div className="xp-empty">
-        <h2>Nenhuma tarifa ao vivo {appliedFilters.cabin ? "em " + CABIN_LABELS[appliedFilters.cabin] : "para esses filtros"} agora</h2>
+        <h2>{appliedFilters.departFrom || appliedFilters.departTo
+          ? "Nenhuma tarifa encontrada no período selecionado"
+          : "Nenhuma tarifa encontrada com esses filtros"}</h2>
         <p>Receba um aviso quando surgir uma oferta ou consulte as faixas de referência abaixo para planejar seus pontos.</p>
         <button className="btn btn-primary" onClick={() => setTelegramOpen(true)}>Avisar no Telegram</button>
         <button className="btn btn-secondary" onClick={appliedFilters.cabin ? () => selectCabin("") : resetFilters}>{appliedFilters.cabin ? "Ver todas as cabines" : "Limpar filtros"}</button>
@@ -1152,7 +1197,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
       {loading && !groups.length && <p role="status">Buscando destinos…</p>}
       {!!groups.length && view === "map" && <>
         <div className={`xp-split ${mobileMap ? "xp-mobile-map" : ""}`}>
-          <div className="xp-destinations">{groups.map((g, index) => <DestinationCard key={g.destination} group={g} pointCost={pointCost} featured={index === 0}
+          <div className="xp-destinations">{groups.map((g) => <DestinationCard key={g.destination} group={g} pointCost={pointCost}
             active={g.destination === active} onHighlight={() => setActive(g.destination)} onOpen={setSelectedItem}
             onPlanPremium={spot => {
               setFilters(prev => ({
@@ -1255,6 +1300,7 @@ export function ExploreMonitorClient({ metroOrigins }: { metroOrigins: MetroOrig
             </div>
 
             <div className="tv-pop-group">
+              {periodFields}
               <span className="tv-pop-title">Modalidade</span>
               <div className="tv-pop-seg" role="radiogroup" aria-label="Modalidade">
                 {MODE_CHOICES.map((opt) => (
@@ -1517,11 +1563,10 @@ function OfferRow({ item, pointCost, onOpen }: { item: FareItem; pointCost: numb
 }
 
 
-function DestinationCard({ group: g, pointCost, featured = false, active, onHighlight, onOpen, onPlanPremium }: {
+function DestinationCard({ group: g, pointCost, active, onHighlight, onOpen, onPlanPremium }: {
   group: DestinationGroup;
   pointCost: number | null;
   /** Só o 1º card da lista recebe o Border Beam (ponto focal único do Precision Dark). */
-  featured?: boolean;
   active: boolean;
   onHighlight: () => void;
   onOpen: (item: FareItem) => void;
@@ -1543,7 +1588,7 @@ function DestinationCard({ group: g, pointCost, featured = false, active, onHigh
   // Quando a tarifa em dinheiro é o próprio item do itinerário, voo e duração não se repetem no bloco de preço
   const cashIsItinerary = g.bestCash === item;
 
-  return <article id={"dest-" + g.destination} className={`xp-card${featured ? " pd-beam is-best" : ""}`} data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
+  return <article id={"dest-" + g.destination} className="xp-card" data-active={active} onMouseEnter={onHighlight} onFocus={onHighlight}>
     <div className="m-bp-top m-xp-bp-top">
       <span className="m-bp-route mono" translate="no">
         <strong>{g.origin}</strong>
@@ -1556,7 +1601,7 @@ function DestinationCard({ group: g, pointCost, featured = false, active, onHigh
       </span>
       <span className="m-bp-trip">{CABIN_LABELS[item.cabin]}</span>
     </div>
-    <header><div><small>{g.country}{featured ? <span className="xp-best-tag">Melhor destaque</span> : null}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
+    <header><div><small>{g.country}</small><h2>{g.city}</h2></div><span className="xp-route">{g.origin} → {g.destination}</span></header>
     <p className="xp-itinerary">{itinerary}</p>
     {g.byProgram.map((award, index) => {
       const equivalent = awardEquivalent(award, pointCost);

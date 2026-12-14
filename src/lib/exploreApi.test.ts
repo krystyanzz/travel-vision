@@ -21,3 +21,8 @@ describe("buildExploreSearchParams (miles-first)", () => {
     expect(buildExploreSearchParams({ ...base, minSeats: 12 }).has("minSeats")).toBe(false);
   });
 });
+
+it("envia os limites do período", () => {
+  const dates = { departFrom: "2027-10-01", departTo: "2027-10-31" };
+  expect(Object.fromEntries(buildExploreSearchParams({ ...base, ...dates }))).toMatchObject(dates);
+});

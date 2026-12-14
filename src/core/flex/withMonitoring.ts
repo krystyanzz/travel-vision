@@ -92,6 +92,6 @@ export async function flexSearchWithMonitoring(
       today,
     );
   } catch {
-    return computeWindows(q, data, today);
+    return { ...computeWindows(q, data, today), coverageWarning: "Cobertura parcial. Algumas fontes de preços estão indisponíveis." };
   }
 }

@@ -61,7 +61,7 @@ describe("mobileHomeRadar (D + F)", () => {
       destination: "REC",
       cashBrl: 437,
       departDate: "2027-01-12",
-      href: "/busca?de=GRU&para=REC&ida=2027-01-12",
+      href: "/busca?de=GRU&para=REC&ida=2027-01-12&cabine=economy",
     });
     expect(deals[0].breakEvenMiles).toBeGreaterThan(0);
     expect(deals[0].breakEvenLabel).toMatch(/milhas/);
@@ -96,8 +96,17 @@ describe("mobileHomeRadar (D + F)", () => {
       for (let j = i + 1; j < map.pins.length; j++) {
         const dx = Math.abs(map.pins[i].labelX - map.pins[j].labelX);
         const dy = Math.abs(map.pins[i].labelY - map.pins[j].labelY);
-        expect(dx >= 86 || dy >= 28).toBe(true);
+        expect(dx >= 123.9 || dy >= 47.9).toBe(true);
       }
     }
   });
+});
+
+it("preserva volta, cabine e usa o mesmo teto líquido da Home com o custo salvo", () => {
+  const item = makeOffer({ origin: "GRU", destination: "FLN", cashBrl: 136 });
+  const [one] = buildMobileRadarDeals([item], "GRU", "2026-12-08");
+  expect(one.breakEvenMiles).toBe(3240);
+  const [round] = buildMobileRadarDeals([{ ...item, returnDate: "2027-03-22", cabin: "business" }], "GRU", "2026-12-08", 5, 30);
+  expect(round.breakEvenMiles).toBe(866);
+  expect(round.href).toContain("volta=2027-03-22&cabine=business");
 });

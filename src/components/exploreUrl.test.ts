@@ -7,6 +7,13 @@ const parse = (url: string) => {
 };
 
 describe("URL do Explorar ao aplicar filtros", () => {
+  it("atualiza e remove o período sem conservar datas antigas", () => {
+    const base = { search: "?departFrom=2027-01-01&departTo=2027-01-31", hash: "", telegramOpen: false };
+    const filters = new URLSearchParams("departFrom=2027-10-01&departTo=2027-10-31");
+    expect(parse(exploreUrl({ ...base, filters })).params).toEqual(Object.fromEntries(filters));
+    expect(parse(exploreUrl({ ...base, filters: new URLSearchParams() })).params).toEqual({});
+  });
+
   it("preserva a origem da malha (de) e a âncora #mapa vindas da busca ou dos hubs", () => {
     const url = exploreUrl({ search: "?de=VIX", hash: "#mapa", filters: new URLSearchParams("cabin=business"), telegramOpen: false });
     expect(parse(url)).toEqual({ path: "/explorar", params: { de: "VIX", cabin: "business" }, hash: "#mapa" });

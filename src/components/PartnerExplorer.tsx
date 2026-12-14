@@ -37,7 +37,7 @@ export function ProgramMatches({ programs }: { programs: ProgramMatch[] }) {
         <li key={m.program.id} className="partner-item">
           <div className="partner-head">
             <strong>{m.program.name}</strong>
-            <a href={m.program.officialPartnersUrl} target="_blank" rel="noopener noreferrer" className="muted partner-link">regras oficiais</a>
+            <a href={m.program.officialPartnersUrl} target="_blank" rel="noopener noreferrer" className="muted partner-link">site do programa</a>
           </div>
           <div className="badge-row">
             {m.via.map((v) => (

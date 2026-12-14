@@ -1,3 +1,4 @@
+import { comparatorCost } from "./simulatorScenario";
 import { describe, expect, it } from "vitest";
 import { breakEvenMiles } from "@/core/cpm/breakEven";
 import { estimateSweetSpotCost, SWEET_SPOTS, type SweetSpot } from "@/core/miles/sweetSpots";
@@ -183,4 +184,11 @@ describe("milheiro usado no cenário", () => {
   it("sem referência nem milheiro, não inventa (o Simulador usa a simulação de transferência)", () => {
     expect(scenarioCpm({ reference: null, programLabel: null, miles: 80_000, taxesBrl: null, cpmBrl: null })).toBeNull();
   });
+});
+
+it("só aceita custo zero explícito no comparador", () => {
+  expect(comparatorCost(null, null, 0)).toBe("");
+  expect(comparatorCost(null, null, undefined)).toBe("");
+  expect(comparatorCost("0", null, undefined)).toBe("0");
+  expect(comparatorCost(null, 30, 0)).toBe("30");
 });

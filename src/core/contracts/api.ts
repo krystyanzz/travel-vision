@@ -1,4 +1,5 @@
-import { airport } from "../airportsDb";
+import { isBookableCivilDate, salesEnd } from "../search/query";
+import { airport, METRO_AREAS } from "../airportsDb";
 import { z } from "zod";
 import { availabilitySchema, cabinSchema, civilDateSchema, fareKindSchema, fxRatesSchema, iataSchema, milesSchema,
   modeSchema, priceHistoryPointSchema, programSchema, timestampSchema } from "./fares";
@@ -15,10 +16,17 @@ const list = <T extends z.ZodType<string, string>>(schema: T, max: number) =>
 const positiveDecimal = z.string().regex(/^\d+(?:\.\d+)?$/).transform(Number);
 const unsignedInt = z.string().regex(/^\d+$/).transform(Number);
 const knownAirport = iataSchema.refine(code => airport(code) !== undefined);
-const exploreDate = civilDateSchema.refine(date => date <= new Date(Date.now() + 330 * 86_400_000).toISOString().slice(0, 10));
+const exploreDate = civilDateSchema.refine((date) => {
+  const now = new Date();
+  const floorUtc = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+  return date >= floorUtc && (isBookableCivilDate(date, now) || date <= salesEnd(now));
+});
+const explorePlaces = list(iataSchema, 20)
+  .transform(codes => [...new Set(codes.flatMap(code => METRO_AREAS[code]?.airports ?? [code]))])
+  .pipe(z.array(knownAirport).max(20));
 
 export const exploreQuerySchema = z.object({
-  origins: list(knownAirport, 20).optional(), destinations: list(knownAirport, 20).optional(),
+  origins: explorePlaces.optional(), destinations: explorePlaces.optional(),
   departFrom: exploreDate.optional(), departTo: exploreDate.optional(),
   cabin: cabinSchema.optional(), mode: modeSchema.default("both"),
   programs: list(programSchema, 30).optional(), verdict: verdictSchema.optional(),
@@ -61,6 +69,7 @@ export const providerCapabilitiesSchema = z.object({
 });
 export const paginationSchema = z.object({ limit: z.number().int().positive(), nextCursor: z.string().nullable(), hasMore: z.boolean() });
 export const exploreResponseSchema = z.object({
+  minimumRelaxed: z.boolean().optional(),
   query: z.record(z.string(), z.unknown()), items: z.array(fareItemSchema), cache: cacheInfoSchema,
   fx: fxRatesSchema, pagination: paginationSchema, generatedAt: timestampSchema,
   capabilities: providerCapabilitiesSchema.optional(),

@@ -1,3 +1,4 @@
+import { SALES_WINDOW_MESSAGE, salesEnd } from "../search/query";
 import { benchmarkForProgram } from "../cpm/benchmarks";
 import { breakEvenMiles } from "../cpm/breakEven";
 import type { MonitoringRepository } from "../db/repository";
@@ -343,7 +344,10 @@ function base(p: Parsed): AssistantReply {
 function tripCard(t: Trip, origin: string, destination: string): ReplyCard {
   const leg = (l: Trip["out"]) => [carriers(l.carrier), stops(l.stops), dur(l.durationMin)].filter(Boolean).join(" · ");
   const ida = t.out.departAt ? `${dayLabel(t.out.date)} ${t.out.departAt.slice(11, 16)}` : dayLabel(t.out.date);
-  const href = `/busca?de=${origin}&para=${destination}&ida=${t.out.date}${t.back ? `&volta=${t.back.date}` : ""}`;
+  const params = new URLSearchParams({ de: origin, para: destination, ida: t.out.date });
+  if (t.back) params.set("volta", t.back.date);
+  if (t.out.cabin && (!t.back || t.out.cabin === t.back.cabin)) params.set("cabine", t.out.cabin);
+  const href = "/busca?" + params;
   return {
     title: t.back ? `${ida} → ${dayLabel(t.back.date)}` : ida,
     subtitle: t.back ? `Ida: ${leg(t.out)} · Volta: ${leg(t.back)}` : leg(t.out),
@@ -439,6 +443,15 @@ export async function buildReply(
       r.text = `Pagando ${brl(price)} por 1.000 pontos${b ? ` e transferindo com ${b}% de bônus` : ""} (paridade 1:1), cada 1.000 milhas saem por ${cost.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}.`;
     } else r.text = "Me diga quanto pagou por 1.000 pontos e o bônus de transferência (ex.: \"R$ 35 com 80% de bônus\") ou use o simulador completo.";
     r.link = { label: "Abrir o simulador de milhas", href: "/simulador" };
+    return r;
+  }
+
+  const horizon = salesEnd(nowDate);
+  if ((p.departDate && (p.departDate < today || p.departDate > horizon)) ||
+      (p.returnDate && (p.returnDate < today || p.returnDate > horizon)) ||
+      (p.dateWindow && (p.dateWindow.to < today || p.dateWindow.from > horizon)) ||
+      (p.period && (p.period.toMonth < today.slice(0, 7) || p.period.fromMonth > horizon.slice(0, 7)))) {
+    r.text = SALES_WINDOW_MESSAGE;
     return r;
   }
 
@@ -629,7 +642,7 @@ export async function buildReply(
   if (!p.departDate && p.dateWindow) {
     // o dia mais barato da janela, só com as tarifas que atendem ao que o resumo diz (voo direto, cabine, teto)
     const from = p.dateWindow.from < today ? today : p.dateWindow.from;
-    const to = p.dateWindow.to;
+    const to = p.dateWindow.to > horizon ? horizon : p.dateWindow.to;
     const mergedDays = dayPricesFor(store, o, d, from, to, p);
     const mon = await resolveMonitoring(opts.monitoring);
     if (mon?.repo.dailyLowestCash) {
@@ -735,7 +748,9 @@ export async function buildReply(
     return r;
   }
   const t = trips[0];
-  const first = [carriers(t.out.carrier), stops(t.out.stops), t.back ? (dur(t.out.durationMin) ? `ida em ${dur(t.out.durationMin)}` : null) : dur(t.out.durationMin)].filter(Boolean).join(", ");
+  const describeLeg = (leg: Trip["out"]) =>
+    [carriers(leg.carrier), stops(leg.stops) ?? "escalas não informadas", dur(leg.durationMin)].filter(Boolean).join(", ");
+  const first = t.back ? `ida com ${describeLeg(t.out)} e volta com ${describeLeg(t.back)}` : describeLeg(t.out);
   const cash = t.kind === "cash" && t.totalBrl != null ? { brl: t.totalBrl, cabin: !t.back || t.back.cabin === t.out.cabin ? t.out.cabin : null, roundTrip: !!t.back, origin: o } : null;
   withMiles(r, p, milesRef, `Achei ${trips.length} ${trips.length === 1 ? "opção real" : "opções reais"} de ${city(p.origin!.label)} para ${city(p.destination!.label)} ${when}. A mais barata: ${t.totalBrl != null ? brl(t.totalBrl) : "—"}${p.returnDate ? " ida e volta" : ""} (${first}).`, cash, awards);
   r.cards = trips.slice(0, 3).map((x) => tripCard(x, o, d));
